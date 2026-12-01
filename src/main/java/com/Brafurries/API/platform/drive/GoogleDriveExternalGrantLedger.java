@@ -60,6 +60,13 @@ public class GoogleDriveExternalGrantLedger {
             g.role(),LocalDateTime.ofInstant(g.expires(),ZoneOffset.UTC));
     }
     @Transactional(propagation=Propagation.REQUIRES_NEW)
+    public void rememberPermission(Grant g,String permission){
+        requireOne(jdbc.update("""
+            UPDATE platform_google_drive_external_grants SET permission_id=?,updated_at=UTC_TIMESTAMP(6)
+            WHERE id=? AND status='GRANTING' AND permission_id IS NULL
+            """,permission,g.id()));
+    }
+    @Transactional(propagation=Propagation.REQUIRES_NEW)
     public void activate(Grant g,String permission){
         requireOne(jdbc.update("""
             UPDATE platform_google_drive_external_grants SET permission_id=?,status='ACTIVE',
@@ -116,7 +123,10 @@ public class GoogleDriveExternalGrantLedger {
     @Transactional(propagation=Propagation.REQUIRES_NEW)
     public void markStaleGrants(){
         jdbc.update("""
-            UPDATE platform_google_drive_external_grants SET status='RECONCILE_REQUIRED',updated_at=UTC_TIMESTAMP(6)
+            UPDATE platform_google_drive_external_grants
+            SET status=CASE WHEN permission_id IS NULL THEN 'RECONCILE_REQUIRED' ELSE 'REVOKING' END,
+                next_check_at=CASE WHEN permission_id IS NULL THEN NULL ELSE UTC_TIMESTAMP(6) END,
+                updated_at=UTC_TIMESTAMP(6)
             WHERE status='GRANTING' AND created_at<UTC_TIMESTAMP(6)-INTERVAL 10 MINUTE
             LIMIT 10
             """);
