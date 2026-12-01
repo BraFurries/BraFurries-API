@@ -41,7 +41,7 @@ public class GoogleDriveExternalGrantService {
     }
 
     record Recipient(String subject,String email){}
-    record Lease(String id,Instant expires,String url,String googleEmail,String mode){}
+    public record Lease(String id,Instant expires,String url,String googleEmail,String mode){}
     boolean available(){return enabled;}
     record Target(int actor,GoogleDriveConnectionService.FolderScope scope,String anchor,String parent,String file,String mode,Recipient recipient){}
 
