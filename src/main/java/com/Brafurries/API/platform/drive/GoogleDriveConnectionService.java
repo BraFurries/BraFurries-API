@@ -432,6 +432,17 @@ public class GoogleDriveConnectionService {
     public void disconnect(Authentication auth) {
         int owner = authorization.requireOwner(auth).getId();
         lockOwner(owner);
+        Connection existing=connection(true);
+        if(existing!=null){
+            Boolean pending=jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM platform_google_drive_upload_sessions
+                    WHERE google_subject=? AND status NOT IN ('PUBLISHED','CLEANED'))
+                OR EXISTS(SELECT 1 FROM platform_google_drive_external_grants
+                    WHERE google_subject=? AND active_file_id IS NOT NULL)
+                """,Boolean.class,existing.subject(),existing.subject());
+            if(!Boolean.FALSE.equals(pending))throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Resolva uploads e concessões externas pendentes antes de desconectar");
+        }
         jdbc.update("DELETE FROM platform_google_drive_oauth_attempt WHERE owner_user_id=?", owner);
         if (jdbc.update("DELETE FROM platform_google_drive_connection WHERE id=1") > 0)
             audit(owner, "DISCONNECTED");
