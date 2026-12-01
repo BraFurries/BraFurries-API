@@ -338,6 +338,20 @@ class GoogleDriveOAuthClient {
         catch(java.io.IOException ex){throw new ProviderFailure(0);}
     }
 
+    JsonNode editorMetadata(String token,String id) {
+        if(!GoogleDriveConnectionService.validFolderId(id))throw new IllegalArgumentException("Invalid resource");
+        return send(HttpRequest.newBuilder(URI.create("https://www.googleapis.com/drive/v3/files/"+id+
+            "?fields=id,name,mimeType,parents,trashed,ownedByMe,version,webViewLink,writersCanShare,driveId"))
+            .header("Authorization","Bearer "+token).GET());
+    }
+
+    JsonNode editorPermissions(String token,String id) {
+        if(!GoogleDriveConnectionService.validFolderId(id))throw new IllegalArgumentException("Invalid resource");
+        return send(HttpRequest.newBuilder(URI.create("https://www.googleapis.com/drive/v3/files/"+id+
+            "/permissions?pageSize=100&fields=nextPageToken,permissions(id,type,role,emailAddress,deleted,pendingOwner,expirationTime,permissionDetails)"))
+            .header("Authorization","Bearer "+token).GET());
+    }
+
     JsonNode transferMetadata(String token,String id) {
         if(!GoogleDriveConnectionService.validFolderId(id))throw new IllegalArgumentException("Invalid resource");
         return send(HttpRequest.newBuilder(URI.create("https://www.googleapis.com/drive/v3/files/"+id+
