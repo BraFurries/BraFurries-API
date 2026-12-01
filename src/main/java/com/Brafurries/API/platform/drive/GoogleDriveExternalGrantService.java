@@ -41,10 +41,10 @@ public class GoogleDriveExternalGrantService {
     }
 
     record Recipient(String subject,String email){}
-    record Lease(String id,Instant expires){}
-    // Internal foundation only. No controller invokes this operation yet.
-    // Fresh Google proof and explicit consent must be wired before public issuance.
-    Lease grant(Authentication auth,String anchor,String parent,String file,String mode){
+    record Lease(String id,Instant expires,String url,String googleEmail,String mode){}
+    boolean available(){return enabled;}
+    // A one-time Google proof must match the already linked recipient.
+    Lease grant(Authentication auth,String anchor,String parent,String file,String mode,Recipient proven){
         if(!enabled)throw unavailable();
         if(!GoogleDriveConnectionService.validFolderId(anchor)||!GoogleDriveConnectionService.validFolderId(parent)||
             !GoogleDriveConnectionService.validFolderId(file)||file.equals(parent)||mode==null||!List.of("VIEW","EDIT").contains(mode))
@@ -53,7 +53,8 @@ public class GoogleDriveExternalGrantService {
         var policy=acl.browsePolicy(auth);
         // The institutional owner needs no additional Google ACL.
         if(policy.owner())throw inaccessible();
-        var recipient=recipient(actor,true);
+        var recipient=recipient(actor,false);
+        if(!recipient.equals(proven))throw inaccessible();
         if(recipient.subject().equals(policy.scope().subject()))throw inaccessible();
         String role="EDIT".equals(mode)?"writer":"reader";
         var expiry=Instant.now().plusSeconds(1800).truncatedTo(ChronoUnit.SECONDS);
@@ -68,7 +69,7 @@ public class GoogleDriveExternalGrantService {
             reserved=true;
             var current=acl.browsePolicy(auth);
             if(!policy.equals(current)||authorization.currentUser(auth).getId()!=actor||
-                !recipient.equals(recipient(actor,true))||!first.equals(eligible(g,current,token)))throw inaccessible();
+                !recipient.equals(recipient(actor,false))||!first.equals(eligible(g,current,token)))throw inaccessible();
             requirePrivateAcl(google.editorPermissions(token,file));
             // Only our own new, expiring individual permission may be created.
             attempted=true;
@@ -81,11 +82,11 @@ public class GoogleDriveExternalGrantService {
             if(confirmed==null||!matches(confirmed,g,permission))throw conflict();
             var after=acl.browsePolicy(auth);
             if(!policy.equals(after)||authorization.currentUser(auth).getId()!=actor||
-                !recipient.equals(recipient(actor,true)))throw inaccessible();
-            eligible(g,after,token);
+                !recipient.equals(recipient(actor,false)))throw inaccessible();
+            var finalDocument=eligible(g,after,token);
             if(!matches(lookup(google.editorPermissions(token,file),g,permission),g,permission))throw conflict();
             ledger.activate(g,permission);
-            return new Lease(g.id(),g.expires());
+            return new Lease(g.id(),g.expires(),GoogleDriveExternalEditorService.editorUrl(finalDocument.mime(),file),recipient.email(),mode);
         }catch(RuntimeException ex){
             if(reserved)ledger.failedGrant(g,attempted,permission);
             if(ex instanceof GoogleDriveOAuthClient.ProviderFailure)throw unavailable();
@@ -157,7 +158,7 @@ public class GoogleDriveExternalGrantService {
         return doc;
     }
 
-    private Recipient recipient(int actor,boolean fresh){
+    Recipient recipient(int actor,boolean fresh){
         var rows=identities.findByUserIdAndProvider(actor,"google");
         if(rows.size()!=1)throw inaccessible();
         var row=rows.getFirst();
