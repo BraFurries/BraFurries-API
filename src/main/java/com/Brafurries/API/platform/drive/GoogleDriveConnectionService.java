@@ -434,13 +434,15 @@ public class GoogleDriveConnectionService {
         lockOwner(owner);
         Connection existing=connection(true);
         if(existing!=null){
-            Boolean pending=jdbc.queryForObject("""
-                SELECT EXISTS(SELECT 1 FROM platform_google_drive_upload_sessions
-                    WHERE google_subject=? AND status NOT IN ('PUBLISHED','CLEANED'))
-                OR EXISTS(SELECT 1 FROM platform_google_drive_external_grants
-                    WHERE google_subject=? AND active_file_id IS NOT NULL)
-                """,Boolean.class,existing.subject(),existing.subject());
-            if(!Boolean.FALSE.equals(pending))throw new ResponseStatusException(HttpStatus.CONFLICT,
+            var uploads=jdbc.queryForList("""
+                SELECT id FROM platform_google_drive_upload_sessions
+                WHERE google_subject=? AND status NOT IN ('PUBLISHED','CLEANED') LIMIT 1 FOR UPDATE
+                """,String.class,existing.subject());
+            var grants=jdbc.queryForList("""
+                SELECT id FROM platform_google_drive_external_grants
+                WHERE google_subject=? AND active_file_id IS NOT NULL LIMIT 1 FOR UPDATE
+                """,String.class,existing.subject());
+            if(!uploads.isEmpty()||!grants.isEmpty())throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "Resolva uploads e concessões externas pendentes antes de desconectar");
         }
         jdbc.update("DELETE FROM platform_google_drive_oauth_attempt WHERE owner_user_id=?", owner);
