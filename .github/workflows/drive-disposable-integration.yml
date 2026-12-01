@@ -1,0 +1,70 @@
+name: Drive disposable integration
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  drive-disposable-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout API candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Checkout reviewed Database candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: fd5374ec6cd394ca9903e13d447edf98bd90d905
+          path: .ci/drive-database
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Assemble disposable schema from exact Database migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .ci/drive-database rev-parse HEAD)" = "fd5374ec6cd394ca9903e13d447edf98bd90d905"
+          db=.ci/drive-database/flyway/sql
+          base="$db/baseline/B20261020_001__adopt_production_schema.sql"
+          test -s "$base"
+          src="$db/versioned"
+          files=(
+            V20261103_001__create_commerce_access_foundation.sql
+            V20261104_002__permit_partner_area_access.sql
+            V20261104_003__migrate_commerce_access_to_platform.sql
+            V20261126_004__google_drive_institutional_connection.sql
+            V20261126_005__google_drive_managed_folders.sql
+            V20261126_006__google_drive_folder_access.sql
+            V20261126_007__google_drive_upload_sessions.sql
+            V20261127_001__google_drive_download_and_folder_operations.sql
+            V20261127_002__google_drive_rename_operations.sql
+            V20261127_003__google_drive_replacement_intents.sql
+            V20261127_004__google_drive_replacement_commits.sql
+            V20261127_005__google_drive_transfer_operations.sql
+            V20261127_006__google_drive_trash_operations.sql
+            V20261201_001__google_drive_external_grants.sql
+            V20261201_002__google_drive_collaborator_grants.sql
+            V20261201_003__google_drive_external_admin_audit.sql
+          )
+          {
+            cat "$base"
+            for file in "${files[@]}"; do
+              test -s "$src/$file"
+              printf '\n'
+              cat "$src/$file"
+            done
+          } > src/test/resources/drive_disposable_schema.sql
+      - name: Verify real SQL on isolated MariaDB
+        env:
+          BRF_DRIVE_JDBC_INTEGRATION: "true"
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -Dtest=GoogleDriveDisposableMariaDbIntegrationTest test

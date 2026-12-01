@@ -74,7 +74,19 @@ public class PlatformAuthorizationService {
 
     @Transactional(readOnly = true)
     public Actor resolve(Authentication auth) {
-        User user = currentUser(auth);
+        return resolveUser(currentUser(auth));
+    }
+
+    // Internal background jobs resolve the same policy from a persisted actor ID.
+    // No fabricated Authentication or trusted JWT role claims.
+    @Transactional(readOnly = true)
+    public Actor resolveUserId(int userId) {
+        User user=users.findById(userId).orElseThrow(()->new ResponseStatusException(HttpStatus.FORBIDDEN,"Usuário indisponível"));
+        if(user.getMergedIntoUser()!=null)throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Conta consolidada");
+        return resolveUser(user);
+    }
+
+    private Actor resolveUser(User user) {
         if (!isConfigured()) {
             return new Actor(user, new Access(false, false, Set.of()));
         }
