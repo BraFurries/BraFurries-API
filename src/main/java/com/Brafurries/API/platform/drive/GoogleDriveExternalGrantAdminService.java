@@ -114,10 +114,21 @@ public class GoogleDriveExternalGrantAdminService {
             if(!GoogleDriveOAuthClient.validPermissionId(id)||!ids.add(id)||!"user".equals(p.path("type").asText())||
                 p.path("deleted").asBoolean(false)||p.path("pendingOwner").asBoolean(false))throw conflict();
             String address=p.path("emailAddress").asText("");
-            if(address.isBlank()||email.equalsIgnoreCase(address))throw conflict();
+            if(!address.matches("[^\\s@]+@[^\\s@]+")||canonicalEmail(email).equals(canonicalEmail(address)))throw conflict();
             if("owner".equals(p.path("role").asText()))owners++;
         }
         if(owners!=1)throw conflict();
+    }
+    private static String canonicalEmail(String value){
+        String email=value.toLowerCase(java.util.Locale.ROOT);
+        int at=email.lastIndexOf('@');
+        if(at>0&&(email.endsWith("@gmail.com")||email.endsWith("@googlemail.com"))){
+            String local=email.substring(0,at);
+            int plus=local.indexOf('+');
+            if(plus>=0)local=local.substring(0,plus);
+            return local.replace(".","")+"@gmail.com";
+        }
+        return email;
     }
     private int requireOwner(Authentication auth){
         int owner=authorization.requireOwner(auth).getId();
