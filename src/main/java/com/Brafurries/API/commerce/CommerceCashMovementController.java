@@ -38,6 +38,14 @@ public class CommerceCashMovementController {
         return movements.summary(auth,year,month);
     }
 
+    @GetMapping("/contributors")
+    public org.springframework.http.ResponseEntity<List<Map<String,Object>>> contributors(
+        Authentication auth,@RequestParam String query) {
+        return org.springframework.http.ResponseEntity.ok()
+            .cacheControl(org.springframework.http.CacheControl.noStore())
+            .body(movements.searchContributors(auth,query));
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Created create(Authentication auth,@Valid @RequestBody CreateMovement input) {
