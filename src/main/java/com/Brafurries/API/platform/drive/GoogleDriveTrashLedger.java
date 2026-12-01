@@ -39,6 +39,29 @@ public class GoogleDriveTrashLedger {
             ORDER BY id LIMIT 11
             """,GoogleDriveTrashLedger::map,scope.subject(),scope.rootId(),anchor,after==null?"":after);
     }
+    // Folder deletion is deliberately limited to folders created by this app.
+    @Transactional(readOnly=true,propagation=Propagation.REQUIRES_NEW)
+    public boolean isManagedEmptyCandidate(GoogleDriveConnectionService.FolderScope scope,String folder){
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS(SELECT 1 FROM platform_google_drive_folder_operations
+                WHERE google_subject=? AND root_folder_id=? AND provider_folder_id=? AND status='CREATED')
+            AND NOT EXISTS(SELECT 1 FROM platform_google_drive_upload_sessions
+                WHERE google_subject=? AND destination_folder_id=? AND status NOT IN ('PUBLISHED','CLEANED'))
+            AND NOT EXISTS(SELECT 1 FROM platform_google_drive_folder_operations
+                WHERE google_subject=? AND parent_folder_id=? AND status<>'CREATED')
+            AND NOT EXISTS(SELECT 1 FROM platform_google_drive_transfer_operations
+                WHERE google_subject=? AND (source_parent_id=? OR destination_folder_id=?) AND active_file_id IS NOT NULL)
+            AND NOT EXISTS(SELECT 1 FROM platform_google_drive_rename_operations
+                WHERE google_subject=? AND parent_folder_id=? AND active_file_id IS NOT NULL)
+            AND NOT EXISTS(SELECT 1 FROM platform_google_drive_trash_operations
+                WHERE google_subject=? AND parent_folder_id=? AND active_file_id IS NOT NULL)
+            AND NOT EXISTS(SELECT 1 FROM platform_google_drive_external_grants
+                WHERE google_subject=? AND parent_folder_id=? AND active_file_id IS NOT NULL)
+            """,Boolean.class,scope.subject(),scope.rootId(),folder,scope.subject(),folder,
+                scope.subject(),folder,scope.subject(),folder,folder,scope.subject(),folder,
+                scope.subject(),folder,scope.subject(),folder));
+    }
+
     @Transactional(propagation=Propagation.REQUIRES_NEW)
     public void reserve(Operation r){
         jdbc.queryForObject("SELECT id FROM users WHERE id=? FOR UPDATE",Integer.class,r.actor());
