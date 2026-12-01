@@ -38,7 +38,8 @@ class GoogleDriveDisposableMariaDbIntegrationTest {
         jdbc.update("""
             INSERT INTO platform_google_drive_connection(id,google_subject,google_email,oauth_client_id,refresh_token_ciphertext,connected_by_user_id)
             VALUES (1,?,'fixture@example.invalid','fixture_client',?,993001)
-            """,SUBJECT,new byte[]{1,2,3});
+            """,SUBJECT,new DriveTokenCipher(java.util.Base64.getEncoder().encodeToString(new byte[32]))
+                .encrypt("disposable-fixture-only","drive:institutional-refresh:v1"));
     }
     private GoogleDriveUploadLedger.Reservation reservation(int actor,String root,long size){
         return new GoogleDriveUploadLedger.Reservation(UUID.randomUUID().toString(),actor,
