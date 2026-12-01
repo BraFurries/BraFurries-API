@@ -194,6 +194,39 @@ public class CommerceCashMovementService {
         return new Created(id);
     }
 
+    /** Only private cashflow operators may look up minimal platform identities.
+     * Historical labels are snapshots, including people without platform accounts.
+     */
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> searchContributors(Authentication auth,String query) {
+        authorization.require(auth,PlatformPermission.CASHFLOW_MANAGE);
+        authorization.require(auth,PlatformPermission.FINANCE_VIEW);
+        String term=text(query,160,"Pesquisa",true);
+        if (term.length()<2) return List.of();
+        String pattern="%"+term.replace("!","!!").replace("%","!%").replace("_","!_")+"%";
+        List<Map<String,Object>> result=new ArrayList<>(jdbc.queryForList("""
+            SELECT 'HISTORY' AS source,counterparty_label AS label,
+                   counterparty_user_id AS userId,NULL AS username
+              FROM commerce_cash_movements
+             WHERE movement_type='CONTRIBUTION' AND event_kind='POSTED'
+               AND counterparty_label LIKE ? ESCAPE '!'
+             GROUP BY counterparty_label,counterparty_user_id
+             ORDER BY MAX(id) DESC LIMIT 20
+            """,pattern));
+        result.addAll(jdbc.queryForList("""
+            SELECT 'USER' AS source,
+                   COALESCE(NULLIF(TRIM(display_name),''),NULLIF(TRIM(username),'')) AS label,
+                   id AS userId,username
+              FROM users
+             WHERE merged_into_user_id IS NULL
+               AND (NULLIF(TRIM(display_name),'') IS NOT NULL
+                    OR NULLIF(TRIM(username),'') IS NOT NULL)
+               AND (display_name LIKE ? ESCAPE '!' OR username LIKE ? ESCAPE '!')
+             ORDER BY label,id LIMIT 20
+            """,pattern,pattern));
+        return result;
+    }
+
     @Transactional(readOnly=true)
     public List<Map<String,Object>> list(Authentication auth,int year,int month) {
         authorization.require(auth,PlatformPermission.FINANCE_VIEW);

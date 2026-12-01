@@ -123,6 +123,35 @@ class CommerceCashMovementServiceTest {
     }
 
     @Test
+    void contributorLookupRequiresBothFinancePermissionsBeforeReadingIdentities() {
+        when(authorization.require(auth,PlatformPermission.FINANCE_VIEW))
+            .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
+        assertEquals(HttpStatus.FORBIDDEN,assertThrows(ResponseStatusException.class,
+            ()->service.searchContributors(auth,"Ana")).getStatusCode());
+        verify(authorization).require(auth,PlatformPermission.CASHFLOW_MANAGE);
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test
+    void contributorLookupReturnsHistoricalAndPlatformIdentitiesAndEscapesWildcards() {
+        Map<String,Object> historic=Map.of("source","HISTORY","label","Ana");
+        Map<String,Object> user=Map.of("source","USER","label","Ana","userId",42);
+        when(jdbc.queryForList(contains("FROM commerce_cash_movements"),eq("%An!_%")))
+            .thenReturn(List.of(historic));
+        when(jdbc.queryForList(contains("FROM users"),eq("%An!_%"),eq("%An!_%")))
+            .thenReturn(List.of(user));
+        assertEquals(List.of(historic,user),service.searchContributors(auth,"An_"));
+        verify(authorization).require(auth,PlatformPermission.CASHFLOW_MANAGE);
+        verify(authorization).require(auth,PlatformPermission.FINANCE_VIEW);
+    }
+
+    @Test
+    void shortContributorLookupDoesNotEnumerateUsers() {
+        assertTrue(service.searchContributors(auth,"A").isEmpty());
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test
     void readersNeedFinanceViewForSummary() {
         when(authorization.require(auth,PlatformPermission.FINANCE_VIEW))
             .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
