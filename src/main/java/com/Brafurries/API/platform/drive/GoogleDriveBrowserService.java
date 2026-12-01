@@ -46,7 +46,7 @@ public class GoogleDriveBrowserService {
     }
     public record Mount(String id,String name) {}
     public record Entry(String id,String name,String mimeType,boolean folder,String size,String modifiedTime,String version,boolean canRename,boolean canViewHistory,boolean canReplace,boolean canMove,boolean canCopy,boolean canTrash,boolean canExternalView,boolean canExternalEdit) {
-        public Entry(String id,String name,String mimeType,boolean folder,String size,String modifiedTime){this(id,name,mimeType,folder,size,modifiedTime,null,false,false,false,false,false,false,false);}
+        public Entry(String id,String name,String mimeType,boolean folder,String size,String modifiedTime){this(id,name,mimeType,folder,size,modifiedTime,null,false,false,false,false,false,false,false,false);}
     }
     public record Page(List<Entry> entries,String nextPageToken,boolean canDownload,boolean canUpload,boolean canCreateFolder,boolean canStreamDownload,long streamMaxBytes,boolean canViewTrash) {
         public Page(List<Entry> entries,String nextPageToken,boolean canDownload){this(entries,nextPageToken,canDownload,false,false,false,0,false);}
