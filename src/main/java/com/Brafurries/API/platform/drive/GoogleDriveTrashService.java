@@ -23,7 +23,10 @@ public class GoogleDriveTrashService {
     private final GoogleDriveBrowserService browser;
     private final GoogleDriveOAuthClient google;
     private final PlatformAuthorizationService authorization;
+    private static final String FOLDER="application/vnd.google-apps.folder";
     private final boolean enabled;
+    @Value("${GOOGLE_DRIVE_FOLDER_TRASH_ENABLED:false}")
+    private boolean folderEnabled;
     public GoogleDriveTrashService(GoogleDriveTrashLedger ledger,GoogleDriveFolderAccessService acl,
             GoogleDriveConnectionService connection,GoogleDriveBrowserService browser,GoogleDriveOAuthClient google,
             PlatformAuthorizationService authorization,@Value("${GOOGLE_DRIVE_TRASH_ENABLED:false}") boolean enabled){
@@ -48,24 +51,31 @@ public class GoogleDriveTrashService {
                 if(previous.actor()!=actor||!previous.scope().equals(scope)||!previous.anchor().equals(anchor)||
                     !previous.parent().equals(parent)||!previous.file().equals(file)||!previous.version().equals(version))throw inaccessible();
                 if(!"TRASHED".equals(previous.status()))throw conflict();
-                verify(google.trashMetadata(token,file),file,parent,true);
+                var stored=verify(google.trashMetadata(token,file),file,parent,true);
+                if(!previous.mime().equals(stored.mime()))throw conflict();
+                requireFolderOwner(auth,scope,stored.mime());
                 local(auth,actor,scope,anchor,parent,file,path,true,false);
                 return new Result(id,"TRASHED");
             }
             local(auth,actor,scope,anchor,parent,file,path,false,false);
             var before=verify(google.trashMetadata(token,file),file,parent,false);
             if(!before.canTrash()||!version.equals(before.version()))throw conflict();
+            requireFolderOwner(auth,scope,before.mime());
+            if(FOLDER.equals(before.mime()))requireEmptyCandidate(token,scope,file);
             var r=new GoogleDriveTrashLedger.Operation(id,scope,anchor,parent,file,before.name(),before.mime(),version,actor,"TRASHING",null);
             try{ledger.reserve(r);}catch(DuplicateKeyException ex){throw conflict();}
             reserved=r;
             if(!path.equals(path(auth,actor,scope,token,anchor,parent,file,true,false))||
                 !before.equals(verify(google.trashMetadata(token,file),file,parent,false)))throw conflict();
+            if(FOLDER.equals(before.mime()))guardFolder(auth,scope,token,file);
             local(auth,actor,scope,anchor,parent,file,path,true,false);
+            requireFolderOwner(auth,scope,before.mime());
             attempted=true;
             var changed=verify(google.setTrashed(token,file,true),file,parent,true);
             var confirmed=verify(google.trashMetadata(token,file),file,parent,true);
             if(!sameIdentity(before,changed)||!changed.equals(confirmed))throw conflict();
             if(!path.equals(path(auth,actor,scope,token,anchor,parent,file,true,false)))throw conflict();
+            requireFolderOwner(auth,scope,before.mime());
             ledger.trashed(r);
             return new Result(id,"TRASHED");
         }catch(GoogleDriveOAuthClient.ProviderFailure ex){
@@ -85,12 +95,15 @@ public class GoogleDriveTrashService {
         var scope=acl.browsePolicy(auth).scope();
         var r=ledger.find(id);
         if(r==null||!r.scope().equals(scope)||!r.anchor().equals(anchor))throw inaccessible();
+        requireFolderOwner(auth,scope,r.mime());
         boolean claimed=false,attempted=false;
         try{
             String token=connection.browserAccessToken(scope);
             var path=path(auth,actor,scope,token,anchor,r.parent(),r.file(),true,true);
             if("RESTORED".equals(r.status())){
-                verify(google.trashMetadata(token,r.file()),r.file(),r.parent(),false);
+                var restored=verify(google.trashMetadata(token,r.file()),r.file(),r.parent(),false);
+                if(!r.mime().equals(restored.mime()))throw conflict();
+                requireFolderOwner(auth,scope,restored.mime());
                 return new Result(id,"RESTORED");
             }
             if(!"TRASHED".equals(r.status()))throw conflict();
@@ -99,12 +112,15 @@ public class GoogleDriveTrashService {
             ledger.claimRestore(r,actor);claimed=true;
             if(!path.equals(path(auth,actor,scope,token,anchor,r.parent(),r.file(),true,true))||
                 !before.equals(verify(google.trashMetadata(token,r.file()),r.file(),r.parent(),true)))throw conflict();
+            if(FOLDER.equals(before.mime()))guardFolder(auth,scope,token,r.file());
             local(auth,actor,scope,anchor,r.parent(),r.file(),path,true,true);
+            requireFolderOwner(auth,scope,before.mime());
             attempted=true;
             var changed=verify(google.setTrashed(token,r.file(),false),r.file(),r.parent(),false);
             var confirmed=verify(google.trashMetadata(token,r.file()),r.file(),r.parent(),false);
             if(!sameIdentity(before,changed)||!changed.equals(confirmed))throw conflict();
             if(!path.equals(path(auth,actor,scope,token,anchor,r.parent(),r.file(),true,true)))throw conflict();
+            requireFolderOwner(auth,scope,before.mime());
             ledger.restored(r);
             return new Result(id,"RESTORED");
         }catch(GoogleDriveOAuthClient.ProviderFailure ex){
@@ -133,9 +149,11 @@ public class GoogleDriveTrashService {
             for(int i=0;i<count;i++){
                 var r=rows.get(i);
                 try{
+                    requireFolderOwner(auth,policy.scope(),r.mime());
                     var path=path(auth,actor,policy.scope(),token,anchor,r.parent(),r.file(),true,false);
                     var m=verify(google.trashMetadata(token,r.file()),r.file(),r.parent(),true);
                     if(!m.mime().equals(r.mime()))continue;
+                    requireFolderOwner(auth,policy.scope(),m.mime());
                     if(!path.equals(path(auth,actor,policy.scope(),token,anchor,r.parent(),r.file(),true,false)))continue;
                     var current=ledger.find(r.id());
                     if(current==null||!"TRASHED".equals(current.status()))continue;
@@ -198,9 +216,40 @@ public class GoogleDriveTrashService {
             !GoogleDriveUploadPolicy.validName(n.path("name").asText(""))||
             !GoogleDriveRenameService.validVersion(n.path("version").asText(""))||
             n.path("mimeType").asText("").isBlank()||
-            List.of("application/vnd.google-apps.folder","application/vnd.google-apps.shortcut").contains(n.path("mimeType").asText()))throw inaccessible();
+            "application/vnd.google-apps.shortcut".equals(n.path("mimeType").asText()))throw inaccessible();
         return new Metadata(n.path("name").asText(),n.path("mimeType").asText(),n.path("version").asText(),
             n.path("capabilities").path("canTrash").asBoolean(false),n.path("capabilities").path("canUntrash").asBoolean(false));
+    }
+    private void requireFolderOwner(Authentication auth,GoogleDriveConnectionService.FolderScope scope,String mime){
+        if(!FOLDER.equals(mime))return;
+        var p=acl.browsePolicy(auth);
+        if(!folderEnabled||!p.owner()||!scope.equals(p.scope()))throw inaccessible();
+    }
+    private void requireEmptyCandidate(String token,GoogleDriveConnectionService.FolderScope scope,String folder){
+        if(!ledger.isManagedEmptyCandidate(scope,folder))throw folderConflict();
+        var children=google.anyFolderChildren(token,folder);
+        if(children==null||!children.path("files").isArray()||!children.path("files").isEmpty()||
+            children.path("incompleteSearch").asBoolean(false)||!children.path("nextPageToken").asText("").isBlank())
+            throw folderConflict();
+    }
+    // Only run after our durable trash row makes the folder hidden to regular
+    // path checks. Registered mounts are independently checked against the live
+    // root, so a mount below this hidden folder cannot be silently removed.
+    private void guardFolder(Authentication auth,GoogleDriveConnectionService.FolderScope scope,String token,String folder){
+        requireFolderOwner(auth,scope,FOLDER);
+        var policy=acl.browsePolicy(auth);
+        if(policy.registered().contains(folder)||policy.registered().size()>32)throw folderConflict();
+        long deadline=System.nanoTime()+java.time.Duration.ofSeconds(20).toNanos();
+        for(String mount:policy.registered()){
+            if(System.nanoTime()-deadline>=0)throw folderConflict();
+            try{browser.verifyPath(token,policy,mount,mount);}
+            catch(ResponseStatusException ex){throw folderConflict();}
+        }
+        if(!policy.equals(acl.browsePolicy(auth)))throw folderConflict();
+        requireEmptyCandidate(token,scope,folder);
+    }
+    private static ResponseStatusException folderConflict(){
+        return new ResponseStatusException(HttpStatus.CONFLICT,"A pasta precisa estar vazia, ter sido criada pela plataforma e não conter áreas protegidas ou operações pendentes");
     }
     private static boolean sameIdentity(Metadata before,Metadata after){
         return before.name().equals(after.name())&&before.mime().equals(after.mime())&&
