@@ -15,6 +15,42 @@ class GoogleDriveUploadLedgerTest {
         new GoogleDriveConnectionService.FolderScope("subject","root_folder"),
         "anchor_folder","child_folder","staging_folder","file_123","arte.png","image/png",5368709120L);
 
+    @org.junit.jupiter.api.BeforeEach void connection(){
+        when(jdbc.queryForList(contains("SELECT google_subject FROM platform_google_drive_connection"),eq(String.class)))
+            .thenReturn(List.of("subject"));
+    }
+
+    @Test void institutionalBudgetIncludesOtherActorsAndRoots(){
+        when(jdbc.queryForList(contains("SELECT expected_size"),eq(Long.class),eq("subject")))
+            .thenReturn(List.of(10L*1024*1024*1024+1));
+        assertEquals(429,assertThrows(ResponseStatusException.class,()->ledger.reserve(reservation)).getStatusCode().value());
+        verify(jdbc,never()).update(anyString(),any(Object[].class));
+    }
+
+    @Test void unresolvedInstitutionalCountBlocksAnotherActor(){
+        when(jdbc.queryForList(contains("SELECT expected_size"),eq(Long.class),eq("subject")))
+            .thenReturn(List.of(1L,1L,1L));
+        assertEquals(429,assertThrows(ResponseStatusException.class,()->ledger.reserve(reservation)).getStatusCode().value());
+        verify(jdbc,never()).update(anyString(),any(Object[].class));
+    }
+
+    @Test void changedConnectionCannotReserve(){
+        when(jdbc.queryForList(contains("SELECT google_subject FROM platform_google_drive_connection"),eq(String.class)))
+            .thenReturn(List.of("different"));
+        assertEquals(409,assertThrows(ResponseStatusException.class,()->ledger.reserve(reservation)).getStatusCode().value());
+        verify(jdbc,never()).update(anyString(),any(Object[].class));
+    }
+
+    @Test void reservationLocksInstitutionalConnectionBeforeReadingSessionRows(){
+        ledger.reserve(reservation);
+        var order=inOrder(jdbc);
+        order.verify(jdbc).queryForObject(contains("FROM users"),eq(Integer.class),eq(8));
+        order.verify(jdbc).queryForList(contains("FROM platform_google_drive_connection"),eq(String.class));
+        order.verify(jdbc).queryForList(contains("actor_user_id=? AND status"),eq(String.class),eq(8));
+        order.verify(jdbc).queryForList(contains("SELECT expected_size"),eq(Long.class),eq("subject"));
+        order.verify(jdbc).update(contains("INSERT INTO platform_google_drive_upload_sessions"),any(Object[].class));
+    }
+
     @Test void unresolvedSessionsBlockAdditionalReservationsEvenAfterLocalExpiration() {
         when(jdbc.queryForList(contains("status NOT IN ('PUBLISHED','CLEANED')"),eq(String.class),eq(8)))
             .thenReturn(List.of("one","two","three"));
