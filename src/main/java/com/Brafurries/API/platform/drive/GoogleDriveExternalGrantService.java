@@ -9,7 +9,6 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
@@ -60,7 +59,7 @@ public class GoogleDriveExternalGrantService {
         var expiry=Instant.now().plusSeconds(1800).truncatedTo(ChronoUnit.SECONDS);
         var g=new GoogleDriveExternalGrantLedger.Grant(UUID.randomUUID().toString(),policy.scope(),anchor,parent,file,
             actor,recipient.subject(),recipient.email(),null,role,expiry,"GRANTING");
-        boolean reserved=false,attempted=false,active=false;String permission=null;
+        boolean reserved=false,attempted=false;String permission=null;
         try{
             String token=connection.browserAccessToken(g.scope());
             var first=eligible(g,policy,token);
@@ -80,15 +79,15 @@ public class GoogleDriveExternalGrantService {
             if(permission==null||!matches(response,g,permission))throw conflict();
             var confirmed=lookup(google.editorPermissions(token,file),g,permission);
             if(confirmed==null||!matches(confirmed,g,permission))throw conflict();
-            ledger.activate(g,permission);active=true;
             var after=acl.browsePolicy(auth);
             if(!policy.equals(after)||authorization.currentUser(auth).getId()!=actor||
                 !recipient.equals(recipient(actor,true)))throw inaccessible();
             eligible(g,after,token);
+            if(!matches(lookup(google.editorPermissions(token,file),g,permission),g,permission))throw conflict();
+            ledger.activate(g,permission);
             return new Lease(g.id(),g.expires());
         }catch(RuntimeException ex){
-            if(active)ledger.beginRevoke(g);
-            else if(reserved)ledger.failedGrant(g,attempted,permission);
+            if(reserved)ledger.failedGrant(g,attempted,permission);
             if(ex instanceof GoogleDriveOAuthClient.ProviderFailure)throw unavailable();
             throw ex;
         }
@@ -119,6 +118,8 @@ public class GoogleDriveExternalGrantService {
                     if(ex.getStatusCode()==HttpStatus.FORBIDDEN||ex.getStatusCode()==HttpStatus.NOT_FOUND||
                         ex.getStatusCode()==HttpStatus.UNAUTHORIZED||ex.getStatusCode()==HttpStatus.CONFLICT)revoke=true;
                     else throw ex;
+                }catch(GoogleDriveOAuthClient.ProviderFailure ex){
+                    if(ex.status==403||ex.status==404)revoke=true;else throw ex;
                 }
             }
             if(!revoke){ledger.defer(g);return;}
