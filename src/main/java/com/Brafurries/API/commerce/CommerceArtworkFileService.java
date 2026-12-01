@@ -31,6 +31,15 @@ public class CommerceArtworkFileService {
     private final CommerceArtworkFileStorage storage;
     private final CommerceFinanceSupport support;
     private final JdbcTemplate jdbc;
+    // Internal only: every request still checks permission and the current selected file.
+    // Bounded by both entry count (minimum weight) and total WebP bytes.
+    private record PreviewCacheKey(long artworkId,long fileId,String key,String hash,boolean derivative) {}
+    private final com.github.benmanes.caffeine.cache.Cache<PreviewCacheKey,Preview> previewCache =
+        com.github.benmanes.caffeine.cache.Caffeine.newBuilder()
+            .maximumWeight(16L*1024*1024)
+            .weigher((PreviewCacheKey key,Preview value)->Math.max(4096,value.bytes().length))
+            .expireAfterWrite(java.time.Duration.ofMinutes(5))
+            .build();
 
     public CommerceArtworkFileService(PlatformAuthorizationService authorization,
                                       CommerceArtworkFileStorage storage,
@@ -219,12 +228,19 @@ public class CommerceArtworkFileService {
         var file=rows.get(0);
         if(!PREVIEW_TYPES.contains(file.get("mediaType"))) throw notFound();
         String key=(String)file.get("previewKey");
-        if(key!=null) return new Preview("image/webp",
-            storage.readThumbnail(artworkId,fileId,key,(String)file.get("previewHash")));
-        // Preserve old selections without exposing originals; explicit regeneration
-        // persists a derivative. GET remains read-only.
-        byte[] original=storage.read(artworkId,(String)file.get("storageKey"),(String)file.get("sha256"));
-        return new Preview("image/webp",storage.thumbnail(original).bytes());
+        boolean derivative=key!=null;
+        var cacheKey=new PreviewCacheKey(artworkId,fileId,
+            derivative?key:(String)file.get("storageKey"),
+            (String)file.get(derivative?"previewHash":"sha256"),derivative);
+        // Content-addressed selection prevents old cached bytes being used after
+        // replacement/removal. Caffeine coalesces concurrent reads of the same key.
+        return previewCache.get(cacheKey,selected->{
+            if(selected.derivative()) return new Preview("image/webp",
+                storage.readThumbnail(artworkId,fileId,selected.key(),selected.hash()));
+            // Legacy GET remains read-only; do not regenerate on every request.
+            byte[] original=storage.read(artworkId,selected.key(),selected.hash());
+            return new Preview("image/webp",storage.thumbnail(original).bytes());
+        });
     }
 
     public record Downloaded(String name,byte[] bytes) {}
