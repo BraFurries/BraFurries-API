@@ -68,6 +68,17 @@ class GoogleDriveExternalGrantServiceTest {
         when(google.editorMetadata("token","file_123")).thenReturn(metadata());
         when(google.editorPermissions("token","file_123")).thenReturn(sharedAcl(expiry));
     }
+    private GoogleDriveExternalGrantService.Lease issue(){
+        var target=service.prepare(auth,"anchor_folder","child_folder","file_123","EDIT");
+        return service.grant(auth,target,new GoogleDriveExternalGrantService.Recipient("google_member","member@gmail.com"));
+    }
+    @Test void rejectsDifferentProvenGoogleIdentityBeforeMutation(){
+        setup(true);
+        var target=service.prepare(auth,"anchor_folder","child_folder","file_123","EDIT");
+        assertThrows(ResponseStatusException.class,()->service.grant(auth,target,new GoogleDriveExternalGrantService.Recipient("other","member@gmail.com")));
+        verify(ledger,never()).reserve(any());
+        verifyNoInteractions(google);
+    }
     @Test void lostRoleRevokesOnlyExactRecordedPermission(){
         setup(false);
         when(google.editorPermissions("token","file_123")).thenReturn(sharedAcl(expiry),sharedAcl(expiry),privateAcl());
@@ -92,7 +103,7 @@ class GoogleDriveExternalGrantServiceTest {
     }
     @Test void neverAdoptsExistingSharedPermission(){
         setup(true);
-        assertThrows(ResponseStatusException.class,()->service.grant(auth,"anchor_folder","child_folder","file_123","EDIT"));
+        assertThrows(ResponseStatusException.class,()->issue());
         verify(ledger,never()).reserve(any());
         verify(google,never()).createEditorPermission(anyString(),anyString(),anyString(),anyString(),any());
     }
@@ -103,17 +114,18 @@ class GoogleDriveExternalGrantServiceTest {
         when(google.editorPermissions("token","file_123")).thenAnswer(inv->calls.incrementAndGet()<=2?privateAcl():sharedAcl(actualExpiry.get()));
         when(google.createEditorPermission(eq("token"),eq("file_123"),eq("member@gmail.com"),eq("writer"),any(Instant.class)))
             .thenAnswer(inv->{actualExpiry.set(inv.getArgument(4));return permission(actualExpiry.get());});
-        var result=service.grant(auth,"anchor_folder","child_folder","file_123","EDIT");
+        var result=issue();
         assertEquals(actualExpiry.get(),result.expires());
         var order=inOrder(ledger,google);
         order.verify(ledger).reserve(any());order.verify(google).createEditorPermission(eq("token"),eq("file_123"),eq("member@gmail.com"),eq("writer"),any());
+        order.verify(ledger).rememberPermission(any(),eq("permission_id"));
         order.verify(ledger).activate(any(),eq("permission_id"));
     }
     @Test void unknownCreateOutcomeIsRecordedAndNotRepeated(){
         setup(true);when(google.editorPermissions("token","file_123")).thenReturn(privateAcl());
         when(google.createEditorPermission(anyString(),anyString(),anyString(),anyString(),any()))
             .thenThrow(new GoogleDriveOAuthClient.ProviderFailure(0));
-        assertThrows(ResponseStatusException.class,()->service.grant(auth,"anchor_folder","child_folder","file_123","EDIT"));
+        assertThrows(ResponseStatusException.class,()->issue());
         verify(ledger).failedGrant(any(),eq(true),isNull());
         verify(google,times(1)).createEditorPermission(anyString(),anyString(),anyString(),anyString(),any());
     }
