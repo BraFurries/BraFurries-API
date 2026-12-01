@@ -70,5 +70,25 @@ class GoogleDriveDisposableMariaDbIntegrationTest {
         assertEquals(1,other.size());assertEquals(otherRoot.providerId(),other.getFirst().resourceId());
         assertTrue(repository.list(new GoogleDriveConnectionService.FolderScope("foreign_subject","root_folder"),
             "ALL",now.minusDays(1),now.plusMinutes(1),0).isEmpty());
+        jdbc.update("""
+            INSERT INTO platform_google_drive_folder_access_audit
+              (google_subject,root_folder_id,folder_id,actor_user_id,principal_type,principal_id,permission_code,action)
+            VALUES (?,\'root_folder\',\'anchor_folder\',993001,\'PERSON\',993002,\'VIEW\',\'GRANT\')
+            """,SUBJECT);
+        jdbc.update("""
+            INSERT INTO platform_google_drive_rename_operations
+              (id,actor_user_id,google_subject,root_folder_id,anchor_folder_id,parent_folder_id,file_id,expected_version,old_name,new_name,status)
+            VALUES (?,993001,?,\'root_folder\',\'anchor_folder\',\'child_folder\',\'renamed_file\',\'12\',?, ?,\'RENAMED\')
+            """,UUID.randomUUID().toString(),SUBJECT,"Arte antiga","Criação 🎨");
+        jdbc.update("""
+            INSERT INTO platform_google_drive_transfer_operations
+              (id,actor_user_id,google_subject,root_folder_id,source_anchor_id,source_parent_id,source_file_id,destination_anchor_id,destination_folder_id,result_file_id,expected_version,operation,status)
+            VALUES (?,993001,?,\'root_folder\',\'anchor_folder\',\'child_folder\',\'source_file\',\'anchor_folder\',\'destination_folder\',\'copied_file\',\'12\',\'COPY\',\'COMPLETED\')
+            """,UUID.randomUUID().toString(),SUBJECT);
+        var all=repository.list(SCOPE,"ALL",now.minusDays(1),now.plusMinutes(1),0);
+        assertEquals(6,all.size());
+        assertTrue(all.stream().anyMatch(e->"PERSON #993002 · VIEW".equals(e.detail())));
+        assertTrue(all.stream().anyMatch(e->"Arte antiga → Criação 🎨".equals(e.detail())));
+        assertTrue(all.stream().anyMatch(e->"Destino: destination_folder".equals(e.detail())));
     }
 }
