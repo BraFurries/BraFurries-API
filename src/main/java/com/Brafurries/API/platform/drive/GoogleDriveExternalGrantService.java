@@ -130,7 +130,16 @@ public class GoogleDriveExternalGrantService {
                 ledger.uncertain(g);return;
             }
             var p=lookup(google.editorPermissions(token,g.file()),g,g.permission());
-            if(p==null){ledger.revoked(g);return;}
+            if(p==null){
+                // A transient list during another collaborator's ACL write is not
+                // proof of removal. Acquire the same mutation slot and re-list.
+                if("ACTIVE".equals(g.status()))ledger.beginRevoke(g);
+                var confirmed=lookup(google.editorPermissions(token,g.file()),g,g.permission());
+                if(confirmed==null)ledger.revoked(g);
+                else if(!matches(confirmed,g,g.permission()))ledger.uncertain(g);
+                else ledger.defer(g);
+                return;
+            }
             if(!matches(p,g,g.permission())){ledger.uncertain(g);return;}
             boolean revoke="REVOKING".equals(g.status())||!g.expires().isAfter(Instant.now());
             if(!revoke){
