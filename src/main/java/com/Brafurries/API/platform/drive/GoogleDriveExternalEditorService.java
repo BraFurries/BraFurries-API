@@ -31,16 +31,16 @@ public class GoogleDriveExternalEditorService {
         this.authorization=authorization;this.identities=identities;this.acl=acl;this.connection=connection;
         this.browser=browser;this.google=google;this.enabled=enabled;
     }
-    public record Launch(String url,String googleEmail,String mode){}
+    public record Launch(String url,String googleEmail,String mode,Instant expires){}
     record Identity(String subject,String email){}
     record Document(String mime,String version,boolean writersCanShare){}
-    record Permission(String id,String role){}
+    record Permission(String id,String role,Instant expires){}
 
     public Launch open(Authentication auth,String anchor,String parent,String file,String mode){
         if(!enabled)throw unavailable();
         if(!GoogleDriveConnectionService.validFolderId(anchor)||!GoogleDriveConnectionService.validFolderId(parent)||
             !GoogleDriveConnectionService.validFolderId(file)||file.equals(parent)||
-            !List.of("VIEW","EDIT").contains(mode))throw inaccessible();
+            mode==null||!List.of("VIEW","EDIT").contains(mode))throw inaccessible();
         boolean edit="EDIT".equals(mode);
         int actor=authorization.currentUser(auth).getId();
         var policy=acl.browsePolicy(auth);
@@ -54,7 +54,8 @@ public class GoogleDriveExternalEditorService {
             var document=verifyDocument(google.editorMetadata(token,file),file,parent);
             var permission=permission(google.editorPermissions(token,file),identity,policy,document,edit);
             if(!path.equals(browser.verifyPath(token,policy,anchor,parent)))throw inaccessible();
-            if(!document.equals(verifyDocument(google.editorMetadata(token,file),file,parent)))throw inaccessible();
+            var fresh=verifyDocument(google.editorMetadata(token,file),file,parent);
+            if(!document.mime().equals(fresh.mime())||document.writersCanShare()!=fresh.writersCanShare())throw inaccessible();
             if(!permission.equals(permission(google.editorPermissions(token,file),identity,policy,document,edit)))throw inaccessible();
             var after=acl.browsePolicy(auth);
             if(!policy.equals(after)||authorization.currentUser(auth).getId()!=actor||!identity.equals(identity(actor)))throw inaccessible();
@@ -62,7 +63,7 @@ public class GoogleDriveExternalEditorService {
             if(path.stream().anyMatch(connection.hiddenUploadResources(after.scope())::contains))throw inaccessible();
             // Construct only a first-party editor URL for this validated resource ID.
             // The browser still signs into Google with its own account.
-            return new Launch(editorUrl(document.mime(),file),identity.email(),mode);
+            return new Launch(editorUrl(document.mime(),file),identity.email(),mode,permission.expires());
         }catch(GoogleDriveOAuthClient.ProviderFailure ex){
             if(ex.status==403||ex.status==404)throw inaccessible();
             throw unavailable();
@@ -107,15 +108,16 @@ public class GoogleDriveExternalEditorService {
             if(!identity.email().equalsIgnoreCase(p.path("emailAddress").asText("")))continue;
             if(found!=null||p.path("pendingOwner").asBoolean(false))throw sharingRequired();
             String expiration=p.path("expirationTime").asText("");
+            Instant expires=null;
             if(!expiration.isBlank()){
-                try{if(!Instant.parse(expiration).isAfter(Instant.now()))throw sharingRequired();}
+                try{expires=Instant.parse(expiration);if(!expires.isAfter(Instant.now()))throw sharingRequired();}
                 catch(java.time.format.DateTimeParseException ex){throw sharingRequired();}
             }
             String role=p.path("role").asText(""),id=p.path("id").asText("");
             boolean institutionalOwner="owner".equals(role)&&policy.owner()&&identity.subject().equals(policy.scope().subject());
             boolean allowed=edit?(institutionalOwner||("writer".equals(role)&&!document.writersCanShare())):"reader".equals(role);
             if(!allowed||id.isBlank()||id.length()>255)throw sharingRequired();
-            found=new Permission(id,role);
+            found=new Permission(id,role,expires);
         }
         if(found==null)throw sharingRequired();
         return found;
