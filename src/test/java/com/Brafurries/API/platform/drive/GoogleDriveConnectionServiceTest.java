@@ -236,4 +236,27 @@ class GoogleDriveConnectionServiceTest {
         verify(jdbc,never()).update(contains("INSERT INTO platform_google_drive_managed_folders"),
             any(),any(),any(),any(),any(),any(),any());
     }
+
+    @Test void cannotDisconnectWhileUploadCleanupIsPending(){
+        connected();
+        when(jdbc.queryForList(contains("FROM platform_google_drive_upload_sessions"),eq(String.class),eq("123")))
+            .thenReturn(List.of("pending"));
+        assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,()->service(true).disconnect(auth)).getStatusCode());
+        verify(jdbc,never()).update("DELETE FROM platform_google_drive_connection WHERE id=1");
+    }
+    @Test void cannotDisconnectWhileExternalGrantIsUnresolved(){
+        connected();
+        when(jdbc.queryForList(contains("FROM platform_google_drive_external_grants"),eq(String.class),eq("123")))
+            .thenReturn(List.of("pending"));
+        assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,()->service(true).disconnect(auth)).getStatusCode());
+        verify(jdbc,never()).update("DELETE FROM platform_google_drive_connection WHERE id=1");
+    }
+    @Test void disconnectWhenNoCleanupIsPending(){
+        connected();
+        when(jdbc.update("DELETE FROM platform_google_drive_connection WHERE id=1")).thenReturn(1);
+        service(true).disconnect(auth);
+        verify(jdbc).update("DELETE FROM platform_google_drive_connection WHERE id=1");
+        verify(jdbc).update("INSERT INTO platform_google_drive_audit(actor_user_id,action) VALUES (?,?)",7,"DISCONNECTED");
+        verifyNoInteractions(google);
+    }
 }
