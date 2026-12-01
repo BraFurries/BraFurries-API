@@ -121,6 +121,60 @@ class GoogleDriveExternalGrantServiceTest {
         order.verify(ledger).rememberPermission(any(),eq("permission_id"));
         order.verify(ledger).activate(any(),eq("permission_id"));
     }
+    private GoogleDriveExternalGrantLedger.Grant otherGrant(){
+        return new GoogleDriveExternalGrantLedger.Grant("other-operation",scope,"anchor_folder","child_folder",
+            "file_123",9,"google_other","other@gmail.com","permission_other","reader",expiry,"ACTIVE");
+    }
+    private ObjectNode otherAcl(){
+        var n=privateAcl();
+        ((com.fasterxml.jackson.databind.node.ArrayNode)n.path("permissions")).add(
+            permission(expiry).put("id","permission_other").put("emailAddress","other@gmail.com").put("role","reader"));
+        return n;
+    }
+    @Test void secondCollaboratorCanJoinWhileFirstEdits(){
+        setup(true);
+        when(ledger.activeForFile(scope,"file_123")).thenReturn(List.of(otherGrant()));
+        when(google.editorMetadata("token","file_123")).thenReturn(metadata(),metadata().put("version","13"),metadata().put("version","14"));
+        var actualExpiry=new java.util.concurrent.atomic.AtomicReference<Instant>();
+        when(google.editorPermissions("token","file_123")).thenAnswer(inv->{
+            var n=otherAcl();
+            if(actualExpiry.get()!=null)((com.fasterxml.jackson.databind.node.ArrayNode)n.path("permissions")).add(permission(actualExpiry.get()));
+            return n;
+        });
+        when(google.createEditorPermission(eq("token"),eq("file_123"),eq("member@gmail.com"),eq("writer"),any(Instant.class)))
+            .thenAnswer(inv->{actualExpiry.set(inv.getArgument(4));return permission(actualExpiry.get());});
+        var result=issue();
+        assertEquals(actualExpiry.get(),result.expires());
+        verify(ledger).activate(any(),eq("permission_id"));
+        verify(google,never()).deleteEditorPermission(anyString(),anyString(),anyString());
+    }
+    @Test void refusesUnknownOrChangedOtherCollaborator(){
+        setup(true);
+        when(ledger.activeForFile(scope,"file_123")).thenReturn(List.of(otherGrant()));
+        var changed=otherAcl();
+        ((ObjectNode)changed.path("permissions").get(1)).put("role","writer");
+        when(google.editorPermissions("token","file_123")).thenReturn(changed);
+        assertThrows(ResponseStatusException.class,()->issue());
+        verify(ledger,never()).reserve(any());
+        verify(google,never()).createEditorPermission(anyString(),anyString(),anyString(),anyString(),any());
+    }
+    @Test void revokingOneCollaboratorDoesNotDeleteAnother(){
+        setup(false);
+        var both=otherAcl();
+        ((com.fasterxml.jackson.databind.node.ArrayNode)both.path("permissions")).add(permission(expiry));
+        when(google.editorPermissions("token","file_123")).thenReturn(both,both,otherAcl());
+        service.reconcile(grant);
+        verify(google).deleteEditorPermission("token","file_123","permission_id");
+        verify(google,never()).deleteEditorPermission("token","file_123","permission_other");
+        verify(ledger).revoked(grant);
+    }
+    @Test void busyMutationSlotDefersRevocation(){
+        setup(false);
+        doThrow(GoogleDriveExternalGrantLedger.conflict()).when(ledger).beginRevoke(grant);
+        service.reconcile(grant);
+        verify(ledger).defer(grant);
+        verify(google,never()).deleteEditorPermission(anyString(),anyString(),anyString());
+    }
     @Test void unknownCreateOutcomeIsRecordedAndNotRepeated(){
         setup(true);when(google.editorPermissions("token","file_123")).thenReturn(privateAcl());
         when(google.createEditorPermission(anyString(),anyString(),anyString(),anyString(),any()))
