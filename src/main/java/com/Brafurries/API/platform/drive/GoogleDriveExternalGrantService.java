@@ -43,8 +43,9 @@ public class GoogleDriveExternalGrantService {
     record Recipient(String subject,String email){}
     record Lease(String id,Instant expires,String url,String googleEmail,String mode){}
     boolean available(){return enabled;}
-    // A one-time Google proof must match the already linked recipient.
-    Lease grant(Authentication auth,String anchor,String parent,String file,String mode,Recipient proven){
+    record Target(int actor,GoogleDriveConnectionService.FolderScope scope,String anchor,String parent,String file,String mode,Recipient recipient){}
+
+    Target prepare(Authentication auth,String anchor,String parent,String file,String mode){
         if(!enabled)throw unavailable();
         if(!GoogleDriveConnectionService.validFolderId(anchor)||!GoogleDriveConnectionService.validFolderId(parent)||
             !GoogleDriveConnectionService.validFolderId(file)||file.equals(parent)||mode==null||!List.of("VIEW","EDIT").contains(mode))
@@ -54,8 +55,23 @@ public class GoogleDriveExternalGrantService {
         // The institutional owner needs no additional Google ACL.
         if(policy.owner())throw inaccessible();
         var recipient=recipient(actor,false);
-        if(!recipient.equals(proven))throw inaccessible();
         if(recipient.subject().equals(policy.scope().subject()))throw inaccessible();
+        requireAnchor(policy,anchor);
+        var hidden=connection.hiddenUploadResources(policy.scope());
+        if(policy.registered().contains(file)||file.equals(policy.scope().rootId())||
+            parent.equals(policy.scope().rootId())||hidden.contains(file)||hidden.contains(parent))throw inaccessible();
+        return new Target(actor,policy.scope(),anchor,parent,file,mode,recipient);
+    }
+
+    // A one-time Google proof must match the exact prepared target and linked identity.
+    Lease grant(Authentication auth,Target target,Recipient proven){
+        if(target==null||!target.recipient().equals(proven)||
+            !target.equals(prepare(auth,target.anchor(),target.parent(),target.file(),target.mode())))throw inaccessible();
+        int actor=target.actor();
+        String anchor=target.anchor(),parent=target.parent(),file=target.file(),mode=target.mode();
+        var recipient=target.recipient();
+        var policy=acl.browsePolicy(auth);
+        if(!target.scope().equals(policy.scope()))throw inaccessible();
         String role="EDIT".equals(mode)?"writer":"reader";
         var expiry=Instant.now().plusSeconds(1800).truncatedTo(ChronoUnit.SECONDS);
         var g=new GoogleDriveExternalGrantLedger.Grant(UUID.randomUUID().toString(),policy.scope(),anchor,parent,file,
@@ -77,14 +93,15 @@ public class GoogleDriveExternalGrantService {
             if(response!=null&&GoogleDriveOAuthClient.validPermissionId(response.path("id").asText(""))&&
                 "user".equals(response.path("type").asText())&&g.email().equalsIgnoreCase(response.path("emailAddress").asText(""))&&
                 g.role().equals(response.path("role").asText()))permission=response.path("id").asText();
+            if(permission!=null)ledger.rememberPermission(g,permission);
             if(permission==null||!matches(response,g,permission))throw conflict();
-            var confirmed=lookup(google.editorPermissions(token,file),g,permission);
+            var confirmed=confirmedAcl(google.editorPermissions(token,file),g,permission);
             if(confirmed==null||!matches(confirmed,g,permission))throw conflict();
             var after=acl.browsePolicy(auth);
             if(!policy.equals(after)||authorization.currentUser(auth).getId()!=actor||
                 !recipient.equals(recipient(actor,false)))throw inaccessible();
             var finalDocument=eligible(g,after,token);
-            if(!matches(lookup(google.editorPermissions(token,file),g,permission),g,permission))throw conflict();
+            if(!g.expires().isAfter(Instant.now())||!matches(confirmedAcl(google.editorPermissions(token,file),g,permission),g,permission))throw conflict();
             ledger.activate(g,permission);
             return new Lease(g.id(),g.expires(),GoogleDriveExternalEditorService.editorUrl(finalDocument.mime(),file),recipient.email(),mode);
         }catch(RuntimeException ex){
@@ -182,6 +199,16 @@ public class GoogleDriveExternalGrantService {
             p.path("deleted").asBoolean(false)||p.path("pendingOwner").asBoolean(false))throw conflict();
     }
 
+    static JsonNode confirmedAcl(JsonNode response,GoogleDriveExternalGrantLedger.Grant g,String id){
+        var p=lookup(response,g,id);
+        if(response.path("permissions").size()!=2||p==null)throw conflict();
+        for(var other:response.path("permissions")){
+            if(!id.equals(other.path("id").asText())&&(!"user".equals(other.path("type").asText())||
+                !"owner".equals(other.path("role").asText())||other.path("deleted").asBoolean(false)||
+                other.path("pendingOwner").asBoolean(false)))throw conflict();
+        }
+        return p;
+    }
     static JsonNode lookup(JsonNode response,GoogleDriveExternalGrantLedger.Grant g,String id){
         if(response==null||!response.path("permissions").isArray()||response.path("permissions").size()>100||
             !response.path("nextPageToken").asText("").isBlank())throw unavailable();
