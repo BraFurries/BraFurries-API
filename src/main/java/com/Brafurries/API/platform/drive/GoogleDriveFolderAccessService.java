@@ -80,15 +80,7 @@ public class GoogleDriveFolderAccessService {
     // This method is a policy preview, not proof of live Google resource access.
     @Transactional(readOnly=true)
     public List<Permission> effective(Authentication auth,String folder) {
-        return browsePolicy(authorization.resolve(auth));
-    }
-
-    @Transactional(readOnly=true)
-    public BrowsePolicy browsePolicyForUser(int userId) {
-        return browsePolicy(authorization.resolveUserId(userId));
-    }
-
-    private BrowsePolicy browsePolicy(PlatformAuthorizationService.Actor actor) {
+        var actor=authorization.resolve(auth);
         if (!actor.access().enabled()) return List.of();
         var scope=connection.folderScope();
         if (!registered(scope,folder,false)) return List.of();
@@ -127,7 +119,15 @@ public class GoogleDriveFolderAccessService {
 
     @Transactional(readOnly=true)
     public BrowsePolicy browsePolicy(Authentication auth) {
-        var actor=authorization.resolve(auth);
+        return browsePolicy(authorization.resolve(auth));
+    }
+
+    @Transactional(readOnly=true)
+    public BrowsePolicy browsePolicyForUser(int userId) {
+        return browsePolicy(authorization.resolveUserId(userId));
+    }
+
+    private BrowsePolicy browsePolicy(PlatformAuthorizationService.Actor actor) {
         if (!actor.access().enabled()) throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Acesso indisponível");
         var scope=connection.folderScope();
         var permissions=actor.access().owner()?java.util.Map.<String,List<Permission>>of():effectiveByFolder(actor,scope);
