@@ -28,6 +28,65 @@ public class GoogleDriveExternalGrantLedger {
             rs.getString(10),rs.getString(11),rs.getObject(12,LocalDateTime.class).toInstant(ZoneOffset.UTC),rs.getString(13));
     }
     @Transactional(readOnly=true,propagation=Propagation.REQUIRES_NEW)
+    public List<Grant> adminPage(GoogleDriveConnectionService.FolderScope scope,String after){
+        return jdbc.query(SELECT+"""
+            WHERE google_subject=? AND root_folder_id=? AND status IN ('GRANTING','ACTIVE','REVOKING','RECONCILE_REQUIRED')
+                AND id>?
+            ORDER BY id LIMIT 21
+            """,GoogleDriveExternalGrantLedger::map,scope.subject(),scope.rootId(),after==null?"":after);
+    }
+    @Transactional(readOnly=true,propagation=Propagation.REQUIRES_NEW)
+    public Grant find(String id){
+        var rows=jdbc.query(SELECT+" WHERE id=?",GoogleDriveExternalGrantLedger::map,id);
+        return rows.isEmpty()?null:rows.getFirst();
+    }
+    @Transactional(readOnly=true,propagation=Propagation.REQUIRES_NEW)
+    public boolean revocationRequested(Grant g){
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS(SELECT 1 FROM platform_google_drive_external_admin_audit
+                WHERE grant_id=? AND action='REVOCATION_REQUESTED')
+            """,Boolean.class,g.id()));
+    }
+    @Transactional(propagation=Propagation.REQUIRES_NEW)
+    public void requestRevocation(Grant g,int owner){
+        var rows=jdbc.query(SELECT+" WHERE id=? FOR UPDATE",GoogleDriveExternalGrantLedger::map,g.id());
+        if(rows.size()!=1||!rows.getFirst().equals(g))throw conflict();
+        if(!GoogleDriveOAuthClient.validPermissionId(g.permission()))throw conflict();
+        if("RECONCILE_REQUIRED".equals(g.status())){
+            try{
+                requireOne(jdbc.update("""
+                    UPDATE platform_google_drive_external_grants SET status='REVOKING',next_check_at=UTC_TIMESTAMP(6),
+                        updated_at=UTC_TIMESTAMP(6) WHERE id=? AND status='RECONCILE_REQUIRED'
+                    """,g.id()));
+            }catch(org.springframework.dao.DuplicateKeyException ex){throw conflict();}
+        }else if(!"ACTIVE".equals(g.status()))throw conflict();
+        // Do not shorten a worker's outstanding claim or mutate its state.
+        // The durable request is consumed on its next check.
+        if("RECONCILE_REQUIRED".equals(g.status())||!Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS(SELECT 1 FROM platform_google_drive_external_admin_audit
+                WHERE grant_id=? AND action='REVOCATION_REQUESTED')
+            """,Boolean.class,g.id())))audit(g.id(),owner,"REVOCATION_REQUESTED");
+    }
+    @Transactional(propagation=Propagation.REQUIRES_NEW)
+    public void resolveAbsent(Grant g,int owner){
+        var rows=jdbc.query(SELECT+" WHERE id=? FOR UPDATE",GoogleDriveExternalGrantLedger::map,g.id());
+        if(rows.size()!=1||!rows.getFirst().equals(g)||g.permission()!=null||
+            !"RECONCILE_REQUIRED".equals(g.status()))throw conflict();
+        requireOne(jdbc.update("""
+            UPDATE platform_google_drive_external_grants SET status='ABORTED',next_check_at=NULL,updated_at=UTC_TIMESTAMP(6)
+            WHERE id=? AND status='RECONCILE_REQUIRED' AND permission_id IS NULL
+                AND expires_at<=UTC_TIMESTAMP(6)-INTERVAL 10 MINUTE
+            """,g.id()));
+        audit(g.id(),owner,"ABSENCE_CONFIRMED");
+    }
+    private void audit(String id,int owner,String action){
+        jdbc.update("""
+            INSERT INTO platform_google_drive_external_admin_audit(grant_id,actor_user_id,action,created_at)
+            VALUES (?,?,?,UTC_TIMESTAMP(6))
+            """,id,owner,action);
+    }
+
+    @Transactional(readOnly=true,propagation=Propagation.REQUIRES_NEW)
     public List<Grant> due(){
         return jdbc.query(SELECT+"""
             WHERE status IN ('ACTIVE','REVOKING') AND next_check_at<=UTC_TIMESTAMP(6)
