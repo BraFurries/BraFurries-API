@@ -67,6 +67,15 @@ class GoogleDriveExternalEditorServiceTest {
         assertEquals(email,launch.googleEmail());assertEquals("EDIT",launch.mode());
         verify(google,times(2)).editorPermissions("token","file_123");
     }
+    @Test void opensDuringContentEditsAndReturnsExistingExpiry(){
+        setup(true,false,"writer");
+        var expiry=java.time.Instant.now().plusSeconds(1800).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        var p=permissions("writer");
+        ((ObjectNode)p.path("permissions").get(0)).put("expirationTime",expiry.toString());
+        when(google.editorPermissions("token","file_123")).thenReturn(p);
+        when(google.editorMetadata("token","file_123")).thenReturn(document(false),document(false).put("version","13"));
+        assertEquals(expiry,open("EDIT").expires());
+    }
     @Test void viewCannotLaunchExistingWriterOrUpgradeReader(){
         setup(false,true,"writer");
         assertThrows(ResponseStatusException.class,()->open("VIEW"));
