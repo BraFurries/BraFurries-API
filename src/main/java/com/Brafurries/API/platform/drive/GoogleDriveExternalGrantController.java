@@ -16,7 +16,9 @@ public class GoogleDriveExternalGrantController {
     public record Capability(boolean enabled){}
     public record Start(@NotBlank @Size(max=200) String anchor,@NotBlank @Size(max=200) String parent,
         @NotBlank @Size(max=200) String file,@NotBlank @Size(max=4) String mode){}
-    public record Complete(@NotBlank @Size(max=43) String nonce,@NotBlank @Size(max=12000) String idToken){}
+    public record Complete(@NotBlank @Size(max=43) String nonce,@NotBlank @Size(max=12000) String idToken){
+        @Override public String toString(){return "Complete[redacted]";}
+    }
     @GetMapping("/capability")
     public ResponseEntity<Capability> capability(){return response(new Capability(proof.available()));}
     @PostMapping("/challenge")
