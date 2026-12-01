@@ -34,6 +34,14 @@ public class GoogleDriveExternalGrantLedger {
             ORDER BY next_check_at,id LIMIT 10
             """,GoogleDriveExternalGrantLedger::map);
     }
+    @Transactional(readOnly=true,propagation=Propagation.REQUIRES_NEW)
+    public List<Grant> activeForFile(GoogleDriveConnectionService.FolderScope scope,String file){
+        return jdbc.query(SELECT+"""
+            WHERE google_subject=? AND root_folder_id=? AND file_id=? AND status='ACTIVE'
+            ORDER BY id LIMIT 11
+            """,GoogleDriveExternalGrantLedger::map,scope.subject(),scope.rootId(),file);
+    }
+
     @Transactional(propagation=Propagation.REQUIRES_NEW)
     public void reserve(Grant g){
         jdbc.queryForObject("SELECT id FROM users WHERE id=? FOR UPDATE",Integer.class,g.actor());
@@ -46,6 +54,13 @@ public class GoogleDriveExternalGrantLedger {
                 OR EXISTS(SELECT 1 FROM platform_google_drive_transfer_operations WHERE google_subject=? AND active_file_id=?)
                 OR EXISTS(SELECT 1 FROM platform_google_drive_trash_operations WHERE google_subject=? AND active_file_id=?)
             """,Boolean.class,subject,file,subject,file,subject,file,subject,file)))throw conflict();
+        var active=jdbc.query(SELECT+"""
+            WHERE google_subject=? AND active_file_id=? FOR UPDATE
+            """,GoogleDriveExternalGrantLedger::map,subject,file);
+        if(active.stream().anyMatch(existing->!"ACTIVE".equals(existing.status())||
+            !g.scope().equals(existing.scope())||!g.parent().equals(existing.parent())||
+            g.subject().equals(existing.subject())||g.email().equalsIgnoreCase(existing.email())))throw conflict();
+        if(active.size()>=10)throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Limite de colaboradores temporários por documento");
         var recent=jdbc.queryForList("""
             SELECT id FROM platform_google_drive_external_grants WHERE actor_user_id=?
             AND created_at>=UTC_TIMESTAMP(6)-INTERVAL 1 HOUR LIMIT 10 FOR UPDATE
@@ -93,10 +108,13 @@ public class GoogleDriveExternalGrantLedger {
     }
     @Transactional(propagation=Propagation.REQUIRES_NEW)
     public void beginRevoke(Grant g){
-        requireOne(jdbc.update("""
-            UPDATE platform_google_drive_external_grants SET status='REVOKING',updated_at=UTC_TIMESTAMP(6)
-            WHERE id=? AND status='ACTIVE'
-            """,g.id()));
+        // Same per-file unique mutation slot as GRANTING; no external I/O inside this transaction.
+        try{
+            requireOne(jdbc.update("""
+                UPDATE platform_google_drive_external_grants SET status='REVOKING',updated_at=UTC_TIMESTAMP(6)
+                WHERE id=? AND status='ACTIVE'
+                """,g.id()));
+        }catch(org.springframework.dao.DuplicateKeyException ex){throw conflict();}
     }
     @Transactional(propagation=Propagation.REQUIRES_NEW)
     public void revoked(Grant g){
