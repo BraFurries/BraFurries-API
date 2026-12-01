@@ -37,6 +37,8 @@ public class GoogleDriveBrowserService {
     private boolean transferEnabled;
     @org.springframework.beans.factory.annotation.Value("${GOOGLE_DRIVE_TRASH_ENABLED:false}")
     private boolean trashEnabled;
+    @org.springframework.beans.factory.annotation.Value("${GOOGLE_DRIVE_FOLDER_TRASH_ENABLED:false}")
+    private boolean folderTrashEnabled;
     @org.springframework.beans.factory.annotation.Value("${GOOGLE_DRIVE_EXTERNAL_EDITOR_ENABLED:false}")
     private boolean editorEnabled;
 
@@ -108,7 +110,7 @@ public class GoogleDriveBrowserService {
                         (!FOLDER.equals(type)||after.owner())&&operationAllowed(after,path,GoogleDriveFolderAccessService.Permission.MOVE),
                     transferEnabled&&!after.registered().contains(id)&&GoogleDriveRenameService.validVersion(file.path("version").asText(""))&&
                         GoogleDriveUploadPolicy.validMime(type)&&operationAllowed(after,path,GoogleDriveFolderAccessService.Permission.DOWNLOAD),
-                    trashEnabled&&!FOLDER.equals(type)&&!after.registered().contains(id)&&GoogleDriveRenameService.validVersion(file.path("version").asText(""))&&
+                    trashEnabled&&(!FOLDER.equals(type)||(folderTrashEnabled&&after.owner()))&&!after.registered().contains(id)&&GoogleDriveRenameService.validVersion(file.path("version").asText(""))&&
                         operationAllowed(after,path,GoogleDriveFolderAccessService.Permission.TRASH),
                     editorEnabled&&GoogleDriveExternalEditorService.nativeDocument(type)&&!after.registered().contains(id)&&
                         operationAllowed(after,path,GoogleDriveFolderAccessService.Permission.EXTERNAL_VIEW),
