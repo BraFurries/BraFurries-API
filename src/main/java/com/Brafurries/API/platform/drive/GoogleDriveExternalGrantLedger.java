@@ -1,0 +1,126 @@
+package com.Brafurries.API.platform.drive;
+
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
+
+@Service
+public class GoogleDriveExternalGrantLedger {
+    private final JdbcTemplate jdbc;
+    public GoogleDriveExternalGrantLedger(JdbcTemplate jdbc){this.jdbc=jdbc;}
+    record Grant(String id,GoogleDriveConnectionService.FolderScope scope,String anchor,String parent,String file,
+        int actor,String subject,String email,String permission,String role,Instant expires,String status){}
+    private static final String SELECT="""
+        SELECT id,google_subject,root_folder_id,anchor_folder_id,parent_folder_id,file_id,actor_user_id,
+            recipient_subject,recipient_email,permission_id,google_role,expires_at,status
+        FROM platform_google_drive_external_grants
+        """;
+    private static Grant map(java.sql.ResultSet rs,int row)throws java.sql.SQLException {
+        return new Grant(rs.getString(1),new GoogleDriveConnectionService.FolderScope(rs.getString(2),rs.getString(3)),
+            rs.getString(4),rs.getString(5),rs.getString(6),rs.getInt(7),rs.getString(8),rs.getString(9),
+            rs.getString(10),rs.getString(11),rs.getObject(12,LocalDateTime.class).toInstant(ZoneOffset.UTC),rs.getString(13));
+    }
+    @Transactional(readOnly=true,propagation=Propagation.REQUIRES_NEW)
+    public List<Grant> due(){
+        return jdbc.query(SELECT+"""
+            WHERE status IN ('ACTIVE','REVOKING') AND next_check_at<=UTC_TIMESTAMP(6)
+            ORDER BY next_check_at,id LIMIT 10
+            """,GoogleDriveExternalGrantLedger::map);
+    }
+    @Transactional(propagation=Propagation.REQUIRES_NEW)
+    public void reserve(Grant g){
+        jdbc.queryForObject("SELECT id FROM users WHERE id=? FOR UPDATE",Integer.class,g.actor());
+        var subjects=jdbc.queryForList("SELECT google_subject FROM platform_google_drive_connection WHERE id=1 FOR UPDATE",String.class);
+        if(subjects.size()!=1||!g.scope().subject().equals(subjects.getFirst()))throw conflict();
+        var subject=g.scope().subject();var file=g.file();
+        if(Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS(SELECT 1 FROM platform_google_drive_rename_operations WHERE google_subject=? AND active_file_id=?)
+                OR EXISTS(SELECT 1 FROM platform_google_drive_replacement_commits WHERE google_subject=? AND active_file_id=?)
+                OR EXISTS(SELECT 1 FROM platform_google_drive_transfer_operations WHERE google_subject=? AND active_file_id=?)
+                OR EXISTS(SELECT 1 FROM platform_google_drive_trash_operations WHERE google_subject=? AND active_file_id=?)
+            """,Boolean.class,subject,file,subject,file,subject,file,subject,file)))throw conflict();
+        var recent=jdbc.queryForList("""
+            SELECT id FROM platform_google_drive_external_grants WHERE actor_user_id=?
+            AND created_at>=UTC_TIMESTAMP(6)-INTERVAL 1 HOUR LIMIT 10 FOR UPDATE
+            """,String.class,g.actor());
+        if(recent.size()>=10)throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Muitos acessos externos");
+        jdbc.update("""
+            INSERT INTO platform_google_drive_external_grants
+            (id,google_subject,root_folder_id,anchor_folder_id,parent_folder_id,file_id,actor_user_id,
+             recipient_subject,recipient_email,google_role,status,expires_at,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,'GRANTING',?,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
+            """,g.id(),subject,g.scope().rootId(),g.anchor(),g.parent(),file,g.actor(),g.subject(),g.email(),
+            g.role(),LocalDateTime.ofInstant(g.expires(),ZoneOffset.UTC));
+    }
+    @Transactional(propagation=Propagation.REQUIRES_NEW)
+    public void activate(Grant g,String permission){
+        requireOne(jdbc.update("""
+            UPDATE platform_google_drive_external_grants SET permission_id=?,status='ACTIVE',
+              next_check_at=UTC_TIMESTAMP(6),updated_at=UTC_TIMESTAMP(6)
+            WHERE id=? AND status='GRANTING'
+            """,permission,g.id()));
+    }
+    @Transactional(propagation=Propagation.REQUIRES_NEW)
+    public void failedGrant(Grant g,boolean attempted,String permission){
+        // Unknown create outcome is never silently adopted or retried.
+        String state=attempted?(permission==null?"RECONCILE_REQUIRED":"REVOKING"):"ABORTED";
+        requireOne(jdbc.update("""
+            UPDATE platform_google_drive_external_grants SET permission_id=?,status=?,
+              next_check_at=CASE WHEN ?='REVOKING' THEN UTC_TIMESTAMP(6) ELSE NULL END,updated_at=UTC_TIMESTAMP(6)
+            WHERE id=? AND status='GRANTING'
+            """,permission,state,state,g.id()));
+    }
+    @Transactional(propagation=Propagation.REQUIRES_NEW)
+    public boolean claim(Grant g){
+        return jdbc.update("""
+            UPDATE platform_google_drive_external_grants SET next_check_at=UTC_TIMESTAMP(6)+INTERVAL 15 MINUTE
+            WHERE id=? AND status=? AND next_check_at<=UTC_TIMESTAMP(6)
+            """,g.id(),g.status())==1;
+    }
+    @Transactional(propagation=Propagation.REQUIRES_NEW)
+    public void beginRevoke(Grant g){
+        requireOne(jdbc.update("""
+            UPDATE platform_google_drive_external_grants SET status='REVOKING',updated_at=UTC_TIMESTAMP(6)
+            WHERE id=? AND status='ACTIVE'
+            """,g.id()));
+    }
+    @Transactional(propagation=Propagation.REQUIRES_NEW)
+    public void revoked(Grant g){
+        requireOne(jdbc.update("""
+            UPDATE platform_google_drive_external_grants SET status='REVOKED',revoked_at=UTC_TIMESTAMP(6),
+              next_check_at=NULL,updated_at=UTC_TIMESTAMP(6)
+            WHERE id=? AND status IN ('ACTIVE','REVOKING')
+            """,g.id()));
+    }
+    @Transactional(propagation=Propagation.REQUIRES_NEW)
+    public void defer(Grant g){
+        requireOne(jdbc.update("""
+            UPDATE platform_google_drive_external_grants SET next_check_at=UTC_TIMESTAMP(6)+INTERVAL 1 MINUTE
+            WHERE id=? AND status IN ('ACTIVE','REVOKING')
+            """,g.id()));
+    }
+    @Transactional(propagation=Propagation.REQUIRES_NEW)
+    public void uncertain(Grant g){
+        requireOne(jdbc.update("""
+            UPDATE platform_google_drive_external_grants SET status='RECONCILE_REQUIRED',next_check_at=NULL,updated_at=UTC_TIMESTAMP(6)
+            WHERE id=? AND status IN ('ACTIVE','REVOKING')
+            """,g.id()));
+    }
+    @Transactional(propagation=Propagation.REQUIRES_NEW)
+    public void markStaleGrants(){
+        jdbc.update("""
+            UPDATE platform_google_drive_external_grants SET status='RECONCILE_REQUIRED',updated_at=UTC_TIMESTAMP(6)
+            WHERE status='GRANTING' AND created_at<UTC_TIMESTAMP(6)-INTERVAL 10 MINUTE
+            LIMIT 10
+            """);
+    }
+    private static void requireOne(int count){if(count!=1)throw conflict();}
+    static ResponseStatusException conflict(){return new ResponseStatusException(HttpStatus.CONFLICT,"Acesso externo pendente ou alterado");}
+}
