@@ -141,7 +141,7 @@ public class GoogleDriveExternalGrantService {
                 return;
             }
             if(!matches(p,g,g.permission())){ledger.uncertain(g);return;}
-            boolean revoke="REVOKING".equals(g.status())||!g.expires().isAfter(Instant.now());
+            boolean revoke="REVOKING".equals(g.status())||!g.expires().isAfter(Instant.now())||ledger.revocationRequested(g);
             if(!revoke){
                 try{
                     var identity=recipient(g.actor(),false);
@@ -262,7 +262,9 @@ public class GoogleDriveExternalGrantService {
     static boolean matches(JsonNode p,GoogleDriveExternalGrantLedger.Grant g,String id){
         if(p==null||!id.equals(p.path("id").asText())||!"user".equals(p.path("type").asText())||
             !g.email().equalsIgnoreCase(p.path("emailAddress").asText(""))||!g.role().equals(p.path("role").asText())||
-            p.path("deleted").asBoolean(false)||p.path("pendingOwner").asBoolean(false))return false;
+            p.path("deleted").asBoolean(false)||p.path("pendingOwner").asBoolean(false)||
+            p.path("permissionDetails").isArray()&&java.util.stream.StreamSupport.stream(p.path("permissionDetails").spliterator(),false)
+                .anyMatch(detail->detail.path("inherited").asBoolean(false)))return false;
         try{return g.expires().equals(Instant.parse(p.path("expirationTime").asText("")));}
         catch(java.time.format.DateTimeParseException ex){return false;}
     }
