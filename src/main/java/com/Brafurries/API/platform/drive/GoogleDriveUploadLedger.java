@@ -48,6 +48,24 @@ public class GoogleDriveUploadLedger {
             LIMIT 20 FOR UPDATE
             """,String.class,r.actor());
         if (recent.size()>=20) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Limite diário de sessões atingido");
+        // Serialize reservations for the institutional account, including future
+        // non-owner uploads. Actor -> connection -> sessions is the lock order.
+        var subjects=jdbc.queryForList("SELECT google_subject FROM platform_google_drive_connection WHERE id=1 FOR UPDATE",String.class);
+        if(subjects.size()!=1||!r.scope().subject().equals(subjects.getFirst()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"Conexão institucional alterada");
+        var pending=jdbc.queryForList("""
+            SELECT expected_size FROM platform_google_drive_upload_sessions
+            WHERE google_subject=? AND status NOT IN ('PUBLISHED','CLEANED')
+            LIMIT 3 FOR UPDATE
+            """,Long.class,r.scope().subject());
+        long remaining=15L*1024*1024*1024;
+        if(pending.size()>=3||r.size()<=0)throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Limite institucional de uploads pendentes atingido");
+        for(Long size:pending){
+            if(size==null||size<=0||size>remaining)
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Orçamento institucional de uploads atingido");
+            remaining-=size;
+        }
+        if(r.size()>remaining)throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Orçamento institucional de uploads atingido");
         jdbc.update("""
             INSERT INTO platform_google_drive_upload_sessions
                 (id,google_subject,root_folder_id,anchor_folder_id,destination_folder_id,
