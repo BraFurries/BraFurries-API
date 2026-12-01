@@ -8,6 +8,8 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -80,13 +82,16 @@ public class GoogleDriveExternalGrantService {
         try{
             String token=connection.browserAccessToken(g.scope());
             var first=eligible(g,policy,token);
-            requirePrivateAcl(google.editorPermissions(token,file));
             try{ledger.reserve(g);}catch(DuplicateKeyException ex){throw conflict();}
             reserved=true;
             var current=acl.browsePolicy(auth);
             if(!policy.equals(current)||authorization.currentUser(auth).getId()!=actor||
-                !recipient.equals(recipient(actor,false))||!first.equals(eligible(g,current,token)))throw inaccessible();
-            requirePrivateAcl(google.editorPermissions(token,file));
+                !recipient.equals(recipient(actor,false))||!first.mime().equals(eligible(g,current,token).mime()))throw inaccessible();
+            // Other collaborators may edit content (and advance its version) while
+            // we hold the ACL mutation slot. Validate scope, type and sharing policy,
+            // not the document's content version.
+            var existing=ledger.activeForFile(g.scope(),file);
+            requireManagedAcl(google.editorPermissions(token,file),g,existing,null);
             // Only our own new, expiring individual permission may be created.
             attempted=true;
             var response=google.createEditorPermission(token,file,g.email(),g.role(),g.expires());
@@ -95,13 +100,13 @@ public class GoogleDriveExternalGrantService {
                 g.role().equals(response.path("role").asText()))permission=response.path("id").asText();
             if(permission!=null)ledger.rememberPermission(g,permission);
             if(permission==null||!matches(response,g,permission))throw conflict();
-            var confirmed=confirmedAcl(google.editorPermissions(token,file),g,permission);
+            var confirmed=requireManagedAcl(google.editorPermissions(token,file),g,existing,permission);
             if(confirmed==null||!matches(confirmed,g,permission))throw conflict();
             var after=acl.browsePolicy(auth);
             if(!policy.equals(after)||authorization.currentUser(auth).getId()!=actor||
                 !recipient.equals(recipient(actor,false)))throw inaccessible();
             var finalDocument=eligible(g,after,token);
-            if(!g.expires().isAfter(Instant.now())||!matches(confirmedAcl(google.editorPermissions(token,file),g,permission),g,permission))throw conflict();
+            if(!first.mime().equals(finalDocument.mime())||!g.expires().isAfter(Instant.now())||!matches(requireManagedAcl(google.editorPermissions(token,file),g,existing,permission),g,permission))throw conflict();
             ledger.activate(g,permission);
             return new Lease(g.id(),g.expires(),GoogleDriveExternalEditorService.editorUrl(finalDocument.mime(),file),recipient.email(),mode);
         }catch(RuntimeException ex){
@@ -191,23 +196,44 @@ public class GoogleDriveExternalGrantService {
         }
         return new Recipient(sub,email.toLowerCase(Locale.ROOT));
     }
-    static void requirePrivateAcl(JsonNode response){
-        if(response==null||!response.path("permissions").isArray()||response.path("permissions").size()!=1||
-            !response.path("nextPageToken").asText("").isBlank())throw conflict();
-        var p=response.path("permissions").get(0);
-        if(!"user".equals(p.path("type").asText())||!"owner".equals(p.path("role").asText())||
-            p.path("deleted").asBoolean(false)||p.path("pendingOwner").asBoolean(false))throw conflict();
-    }
-
-    static JsonNode confirmedAcl(JsonNode response,GoogleDriveExternalGrantLedger.Grant g,String id){
-        var p=lookup(response,g,id);
-        if(response.path("permissions").size()!=2||p==null)throw conflict();
-        for(var other:response.path("permissions")){
-            if(!id.equals(other.path("id").asText())&&(!"user".equals(other.path("type").asText())||
-                !"owner".equals(other.path("role").asText())||other.path("deleted").asBoolean(false)||
-                other.path("pendingOwner").asBoolean(false)))throw conflict();
+    /** Only the institutional owner and exactly the recorded direct leases
+     * may be present. No preexisting/manual grants are adopted. */
+    static JsonNode requireManagedAcl(JsonNode response,GoogleDriveExternalGrantLedger.Grant next,
+            List<GoogleDriveExternalGrantLedger.Grant> existing,String newPermission){
+        if(response==null||!response.path("permissions").isArray()||
+            !response.path("nextPageToken").asText("").isBlank()||existing.size()>=10)throw conflict();
+        var expected=new HashMap<String,GoogleDriveExternalGrantLedger.Grant>();
+        var subjects=new HashSet<String>();
+        var emails=new HashSet<String>();
+        subjects.add(next.subject());emails.add(next.email().toLowerCase(Locale.ROOT));
+        Instant now=Instant.now();
+        for(var g:existing){
+            if(!"ACTIVE".equals(g.status())||!g.scope().equals(next.scope())||!g.file().equals(next.file())||
+                !g.parent().equals(next.parent())||!g.expires().isAfter(now)||
+                !GoogleDriveOAuthClient.validPermissionId(g.permission())||!subjects.add(g.subject())||
+                !emails.add(g.email().toLowerCase(Locale.ROOT))||expected.put(g.permission(),g)!=null)throw conflict();
         }
-        return p;
+        if(newPermission!=null&&(!GoogleDriveOAuthClient.validPermissionId(newPermission)||
+            expected.put(newPermission,next)!=null||!next.expires().isAfter(now)))throw conflict();
+        if(response.path("permissions").size()!=expected.size()+1)throw conflict();
+        int owners=0;
+        JsonNode added=null;
+        for(var p:response.path("permissions")){
+            if(!"user".equals(p.path("type").asText())||p.path("deleted").asBoolean(false)||
+                p.path("pendingOwner").asBoolean(false)||p.path("permissionDetails").isArray()&&
+                java.util.stream.StreamSupport.stream(p.path("permissionDetails").spliterator(),false)
+                    .anyMatch(detail->detail.path("inherited").asBoolean(false)))throw conflict();
+            if("owner".equals(p.path("role").asText())){
+                if(++owners!=1||emails.contains(p.path("emailAddress").asText("").toLowerCase(Locale.ROOT)))throw conflict();
+                continue;
+            }
+            String id=p.path("id").asText("");
+            var g=expected.remove(id);
+            if(g==null||!matches(p,g,id))throw conflict();
+            if(id.equals(newPermission))added=p;
+        }
+        if(owners!=1||!expected.isEmpty()||(newPermission!=null&&added==null))throw conflict();
+        return added;
     }
     static JsonNode lookup(JsonNode response,GoogleDriveExternalGrantLedger.Grant g,String id){
         if(response==null||!response.path("permissions").isArray()||response.path("permissions").size()>100||
