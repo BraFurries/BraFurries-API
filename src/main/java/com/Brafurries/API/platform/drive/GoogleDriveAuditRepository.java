@@ -18,7 +18,7 @@ public class GoogleDriveAuditRepository {
         String from,String scope,String time){}
     // Fixed projections. STATE denotes a current operation snapshot, not a historical event.
     private static final List<Source> SOURCES=List.of(
-        new Source("ACCESS","EVENT","a.action","NULL","a.actor_user_id","a.folder_id","CONCAT(a.principal_type,' #',a.principal_id,' · ',a.permission_code)",
+        new Source("ACCESS","EVENT","a.action","NULL","a.actor_user_id","a.folder_id","CONCAT(CONVERT(a.principal_type USING utf8mb4) COLLATE utf8mb4_bin,CONVERT(' #' USING utf8mb4) COLLATE utf8mb4_bin,CONVERT(a.principal_id USING utf8mb4) COLLATE utf8mb4_bin,CONVERT(' · ' USING utf8mb4) COLLATE utf8mb4_bin,CONVERT(a.permission_code USING utf8mb4) COLLATE utf8mb4_bin)",
             "platform_google_drive_folder_access_audit a","a","a.occurred_at"),
         new Source("FOLDER","STATE","'VERIFY_FOLDER'","NULL","a.verified_by_user_id","a.folder_id","a.folder_name",
             "platform_google_drive_managed_folders a","a","a.verified_at"),
@@ -26,11 +26,11 @@ public class GoogleDriveAuditRepository {
             "platform_google_drive_upload_audit a JOIN platform_google_drive_upload_sessions s ON s.id=a.session_id","s","a.occurred_at"),
         new Source("FOLDER","STATE","'CREATE_FOLDER'","a.status","a.actor_user_id","a.provider_folder_id","a.folder_name",
             "platform_google_drive_folder_operations a","a","a.updated_at"),
-        new Source("RENAME","STATE","'RENAME'","a.status","a.actor_user_id","a.file_id","CONCAT(a.old_name,' → ',a.new_name)",
+        new Source("RENAME","STATE","'RENAME'","a.status","a.actor_user_id","a.file_id","CONCAT(CONVERT(a.old_name USING utf8mb4) COLLATE utf8mb4_bin,CONVERT(' → ' USING utf8mb4) COLLATE utf8mb4_bin,CONVERT(a.new_name USING utf8mb4) COLLATE utf8mb4_bin)",
             "platform_google_drive_rename_operations a","a","a.updated_at"),
         new Source("REPLACE","STATE","'REPLACE'","a.status","s.actor_user_id","a.target_file_id","s.file_name",
             "platform_google_drive_replacement_commits a JOIN platform_google_drive_upload_sessions s ON s.id=a.session_id AND s.google_subject=a.google_subject","s","a.updated_at"),
-        new Source("TRANSFER","STATE","a.operation","a.status","a.actor_user_id","a.source_file_id","CONCAT('Destino: ',a.destination_folder_id)",
+        new Source("TRANSFER","STATE","a.operation","a.status","a.actor_user_id","a.source_file_id","CONCAT(CONVERT('Destino: ' USING utf8mb4) COLLATE utf8mb4_bin,CONVERT(a.destination_folder_id USING utf8mb4) COLLATE utf8mb4_bin)",
             "platform_google_drive_transfer_operations a","a","a.updated_at"),
         new Source("TRASH","EVENT","'TRASHED'","NULL","a.trashed_by_user_id","a.file_id","a.file_name",
             "platform_google_drive_trash_operations a","a","a.trashed_at"),
