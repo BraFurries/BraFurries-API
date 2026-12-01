@@ -94,4 +94,74 @@ class GoogleDriveTrashServiceTest {
             "file_123","arte.png","image/png","12",8,"RECONCILE_REQUIRED",null));
         assertThrows(ResponseStatusException.class,this::trash);verify(google,times(1)).setTrashed("access","file_123",true);
     }
+
+    private static final String FOLDER="application/vnd.google-apps.folder";
+    private ObjectNode folder(boolean trashed,String version){
+        return file(trashed,version).put("mimeType",FOLDER).put("name","Materiais");
+    }
+    private void folderSetup(boolean owner){
+        setup(true,true);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"folderEnabled",true);
+        var policy=new GoogleDriveFolderAccessService.BrowsePolicy(scope,Set.of("anchor_folder"),
+            Map.of("anchor_folder","Eventos"),Map.of("anchor_folder",List.of(VIEW,TRASH,UPLOAD)),owner);
+        when(acl.browsePolicy(auth)).thenReturn(policy);
+        when(browser.verifyPath("access",policy,"anchor_folder","child_folder")).thenReturn(List.of("child_folder","anchor_folder"));
+        when(browser.verifyPath("access",policy,"anchor_folder","anchor_folder")).thenReturn(List.of("anchor_folder"));
+        when(ledger.isManagedEmptyCandidate(scope,"file_123")).thenReturn(true);
+        var empty=json.createObjectNode();empty.putArray("files");
+        when(google.anyFolderChildren("access","file_123")).thenReturn(empty);
+        when(google.trashMetadata("access","file_123")).thenReturn(folder(false,"12"));
+    }
+    @Test void ownerCanTrashEmptyPlatformFolder(){
+        folderSetup(true);
+        when(google.trashMetadata("access","file_123")).thenReturn(folder(false,"12"),folder(false,"12"),folder(true,"13"));
+        when(google.setTrashed("access","file_123",true)).thenReturn(folder(true,"13"));
+        assertEquals("TRASHED",trash().status());
+        var order=inOrder(ledger,google);
+        order.verify(ledger).reserve(any());order.verify(google).anyFolderChildren("access","file_123");
+        order.verify(google).setTrashed("access","file_123",true);order.verify(ledger).trashed(any());
+    }
+    @Test void ordinaryMemberCannotTrashFolderEvenWithTrashGrant(){
+        folderSetup(false);assertThrows(ResponseStatusException.class,this::trash);
+        verify(ledger,never()).reserve(any());verify(google,never()).setTrashed(anyString(),anyString(),anyBoolean());
+    }
+    @Test void folderFlagMustBeEnabled(){
+        folderSetup(true);org.springframework.test.util.ReflectionTestUtils.setField(service,"folderEnabled",false);
+        assertThrows(ResponseStatusException.class,this::trash);verify(ledger,never()).reserve(any());
+    }
+    @Test void folderWithChildOrIncompleteListingCannotBeTrashed(){
+        folderSetup(true);
+        var child=json.createObjectNode();child.putArray("files").addObject().put("id","nested_file");
+        when(google.anyFolderChildren("access","file_123")).thenReturn(child);
+        assertThrows(ResponseStatusException.class,this::trash);
+        var incomplete=json.createObjectNode().put("nextPageToken","more");incomplete.putArray("files");
+        when(google.anyFolderChildren("access","file_123")).thenReturn(incomplete);
+        assertThrows(ResponseStatusException.class,this::trash);
+        verify(ledger,never()).reserve(any());verify(google,never()).setTrashed(anyString(),anyString(),anyBoolean());
+    }
+    @Test void unknownFolderOrPendingChildOperationFailsClosed(){
+        folderSetup(true);when(ledger.isManagedEmptyCandidate(scope,"file_123")).thenReturn(false);
+        assertThrows(ResponseStatusException.class,this::trash);verify(ledger,never()).reserve(any());
+        verify(google,never()).setTrashed(anyString(),anyString(),anyBoolean());
+    }
+    @Test void protectedMountPathMustRemainAccessibleAfterReservation(){
+        folderSetup(true);
+        var policy=acl.browsePolicy(auth);
+        when(browser.verifyPath("access",policy,"anchor_folder","anchor_folder"))
+            .thenThrow(GoogleDriveBrowserService.inaccessible());
+        assertThrows(ResponseStatusException.class,this::trash);
+        verify(ledger).failed(any(),eq(false),eq(false));
+        verify(google,never()).setTrashed(anyString(),anyString(),anyBoolean());
+    }
+    @Test void ownerRestoresSameFolderToOriginalParent(){
+        folderSetup(true);
+        var r=new GoogleDriveTrashLedger.Operation(id,scope,"anchor_folder","child_folder",
+            "file_123","Materiais",FOLDER,"12",8,"TRASHED",Instant.now());
+        when(ledger.find(id)).thenReturn(r);
+        when(connection.hiddenUploadResources(scope)).thenReturn(Set.of("file_123"));
+        when(google.trashMetadata("access","file_123")).thenReturn(folder(true,"13"),folder(true,"13"),folder(false,"14"));
+        when(google.setTrashed("access","file_123",false)).thenReturn(folder(false,"14"));
+        assertEquals("RESTORED",service.restore(auth,"anchor_folder",id,"13").status());
+        verify(ledger).claimRestore(r,8);verify(ledger).restored(r);
+    }
 }
