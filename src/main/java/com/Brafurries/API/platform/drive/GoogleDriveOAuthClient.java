@@ -72,6 +72,16 @@ class GoogleDriveOAuthClient {
             .header("Authorization","Bearer "+token).GET());
     }
 
+    // Include trashed children, shortcuts and foreign-owned entries. An incomplete
+    // or nonempty response must never be interpreted as an empty folder.
+    JsonNode anyFolderChildren(String token,String parent){
+        if(!GoogleDriveConnectionService.validFolderId(parent))throw new IllegalArgumentException("Invalid parent");
+        return send(HttpRequest.newBuilder(URI.create("https://www.googleapis.com/drive/v3/files?"+form(Map.of(
+            "q","'"+parent+"' in parents","pageSize","1","corpora","user","spaces","drive",
+            "fields","nextPageToken,incompleteSearch,files(id)"))))
+            .header("Authorization","Bearer "+token).GET());
+    }
+
     JsonNode children(String token,String parent,String pageToken) {
         if (!GoogleDriveConnectionService.validFolderId(parent)) throw new IllegalArgumentException("Invalid parent");
         var params=new java.util.HashMap<String,String>();
