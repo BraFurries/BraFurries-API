@@ -88,6 +88,15 @@ class GoogleDriveExternalGrantServiceTest {
         order.verify(google).deleteEditorPermission("token","file_123","permission_id");
         order.verify(ledger).revoked(grant);
     }
+    @Test void ownerRequestEndsOnlyTheCurrentLeaseEvenWhenLocalPolicyStillAllows(){
+        setup(true);
+        when(ledger.revocationRequested(grant)).thenReturn(true);
+        when(google.editorPermissions("token","file_123")).thenReturn(sharedAcl(expiry),sharedAcl(expiry),privateAcl());
+        service.reconcile(grant);
+        verify(ledger).beginRevoke(grant);
+        verify(google).deleteEditorPermission("token","file_123","permission_id");
+        verify(ledger).revoked(grant);
+    }
     @Test void matchingActiveGrantIsRetainedWhenPolicyStillAllows(){
         setup(true);service.reconcile(grant);
         verify(ledger).defer(grant);verify(google,never()).deleteEditorPermission(anyString(),anyString(),anyString());
