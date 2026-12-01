@@ -82,6 +82,7 @@ public class GoogleDriveExternalGrantService {
         try{
             String token=connection.browserAccessToken(g.scope());
             var first=eligible(g,policy,token);
+            requireManagedAcl(google.editorPermissions(token,file),g,ledger.activeForFile(g.scope(),file),null);
             try{ledger.reserve(g);}catch(DuplicateKeyException ex){throw conflict();}
             reserved=true;
             var current=acl.browsePolicy(auth);
