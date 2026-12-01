@@ -34,6 +34,11 @@ public class GoogleDriveUploadLedger {
         // Per-user serialization, independent of selected Community. Include unresolved
         // expired/canceled operations: a provider capability may still be alive.
         jdbc.queryForObject("SELECT id FROM users WHERE id=? FOR UPDATE",Integer.class,r.actor());
+        // Serialize reservations for the institutional account, including future
+        // non-owner uploads. Actor -> connection -> sessions is the lock order.
+        var subjects=jdbc.queryForList("SELECT google_subject FROM platform_google_drive_connection WHERE id=1 FOR UPDATE",String.class);
+        if(subjects.size()!=1||!r.scope().subject().equals(subjects.getFirst()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"Conexão institucional alterada");
         List<String> unresolved=jdbc.queryForList("""
             SELECT id FROM platform_google_drive_upload_sessions
             WHERE actor_user_id=? AND status NOT IN ('PUBLISHED','CLEANED')
@@ -48,11 +53,6 @@ public class GoogleDriveUploadLedger {
             LIMIT 20 FOR UPDATE
             """,String.class,r.actor());
         if (recent.size()>=20) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Limite diário de sessões atingido");
-        // Serialize reservations for the institutional account, including future
-        // non-owner uploads. Actor -> connection -> sessions is the lock order.
-        var subjects=jdbc.queryForList("SELECT google_subject FROM platform_google_drive_connection WHERE id=1 FOR UPDATE",String.class);
-        if(subjects.size()!=1||!r.scope().subject().equals(subjects.getFirst()))
-            throw new ResponseStatusException(HttpStatus.CONFLICT,"Conexão institucional alterada");
         var pending=jdbc.queryForList("""
             SELECT expected_size FROM platform_google_drive_upload_sessions
             WHERE google_subject=? AND status NOT IN ('PUBLISHED','CLEANED')
