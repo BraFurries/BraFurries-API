@@ -70,16 +70,17 @@ public class GoogleDriveExternalGrantLedger {
     @Transactional(propagation=Propagation.REQUIRES_NEW)
     public void failedGrant(Grant g,boolean attempted,String permission){
         // Unknown create outcome is never silently adopted or retried.
+        String state=attempted?(permission==null?"RECONCILE_REQUIRED":"REVOKING"):"ABORTED";
         requireOne(jdbc.update("""
             UPDATE platform_google_drive_external_grants SET permission_id=?,status=?,
-              next_check_at=NULL,updated_at=UTC_TIMESTAMP(6)
+              next_check_at=CASE WHEN ?='REVOKING' THEN UTC_TIMESTAMP(6) ELSE NULL END,updated_at=UTC_TIMESTAMP(6)
             WHERE id=? AND status='GRANTING'
-            """,permission,attempted?"RECONCILE_REQUIRED":"ABORTED",g.id()));
+            """,permission,state,state,g.id()));
     }
     @Transactional(propagation=Propagation.REQUIRES_NEW)
     public boolean claim(Grant g){
         return jdbc.update("""
-            UPDATE platform_google_drive_external_grants SET next_check_at=UTC_TIMESTAMP(6)+INTERVAL 5 MINUTE
+            UPDATE platform_google_drive_external_grants SET next_check_at=UTC_TIMESTAMP(6)+INTERVAL 15 MINUTE
             WHERE id=? AND status=? AND next_check_at<=UTC_TIMESTAMP(6)
             """,g.id(),g.status())==1;
     }
