@@ -345,6 +345,35 @@ class GoogleDriveOAuthClient {
             .header("Authorization","Bearer "+token).GET());
     }
 
+    static boolean validPermissionId(String id) {
+        return id!=null&&id.matches("[A-Za-z0-9_-]{1,255}");
+    }
+
+    JsonNode createEditorPermission(String token,String file,String email,String role,java.time.Instant expires) {
+        if(!GoogleDriveConnectionService.validFolderId(file)||email==null||email.length()>255||
+            !email.matches("[^\\s@]+@[^\\s@]+")||!java.util.Set.of("reader","writer").contains(role)||
+            expires==null||!expires.isAfter(java.time.Instant.now())||
+            expires.isAfter(java.time.Instant.now().plusSeconds(3600)))throw new IllegalArgumentException("Invalid external lease");
+        var body=json.createObjectNode().put("type","user").put("role",role).put("emailAddress",email)
+            .put("expirationTime",expires.toString());
+        return send(HttpRequest.newBuilder(URI.create("https://www.googleapis.com/drive/v3/files/"+file+
+            "/permissions?sendNotificationEmail=false&fields=id,type,role,emailAddress,expirationTime,deleted,pendingOwner"))
+            .header("Authorization","Bearer "+token).header("Content-Type","application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(body.toString())));
+    }
+
+    void deleteEditorPermission(String token,String file,String permission) {
+        if(!GoogleDriveConnectionService.validFolderId(file)||!validPermissionId(permission))throw new IllegalArgumentException("Invalid permission");
+        try{
+            var response=http.send(HttpRequest.newBuilder(URI.create("https://www.googleapis.com/drive/v3/files/"+file+
+                "/permissions/"+permission)).timeout(Duration.ofSeconds(10)).header("Authorization","Bearer "+token).DELETE().build(),
+                HttpResponse.BodyHandlers.discarding());
+            // Caller must confirm absence via a complete fresh permissions list.
+            if(response.statusCode()!=204&&response.statusCode()!=404)throw new ProviderFailure(response.statusCode());
+        }catch(InterruptedException ex){Thread.currentThread().interrupt();throw new ProviderFailure(0);}
+        catch(java.io.IOException ex){throw new ProviderFailure(0);}
+    }
+
     JsonNode editorPermissions(String token,String id) {
         if(!GoogleDriveConnectionService.validFolderId(id))throw new IllegalArgumentException("Invalid resource");
         return send(HttpRequest.newBuilder(URI.create("https://www.googleapis.com/drive/v3/files/"+id+
