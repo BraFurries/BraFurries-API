@@ -11,6 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
 class GoogleDriveBrowserServiceTest {
     private final GoogleDriveFolderAccessService acl=mock(GoogleDriveFolderAccessService.class);
     private final GoogleDriveConnectionService connection=mock(GoogleDriveConnectionService.class);
@@ -36,6 +37,35 @@ class GoogleDriveBrowserServiceTest {
         when(acl.browsePolicy(auth)).thenReturn(policy(true));
         when(connection.browserAccessToken(scope)).thenReturn("access");
         folder("anchor_folder","root_folder");folder("root_folder",null);
+    }
+    private void ownerSetup() {
+        setup();
+        when(acl.browsePolicy(auth)).thenReturn(new GoogleDriveFolderAccessService.BrowsePolicy(scope,
+            Set.of("anchor_folder","secret_folder"),Map.of("anchor_folder","Eventos"),Map.of(),true));
+    }
+    @Test void distinguishesEmptyProviderPageFromFilteredFiles(org.springframework.boot.test.system.CapturedOutput output) {
+        ownerSetup();
+        var empty=json.createObjectNode();empty.putArray("files");
+        var filtered=json.createObjectNode();filtered.putArray("files")
+            .add(file("private_file","anchor_folder","application/pdf").put("ownedByMe",false));
+        var unknown=file("unknown_owner","anchor_folder","application/pdf");unknown.remove("ownedByMe");
+        filtered.withArray("files").add(unknown);
+        when(google.children("access","anchor_folder",null)).thenReturn(empty,filtered);
+        assertTrue(service.list(auth,"anchor_folder","anchor_folder",null).entries().isEmpty());
+        assertTrue(service.list(auth,"anchor_folder","anchor_folder",null).entries().isEmpty());
+        assertTrue(output.getAll().contains("DRIVE_EMPTY_LIST provider_count=0 excluded={} has_next=false"));
+        assertTrue(output.getAll().contains("provider_count=2"));
+        assertTrue(output.getAll().contains("FOREIGN_OWNER=1"));
+        assertTrue(output.getAll().contains("OWNERSHIP_UNKNOWN=1"));
+        assertFalse(output.getAll().contains("private_file"));
+        assertFalse(output.getAll().contains("unknown_owner"));
+    }
+    @Test void doesNotLogEmptyListingForNonOwner(org.springframework.boot.test.system.CapturedOutput output) {
+        setup();
+        var empty=json.createObjectNode();empty.putArray("files");
+        when(google.children("access","anchor_folder",null)).thenReturn(empty);
+        assertTrue(service.list(auth,"anchor_folder","anchor_folder",null).entries().isEmpty());
+        assertFalse(output.getAll().contains("DRIVE_EMPTY_LIST"));
     }
     @Test void unapprovedAnchorNeverCallsGoogleOrRefreshesToken() {
         when(acl.browsePolicy(auth)).thenReturn(policy(false));
