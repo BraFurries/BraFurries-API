@@ -12,6 +12,8 @@ import org.springframework.web.server.ResponseStatusException;
 /** Read-only explorer. No provider links, tokens or content are returned. */
 @Service
 public class GoogleDriveBrowserService {
+    private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger(GoogleDriveBrowserService.class);
+    private enum Exclusion { INVALID_ID, PROTECTED, SHORTCUT, INVALID_METADATA, OWNERSHIP_UNKNOWN, FOREIGN_OWNER, TRASHED, INVALID_PARENT, RESTRICTED }
     private static final String FOLDER="application/vnd.google-apps.folder";
     private static final String SHORTCUT="application/vnd.google-apps.shortcut";
     private final GoogleDriveFolderAccessService acl;
@@ -88,14 +90,15 @@ public class GoogleDriveBrowserService {
             var hidden=connection.hiddenUploadResources(after.scope());
             if (path.stream().anyMatch(hidden::contains)) throw inaccessible();
             List<Entry> entries=new ArrayList<>();
+            var exclusions=new java.util.EnumMap<Exclusion,Integer>(Exclusion.class);
             for (JsonNode file:response.path("files")) {
                 String id=file.path("id").asText("");
                 String type=file.path("mimeType").asText("");
-                if (!GoogleDriveConnectionService.validFolderId(id) || id.equals(folder) ||
-                    id.equals(after.scope().rootId()) || hidden.contains(id) || type.isBlank() || SHORTCUT.equals(type) ||
-                    !file.path("name").isTextual() || !isOwnedLive(file) ||
-                    !folder.equals(singleParent(file))) continue;
-                if (after.registered().contains(id) && !after.canView(id)) continue;
+                Exclusion exclusion=exclude(file,id,type,folder,after,hidden);
+                if (exclusion!=null) {
+                    if (after.owner()) exclusions.merge(exclusion,1,Integer::sum);
+                    continue;
+                }
                 entries.add(new Entry(id,file.path("name").asText(),type,FOLDER.equals(type),
                     file.path("size").isTextual()?file.path("size").asText():null,
                     file.path("modifiedTime").isTextual()?file.path("modifiedTime").asText():null,
@@ -119,6 +122,11 @@ public class GoogleDriveBrowserService {
             }
             String next=response.path("nextPageToken").asText("");
             if (next.length()>2048) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Paginação indisponível");
+            // Only diagnose empty owner listings. Never log filenames, resource IDs,
+            // user identifiers, credentials or the provider response body.
+            if (after.owner() && entries.isEmpty())
+                LOG.info("DRIVE_EMPTY_LIST provider_count={} excluded={} has_next={}",
+                    response.path("files").size(),exclusions,!next.isBlank());
             return new Page(List.copyOf(entries),next.isBlank()?null:next,
                 operationAllowed(after,path,GoogleDriveFolderAccessService.Permission.DOWNLOAD),
                 operationAllowed(after,path,GoogleDriveFolderAccessService.Permission.UPLOAD),
@@ -130,6 +138,21 @@ public class GoogleDriveBrowserService {
             if (ex.status==403 || ex.status==404) throw inaccessible();
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Não foi possível consultar o Google");
         }
+    }
+
+    private static Exclusion exclude(JsonNode file,String id,String type,String folder,
+            GoogleDriveFolderAccessService.BrowsePolicy policy,java.util.Set<String> hidden) {
+        if (!GoogleDriveConnectionService.validFolderId(id)) return Exclusion.INVALID_ID;
+        if (id.equals(folder) || id.equals(policy.scope().rootId()) || hidden.contains(id)) return Exclusion.PROTECTED;
+        if (SHORTCUT.equals(type)) return Exclusion.SHORTCUT;
+        if (type.isBlank() || !file.path("name").isTextual()) return Exclusion.INVALID_METADATA;
+        if (!file.path("ownedByMe").isBoolean()) return Exclusion.OWNERSHIP_UNKNOWN;
+        if (!file.path("ownedByMe").asBoolean()) return Exclusion.FOREIGN_OWNER;
+        if (!file.path("trashed").isBoolean()) return Exclusion.INVALID_METADATA;
+        if (!isOwnedLive(file)) return Exclusion.TRASHED;
+        if (!folder.equals(singleParent(file))) return Exclusion.INVALID_PARENT;
+        if (policy.registered().contains(id) && !policy.canView(id)) return Exclusion.RESTRICTED;
+        return null;
     }
 
     // Follow real Google parent pointers all the way to institutional root.
