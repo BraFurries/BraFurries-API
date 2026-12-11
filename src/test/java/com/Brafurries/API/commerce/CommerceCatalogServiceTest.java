@@ -47,6 +47,36 @@ class CommerceCatalogServiceTest {
     }
 
     @Test
+    void productPreviewsAreBatchedAndOnlyExposeSelectedPrivateArtworkMetadata() {
+        when(jdbc.queryForList(contains("FROM commerce_products product")))
+            .thenReturn(List.of(Map.of("id",3L),Map.of("id",4L)));
+        when(jdbc.queryForList(contains("FROM commerce_product_variants v JOIN"),eq(3L),eq(4L)))
+            .thenReturn(List.of());
+        when(jdbc.queryForList(contains("first_art.id AS primaryArtworkId"),eq(3L),eq(4L)))
+            .thenReturn(List.of(Map.of("productId",3L,"primaryArtworkId",12L,
+                "primaryArtworkTitle","Arte A","primaryArtworkPreviewFileId",51L)));
+        var products=catalog.products(auth);
+        assertEquals(51L,products.get(0).get("primaryArtworkPreviewFileId"));
+        assertEquals(12L,products.get(0).get("primaryArtworkId"));
+        assertFalse(products.get(1).containsKey("primaryArtworkPreviewFileId"));
+        verify(jdbc).queryForList(argThat(sql->sql.contains("ORDER BY art.title,art.id LIMIT 1")
+            && sql.contains("f.preview_artwork_id=first_art.id")
+            && !sql.contains("storage_key")),eq(3L),eq(4L));
+    }
+
+    @Test
+    void productManagerWithoutArtworkGrantDoesNotQueryPrivatePreviewMetadata() {
+        when(authorization.require(auth,PlatformPermission.PRODUCTS_MANAGE)).thenReturn(
+            new PlatformAuthorizationService.Actor(new User(),
+                new PlatformAuthorizationService.Access(false,true,java.util.Set.of(PlatformPermission.PRODUCTS_MANAGE))));
+        when(jdbc.queryForList(contains("FROM commerce_products product"))).thenReturn(List.of(Map.of("id",3L)));
+        when(jdbc.queryForList(contains("FROM commerce_product_variants v JOIN"),eq(3L))).thenReturn(List.of());
+        var products=catalog.products(auth);
+        assertFalse(products.get(0).containsKey("primaryArtworkId"));
+        verify(jdbc,never()).queryForList(contains("primaryArtworkId"),any(Object[].class));
+    }
+
+    @Test
     void blocksArtistListWithoutPrivateArtworkPermission() {
         when(authorization.resolve(auth)).thenReturn(
             new PlatformAuthorizationService.Actor(new User(),
