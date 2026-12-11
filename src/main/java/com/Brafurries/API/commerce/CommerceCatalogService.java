@@ -337,7 +337,7 @@ public class CommerceCatalogService {
               ) page ON (page.lot_group_id=batch.lot_group_id
                       OR (batch.lot_group_id IS NULL AND page.legacy_id=batch.id))
               JOIN commerce_products product ON product.id=batch.product_id
-              JOIN commerce_suppliers supplier ON supplier.id=batch.supplier_id
+              LEFT JOIN commerce_suppliers supplier ON supplier.id=batch.supplier_id
              ORDER BY page.latest DESC,batch.id DESC
             """);
     }
@@ -348,7 +348,7 @@ public class CommerceCatalogService {
         authorization.require(auth,PlatformPermission.SUPPLIERS_MANAGE);
         CommerceVariantService.lockProduct(jdbc,input.productId(),true);
         var variant=CommerceVariantService.selection(jdbc,input.productId(),input.variantId());
-        requireExistsActive("commerce_suppliers",input.supplierId(),"Fornecedor");
+        if (input.supplierId()!=null) requireExistsActive("commerce_suppliers",input.supplierId(),"Fornecedor");
         if (input.quantity()==null || input.quantity()<=0 || input.quantity()>10000000) {
             throw invalid("A quantidade do lote deve ser positiva e não exceder 10 milhões");
         }
@@ -377,14 +377,14 @@ public class CommerceCatalogService {
     public CreatedProductionLot createProductionLot(Authentication auth,CreateProductionLot input) {
         User actor=authorization.require(auth,PlatformPermission.PRODUCTS_MANAGE).user();
         authorization.require(auth,PlatformPermission.SUPPLIERS_MANAGE);
-        if(input==null||input.productId()==null||input.supplierId()==null||
+        if(input==null||input.productId()==null||
            input.lines()==null||input.lines().isEmpty()||input.lines().size()>100)
-            throw invalid("Informe produto, fornecedor e de 1 a 100 variações");
+            throw invalid("Informe produto e de 1 a 100 variações");
         if(input.producedOn()==null||input.producedOn().getYear()<2000||
            input.producedOn().isAfter(LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"))))
             throw invalid("Data de produção inválida");
         CommerceVariantService.lockProduct(jdbc,input.productId(),true);
-        requireExistsActive("commerce_suppliers",input.supplierId(),"Fornecedor");
+        if (input.supplierId()!=null) requireExistsActive("commerce_suppliers",input.supplierId(),"Fornecedor");
         BigDecimal extra=money(input.additionalCost(),"Custos adicionais");
         String reference=optional(input.reference(),160);
         Set<Long> seen=new java.util.HashSet<>();

@@ -150,6 +150,36 @@ class CommerceProductionBatchCorrectionServiceTest {
         verify(jdbc,never()).update(contains("UPDATE commerce_production_batches"),any(Object[].class));
     }
 
+    @Test void missingSupplierIsNullSafeAndCanBeRegularizedBeforeSale() {
+        grant();lockBatchProduct();
+        Map<String,Object> batch=new java.util.HashMap<>(row());
+        batch.put("supplierId",null);
+        when(jdbc.queryForList(contains("FROM commerce_production_batches WHERE id=? FOR UPDATE"),
+             eq(5L))).thenReturn(List.of(batch));
+        when(jdbc.queryForList(contains("FROM commerce_sale_items"),eq(Long.class),eq(5L))).thenReturn(List.of());
+        when(jdbc.queryForList(contains("SELECT id FROM commerce_suppliers"),eq(Long.class),eq(3L))).thenReturn(List.of(3L));
+        when(jdbc.queryForObject(contains("SELECT JSON_OBJECT"),eq(String.class),eq(5L))).thenReturn("{}", "{}");
+        service.correct(auth,5L,input(10,"L-1"));
+        verify(jdbc).update(contains("UPDATE commerce_production_batches"),
+            eq(2L),eq(3L),eq(10),eq(new BigDecimal("20.00")),eq(new BigDecimal("5.00")),
+            eq(new BigDecimal("205.00")),eq(LocalDate.of(2026,11,2)),eq("L-1"),isNull(),isNull(),eq(5L));
+        verify(jdbc).update(contains("INSERT INTO commerce_production_batch_revisions"),
+            eq(5L),eq("{}"),eq("{}"),eq("Correção de digitação"),eq(7));
+    }
+
+    @Test void groupedLotWithoutSupplierAllowsNullSafeNoOp() {
+        grant();lockBatchProduct();
+        Map<String,Object> batch=new java.util.HashMap<>(row());
+        batch.put("supplierId",null);
+        batch.put("lotGroupId",9L);
+        when(jdbc.queryForList(contains("FROM commerce_production_batches WHERE id=? FOR UPDATE"),
+             eq(5L))).thenReturn(List.of(batch));
+        service.correct(auth,5L,new CommerceProductionBatchCorrectionService.Correction(
+            new CreateProductionBatch(2L,null,10,new BigDecimal("20.00"),new BigDecimal("5.00"),
+                LocalDate.of(2026,11,2),"L-1"),"Correção de digitação"));
+        verify(jdbc,never()).update(anyString(),any(Object[].class));
+    }
+
     @Test void noOpDoesNotWriteAnAuditEntry() {
         grant();setupBatch();
         service.correct(auth,5L,input(10,"L-1")); // retry is a safe no-op

@@ -85,10 +85,11 @@ public class CommerceProductionBatchCorrectionService {
         Map<String,Object> row=found.get(0);
         if(number(row.get("productId"))!=oldProduct.get(0)) throw conflict("Lote alterado; atualize os dados");
         Long oldVariant=row.get("variantId")==null?null:number(row.get("variantId"));
+        Long oldSupplier=row.get("supplierId")==null?null:number(row.get("supplierId"));
         if(d.productId()==null || d.productId()<1 ||
-           d.supplierId()==null || d.supplierId()<1 ||
+           (d.supplierId()!=null && d.supplierId()<1) ||
            d.quantity()==null || d.quantity()<1 || d.quantity()>10000000) {
-            throw invalid("Produto, fornecedor e quantidade válidos são obrigatórios");
+            throw invalid("Produto e quantidade válidos são obrigatórios; fornecedor deve ser válido quando informado");
         }
         if(d.producedOn()==null || d.producedOn().getYear()<2000 ||
            d.producedOn().isAfter(today())) throw invalid("Data de produção inválida");
@@ -103,7 +104,7 @@ public class CommerceProductionBatchCorrectionService {
         // Correcting one inventory row must not make its logical lot inconsistent.
         if(row.get("lotGroupId")!=null && (
             number(row.get("productId"))!=d.productId() ||
-            number(row.get("supplierId"))!=d.supplierId() ||
+            !java.util.Objects.equals(oldSupplier,d.supplierId()) ||
             !java.util.Objects.equals(oldVariant,d.variantId()) ||
             !date(row.get("producedOn")).equals(d.producedOn()) ||
             !java.util.Objects.equals(row.get("reference"),reference))) {
@@ -113,7 +114,7 @@ public class CommerceProductionBatchCorrectionService {
         boolean changedEconomics=
             number(row.get("productId"))!=d.productId() ||
             !java.util.Objects.equals(oldVariant,d.variantId()) ||
-            number(row.get("supplierId"))!=d.supplierId() ||
+            !java.util.Objects.equals(oldSupplier,d.supplierId()) ||
             number(row.get("quantity"))!=d.quantity() ||
             ((BigDecimal)row.get("unitCost")).compareTo(unit)!=0 ||
             ((BigDecimal)row.get("additionalCost")).compareTo(extra)!=0 ||
@@ -138,7 +139,7 @@ public class CommerceProductionBatchCorrectionService {
                    SELECT id FROM commerce_products WHERE id=? AND active=1
                    """,Long.class,d.productId()).isEmpty())
                 throw invalid("Produto inativo ou inexistente");
-            if(number(row.get("supplierId"))!=d.supplierId() &&
+            if(d.supplierId()!=null && !java.util.Objects.equals(oldSupplier,d.supplierId()) &&
                jdbc.queryForList("""
                    SELECT id FROM commerce_suppliers WHERE id=? AND active=1
                    """,Long.class,d.supplierId()).isEmpty())
