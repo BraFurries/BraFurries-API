@@ -173,6 +173,53 @@ class CommerceCatalogServiceTest {
     }
 
     @Test
+    void listsStockWithoutSupplierWithoutHidingIt() {
+        catalog.productionBatches(auth);
+        verify(jdbc).queryForList(argThat(sql->sql.contains("LEFT JOIN commerce_suppliers supplier")
+            && sql.contains("batch.supplier_id AS supplierId")));
+        verify(authorization).require(auth,PlatformPermission.PRODUCTS_MANAGE);
+        verify(authorization).require(auth,PlatformPermission.SUPPLIERS_MANAGE);
+    }
+
+    @Test
+    void createsSingleBatchWithoutSupplier() {
+        doReturn(List.of(2L)).when(jdbc).queryForList(
+            eq("SELECT id FROM commerce_products WHERE id=? AND active=1 FOR UPDATE"),eq(Long.class),eq(2L));
+        when(jdbc.update(any(org.springframework.jdbc.core.PreparedStatementCreator.class),
+            any(org.springframework.jdbc.support.KeyHolder.class))).thenAnswer(invocation->{
+                org.springframework.jdbc.support.KeyHolder holder=invocation.getArgument(1);
+                holder.getKeyList().add(Map.of("id",8L));
+                return 1;
+            });
+        var created=catalog.createProductionBatch(auth,new CreateProductionBatch(
+            2L,null,10,new BigDecimal("3.00"),BigDecimal.ZERO,LocalDate.of(2026,11,3),null));
+        assertEquals(8L,created.id());
+        verify(jdbc,never()).queryForObject(contains("commerce_suppliers"),eq(Integer.class),any());
+        verify(authorization).require(auth,PlatformPermission.SUPPLIERS_MANAGE);
+    }
+
+    @Test
+    void createsMixedLotWithoutSupplier() {
+        doReturn(List.of(2L)).when(jdbc).queryForList(
+            eq("SELECT id FROM commerce_products WHERE id=? AND active=1 FOR UPDATE"),eq(Long.class),eq(2L));
+        when(jdbc.queryForList(eq("SELECT label FROM commerce_product_variants WHERE product_id=? AND id=? AND active=1 FOR UPDATE"),
+            eq(2L),eq(7L))).thenReturn(List.of(Map.of("label","Tamanho: G")));
+        var next=new java.util.concurrent.atomic.AtomicLong(8);
+        when(jdbc.update(any(org.springframework.jdbc.core.PreparedStatementCreator.class),
+            any(org.springframework.jdbc.support.KeyHolder.class))).thenAnswer(invocation->{
+                org.springframework.jdbc.support.KeyHolder holder=invocation.getArgument(1);
+                holder.getKeyList().add(Map.of("id",next.getAndIncrement()));
+                return 1;
+            });
+        var created=catalog.createProductionLot(auth,new CreateProductionLot(
+            2L,null,LocalDate.of(2026,11,3),null,BigDecimal.ZERO,
+            List.of(new ProductionLotLine(7L,2,new BigDecimal("3.00")))));
+        assertEquals(8L,created.lotGroupId());
+        assertEquals(List.of(9L),created.batchIds());
+        verify(jdbc,never()).queryForObject(contains("commerce_suppliers"),eq(Integer.class),any());
+    }
+
+    @Test
     void mixedLotRequiresBothPermissionsBeforeAccessingStock() {
         when(authorization.require(auth,PlatformPermission.SUPPLIERS_MANAGE))
             .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));

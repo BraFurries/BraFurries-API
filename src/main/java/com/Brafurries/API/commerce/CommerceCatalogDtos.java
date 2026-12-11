@@ -64,7 +64,7 @@ public final class CommerceCatalogDtos {
 
     public record CreateProductionBatch(
         @NotNull @Min(1) Long productId,
-        @NotNull @Min(1) Long supplierId,
+        @Min(1) Long supplierId,
         @NotNull @Min(1) @Max(10000000) Integer quantity,
         @NotNull @DecimalMin("0.0") BigDecimal unitCost,
         @NotNull @DecimalMin("0.0") BigDecimal additionalCost,
@@ -85,7 +85,7 @@ public final class CommerceCatalogDtos {
     ) {}
     public record CreateProductionLot(
         @NotNull @Min(1) Long productId,
-        @NotNull @Min(1) Long supplierId,
+        @Min(1) Long supplierId,
         @NotNull LocalDate producedOn,
         @Size(max=160) String reference,
         @NotNull @DecimalMin("0.0") BigDecimal additionalCost,
