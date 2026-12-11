@@ -211,7 +211,30 @@ public class CommerceArtworkFileStorage {
 
     public byte[] readThumbnail(long artworkId,long fileId,String key,String sha256) {
         if(!validThumbnailKey(artworkId,fileId,key)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        return readObject(key,sha256,MAX_THUMBNAIL_BYTES);
+        requirePrivateConfiguration();
+        // GET already returns Content-Length. Avoid a separate HEAD round trip
+        // for small derivatives; bound the stream even if its metadata is wrong.
+        try(S3Client client=createClient();
+            var stream=client.getObject(GetObjectRequest.builder().bucket(bucket).key(key).build())) {
+            Long length=stream.response().contentLength();
+            if(length==null||length<1||length>MAX_THUMBNAIL_BYTES) {
+                stream.abort();
+                throw new ResponseStatusException(HttpStatus.CONFLICT,"Tamanho da miniatura privada inválido");
+            }
+            byte[] bytes=stream.readNBytes((int)MAX_THUMBNAIL_BYTES+1);
+            if(bytes.length!=length||bytes.length>MAX_THUMBNAIL_BYTES||
+                !hash(bytes).equalsIgnoreCase(sha256)) {
+                stream.abort();
+                throw new ResponseStatusException(HttpStatus.CONFLICT,"Integridade da miniatura privada não confere");
+            }
+            return bytes;
+        } catch(S3Exception ex) {
+            if(ex.statusCode()==404) throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                "Miniatura privada não encontrada",ex);
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,"Falha ao recuperar miniatura privada",ex);
+        } catch(IOException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,"Falha ao ler miniatura privada",ex);
+        }
     }
 
     public void deleteThumbnail(long artworkId,long fileId,String key) {
