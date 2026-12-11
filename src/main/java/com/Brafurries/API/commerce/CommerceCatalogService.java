@@ -191,7 +191,7 @@ public class CommerceCatalogService {
 
     @Transactional(readOnly = true)
     public List<Map<String,Object>> products(Authentication auth) {
-        authorization.require(auth, PlatformPermission.PRODUCTS_MANAGE);
+        var actor=authorization.require(auth, PlatformPermission.PRODUCTS_MANAGE);
         var products=jdbc.queryForList("""
             SELECT product.id,product.sku,product.name,product.description,
                    product.estimated_unit_cost AS estimatedUnitCost,
@@ -205,7 +205,36 @@ public class CommerceCatalogService {
                 ON supplier.id=product.preferred_supplier_id
              ORDER BY product.id DESC LIMIT 500
             """);
-        return CommerceVariantService.attachChoices(jdbc,products,true);
+        var result=CommerceVariantService.attachChoices(jdbc,products,true);
+        // Reuse the artwork preview grant; product management alone never exposes
+        // private file identifiers. One batched query, not one request per product.
+        if (result.isEmpty() || !actor.access().has(PlatformPermission.ARTWORKS_MANAGE)) return result;
+        Object[] ids=result.stream().map(row->((Number)row.get("id")).longValue()).toArray();
+        String placeholders=String.join(",",java.util.Collections.nCopies(ids.length,"?"));
+        var previews=jdbc.queryForList("""
+            SELECT product.id AS productId,first_art.id AS primaryArtworkId,
+                   first_art.title AS primaryArtworkTitle,f.id AS primaryArtworkPreviewFileId
+              FROM commerce_products product
+              JOIN commerce_artworks first_art ON first_art.id=(
+                  SELECT rel.artwork_id FROM commerce_product_artworks rel
+                  JOIN commerce_artworks art ON art.id=rel.artwork_id
+                  WHERE rel.product_id=product.id ORDER BY art.title,art.id LIMIT 1
+              )
+              LEFT JOIN commerce_artwork_files f ON f.preview_artwork_id=first_art.id AND f.status='ACTIVE'
+             WHERE product.id IN (
+            """+placeholders+")",ids);
+        var byProduct=new java.util.HashMap<Long,Map<String,Object>>();
+        for (var preview:previews) byProduct.put(((Number)preview.get("productId")).longValue(),preview);
+        return result.stream().map(row->{
+            var copy=new java.util.LinkedHashMap<String,Object>(row);
+            var preview=byProduct.get(((Number)row.get("id")).longValue());
+            if (preview!=null) {
+                copy.put("primaryArtworkId",preview.get("primaryArtworkId"));
+                copy.put("primaryArtworkTitle",preview.get("primaryArtworkTitle"));
+                copy.put("primaryArtworkPreviewFileId",preview.get("primaryArtworkPreviewFileId"));
+            }
+            return (Map<String,Object>)copy;
+        }).toList();
     }
 
     @Transactional
@@ -241,7 +270,7 @@ public class CommerceCatalogService {
                    rel.royalty_allocation_percent AS royaltyAllocationPercent
               FROM commerce_product_artworks rel
               JOIN commerce_artworks art ON art.id=rel.artwork_id
-             WHERE rel.product_id=? ORDER BY art.title
+             WHERE rel.product_id=? ORDER BY art.title,art.id
             """,productId);
     }
 
