@@ -110,7 +110,7 @@ public class RecruitmentTrackingService {
         var result = new ReviewApplication(
             item, repository.reviewStages(communityId, applicationId, reviewer.user().getId()),
             raw == null ? null : raw.stageId(), answers,
-            raw == null ? List.of() : answerQuestions(raw.candidateFormJson()),
+            raw == null ? List.of() : answerQuestions(json,raw.candidateFormJson()),
             repository.stageProgress(communityId, applicationId, reviewer.user().getId())
         );
         var log = new CommunityAuditLog();
@@ -124,7 +124,7 @@ public class RecruitmentTrackingService {
     }
 
     // A legacy missing or malformed definition must not make the stored answers unreadable.
-    private List<AnswerQuestion> answerQuestions(String definition) {
+    static List<AnswerQuestion> answerQuestions(ObjectMapper json,String definition) {
         if (definition == null) return List.of();
         try {
             var form = json.readTree(definition);

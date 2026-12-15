@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import com.Brafurries.API.user.recruitment.RecruitmentTrackingDtos.AnswerQuestion;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -44,14 +45,14 @@ public class RecruitmentDecisionDeskService {
         String decisionOutcome,String decisionReason,Integer decidedByUserId,Instant decidedAt
     ) {}
     public record ApplicationDetail(
-        QueueItem application,List<StageSummary> stages,JsonNode candidateAnswers
+        QueueItem application,List<StageSummary> stages,JsonNode candidateAnswers,List<AnswerQuestion> candidateQuestions
     ) {}
     public record AssessmentView(
         long id,int evaluatorUserId,BigDecimal score,String opinion,
-        JsonNode staffAnswers,Instant submittedAt
+        JsonNode staffAnswers,Instant submittedAt,String evaluatorName
     ) {}
     public record StageEvidence(
-        StageSummary stage,List<AssessmentView> assessments,boolean truncated
+        StageSummary stage,List<AssessmentView> assessments,boolean truncated,List<AnswerQuestion> staffQuestions
     ) {}
 
     @Transactional
@@ -79,7 +80,8 @@ public class RecruitmentDecisionDeskService {
             repository.applicationAnswers(communityId,applicationId,application.processVersionId()));
         audit(actor,"RECRUITMENT_MANAGER_APPLICATION_VIEWED","RECRUITMENT_APPLICATION",
             applicationId.toString());
-        return new ApplicationDetail(application,stages,answers);
+        return new ApplicationDetail(application,stages,answers,answers==null ? List.of() : RecruitmentTrackingService.answerQuestions(json,
+            repository.applicationQuestionDefinition(communityId,applicationId,application.processVersionId())));
     }
 
     @Transactional
@@ -103,11 +105,12 @@ public class RecruitmentDecisionDeskService {
         var visible=rows.stream()
             .map(row->new AssessmentView(
                 row.id(),row.evaluatorUserId(),row.score(),row.opinion(),
-                parseObject(row.staffAnswersJson()),row.submittedAt()))
+                parseObject(row.staffAnswersJson()),row.submittedAt(),row.evaluatorName()))
             .toList();
         audit(actor,"RECRUITMENT_MANAGER_EVIDENCE_VIEWED","RECRUITMENT_APPLICATION_STAGE",
             applicationId+":"+stageId);
-        return new StageEvidence(summary(stage),visible,stage.assessmentCount()>visible.size());
+        return new StageEvidence(summary(stage),visible,stage.assessmentCount()>visible.size(),visible.isEmpty() ? List.of() :
+            RecruitmentTrackingService.answerQuestions(json,repository.staffQuestionDefinition(communityId,applicationId,application.processVersionId(),stageId)));
     }
 
     private StageSummary summary(StageRecord stage) {
