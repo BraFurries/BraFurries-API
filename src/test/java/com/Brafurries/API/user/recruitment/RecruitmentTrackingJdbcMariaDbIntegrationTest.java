@@ -170,6 +170,34 @@ class RecruitmentTrackingJdbcMariaDbIntegrationTest {
         assertEquals(1,tracking.queue(981001,processId,981002,null).size());
     }
 
+    @Test void progressIncludesFutureStagesButDoesNotGrantAssessmentAccess() {
+        long process = drafts.create(981001,981002,"Selection",null);
+        var first = drafts.appendDraftStage(981001,process,"Application","Inscrição",
+            RecruitmentDraftDtos.StageType.APPLICATION,0L);
+        var second = drafts.appendDraftStage(981001,process,"Interview","Entrevista",
+            RecruitmentDraftDtos.StageType.INTERVIEW,1L);
+        long version = publication.drafts(981001,process).get(0).id();
+        jdbc.update("UPDATE recruitment_stages SET candidate_form_json=? WHERE community_id=? AND id=?",
+            "{\"questions\":[{\"id\":\"why\",\"label\":\"Por quê?\",\"type\":\"SHORT_TEXT\"}]}",
+            981001,first.id());
+        assertTrue(publication.publish(981001,process,version,2L));
+        assertTrue(candidates.openEnrollment(981001,process,LocalDateTime.now(ZoneOffset.UTC).plusDays(2),3L));
+        long applicationId = candidates.submit(981001,process,version,981001,first.id(),
+            candidates.stageIds(981001,process,version),"{\"why\":\"Sim\"}","a".repeat(64)).applicationId();
+        assertTrue(tracking.stageProgress(981001,applicationId,981002).isEmpty());
+        jdbc.update("INSERT INTO recruitment_stage_reviewers "
+            + "(community_id,process_version_id,stage_id,user_id,created_by_user_id) VALUES (?,?,?,?,?)",
+            981001,version,first.id(),981002,981002);
+        var progress = tracking.stageProgress(981001,applicationId,981002);
+        assertEquals(2,progress.size());
+        assertEquals(second.id(),progress.get(1).stageId());
+        assertEquals("PENDING",progress.get(1).internalStatus());
+        assertEquals(1,tracking.reviewStages(981001,applicationId,981002).size());
+        assertTrue(tracking.candidateAnswers(981001,applicationId,981002).candidateFormJson().contains("Por quê?"));
+        assertTrue(tracking.stageProgress(981002,applicationId,981002).isEmpty());
+        assertTrue(tracking.stageProgress(981001,applicationId,981001).isEmpty());
+    }
+
     @Test void paginatedQueueUsesStableIdsAndCannotEnumerateCrossProcess() {
         long first = submitOne();
         long processId = tracking.reviewById(981001,first).processId();

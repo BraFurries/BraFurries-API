@@ -10,6 +10,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
+import java.util.ArrayList;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -108,7 +109,9 @@ public class RecruitmentTrackingService {
         }
         var result = new ReviewApplication(
             item, repository.reviewStages(communityId, applicationId, reviewer.user().getId()),
-            raw == null ? null : raw.stageId(), answers
+            raw == null ? null : raw.stageId(), answers,
+            raw == null ? List.of() : answerQuestions(raw.candidateFormJson()),
+            repository.stageProgress(communityId, applicationId, reviewer.user().getId())
         );
         var log = new CommunityAuditLog();
         log.setCommunity(reviewer.community());
@@ -118,6 +121,30 @@ public class RecruitmentTrackingService {
         log.setTargetId(applicationId.toString());
         audits.save(log);
         return result;
+    }
+
+    // A legacy missing or malformed definition must not make the stored answers unreadable.
+    private List<AnswerQuestion> answerQuestions(String definition) {
+        if (definition == null) return List.of();
+        try {
+            var form = json.readTree(definition);
+            if (form == null || !form.path("questions").isArray()) return List.of();
+            List<AnswerQuestion> questions = new ArrayList<>();
+            for (var question : form.path("questions")) {
+                if (!question.path("id").isTextual() || !question.path("label").isTextual()) continue;
+                List<AnswerOption> options = new ArrayList<>();
+                for (var option : question.path("options")) {
+                    if (option.path("id").isTextual() && option.path("label").isTextual()) {
+                        options.add(new AnswerOption(option.path("id").asText(), option.path("label").asText()));
+                    }
+                }
+                questions.add(new AnswerQuestion(question.path("id").asText(), question.path("label").asText(),
+                    question.path("type").asText(), List.copyOf(options)));
+            }
+            return List.copyOf(questions);
+        } catch (JsonProcessingException invalidLegacyForm) {
+            return List.of();
+        }
     }
 
     private CommunityAuthorizationService.CommunityAccessContext candidate(

@@ -152,11 +152,24 @@ class RecruitmentTrackingServiceTest {
         when(repository.canReview(11,100L,77)).thenReturn(true);
         when(repository.candidateAnswers(11,100L,77)).thenReturn(
             new RecruitmentTrackingRepository.SubmittedAnswers(501L,
-                "{\"motivation\":\"Quero ajudar\"}")
+                "{\"motivation\":\"Quero ajudar\"}",
+                "{\"questions\":[{\"id\":\"motivation\",\"label\":\"Por que quer ajudar?\",\"type\":\"SHORT_TEXT\",\"correctAnswers\":[\"segredo\"],\"points\":10}]}"
+            )
         );
+        when(repository.stageProgress(11,100L,77)).thenReturn(List.of(
+            new StageProgress(501L,1,"Inscrição","COMPLETED"),
+            new StageProgress(502L,2,"Entrevista","PENDING")
+        ));
         var result = service.reviewDetail(auth,11,100L);
         assertEquals("Quero ajudar",result.candidateAnswers().get("motivation").asText());
         assertEquals(501L,result.submittedStageId());
+        assertEquals("Por que quer ajudar?",result.candidateQuestions().get(0).label());
+        var serialized = new ObjectMapper().valueToTree(result.candidateQuestions());
+        assertFalse(serialized.toString().contains("correctAnswers"));
+        assertFalse(serialized.toString().contains("segredo"));
+        assertFalse(serialized.toString().contains("points"));
+        assertEquals("PENDING",result.stageProgress().get(1).internalStatus());
+        assertTrue(result.stages().isEmpty());
         assertFalse(result.candidateAnswers().has("correctAnswers"));
         verify(audits).save(org.mockito.ArgumentMatchers.argThat(
             (CommunityAuditLog item) -> item.getAction().equals("RECRUITMENT_APPLICATION_VIEWED")
@@ -175,6 +188,7 @@ class RecruitmentTrackingServiceTest {
             assertThrows(ResponseStatusException.class, () ->
                 service.reviewDetail(auth,11,100L)).getStatusCode());
         verify(repository).canReview(11,100L,77);
+        verify(repository,never()).stageProgress(anyInt(),anyLong(),anyInt());
         verify(repository,never()).candidateAnswers(
             org.mockito.ArgumentMatchers.anyInt(),
             org.mockito.ArgumentMatchers.anyLong(),
