@@ -1,6 +1,27 @@
 package com.Brafurries.API.user.recruitment;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static com.Brafurries.API.user.recruitment.RecruitmentPublicationDtos.*;
+import static com.Brafurries.API.user.recruitment.RecruitmentStageEditorDtos.*;
+import static com.Brafurries.API.user.recruitment.RecruitmentConfigurationService.*;
+import com.Brafurries.API.entity.community.Community;
+import com.Brafurries.API.entity.user.User;
+import com.Brafurries.API.repository.community.CommunityAuditLogRepository;
+import com.Brafurries.API.user.CommunityAuthorizationService;
+import com.Brafurries.API.user.CommunityCapability;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.context.transaction.TestTransaction;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,6 +62,7 @@ class RecruitmentPublicationJdbcMariaDbIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired RecruitmentDraftRepository drafts;
     @Autowired RecruitmentPublicationRepository publication;
+    @Autowired PlatformTransactionManager transactionManager;
 
     @BeforeEach
     void setup() {
@@ -56,6 +78,61 @@ class RecruitmentPublicationJdbcMariaDbIntegrationTest {
             "{\"minMembershipDays\":30,\"requireVip\":false,\"requirePartner\":false}",
             communityId, process);
         return process;
+    }
+
+    @Test
+    void consolidatedSaveRollsBackFirstWriteWhenLaterValidationFails() {
+        // End the test-managed transaction so each facade invocation owns its
+        // actual commit/rollback. Dedicated fixtures cannot collide with other tests.
+        TestTransaction.flagForRollback();
+        TestTransaction.end();
+        int tenant=982101;
+        long process=new TransactionTemplate(transactionManager).execute(status -> {
+            jdbc.update("INSERT INTO users (id,username) VALUES (982101,'atomic-editor')");
+            jdbc.update("INSERT INTO communities (id,name,owner_user_id) VALUES (982101,'Atomic tenant',982101)");
+            return drafts.create(tenant,tenant,"Atomic selection",null);
+        });
+        var mapper=new ObjectMapper();
+        var gate=new RecruitmentFeatureGate(true,tenant);
+        var authorization=mock(CommunityAuthorizationService.class);
+        var audits=mock(CommunityAuditLogRepository.class);
+        var community=new Community(); community.setId(tenant);
+        var user=new User(); user.setId(tenant);
+        when(authorization.requireCapability(null,tenant,CommunityCapability.RECRUITMENT_MANAGE_PROCESSES))
+            .thenReturn(new CommunityAuthorizationService.CommunityAccessContext(community,user,false,false,true,
+                Set.of(CommunityCapability.RECRUITMENT_MANAGE_PROCESSES),List.of(),Map.of(),Set.of()));
+        var realPublication=new RecruitmentPublicationService(gate,authorization,publication,new RecruitmentFormValidator(),
+            audits,mapper,new RecruitmentEligibilityService(jdbc));
+        var stageRepo=new RecruitmentStageEditorRepository(jdbc,mapper);
+        var realStages=new RecruitmentStageEditorService(gate,authorization,drafts,stageRepo,new RecruitmentFormValidator(),audits);
+        var decisionService=mock(RecruitmentDecisionPolicyService.class);
+        var target=new RecruitmentConfigurationService(realPublication,realStages,decisionService,
+            mock(RecruitmentCandidateAttemptService.class),mock(RecruitmentObjectiveGradeService.class));
+        var proxy=new ProxyFactory(target);
+        proxy.addAdvice(new TransactionInterceptor(transactionManager,new AnnotationTransactionAttributeSource()));
+        var service=(RecruitmentConfigurationService)proxy.getProxy();
+
+        var rules=new EligibilityRules(30,"ANY",List.of(),false,0,List.of());
+        assertThrows(ResponseStatusException.class,()->service.saveProcess(null,tenant,process,
+            new ProcessConfiguration(0L,rules,"curto")));
+        assertEquals(0L,publication.findProcess(tenant,process).revision());
+        assertNull(publication.drafts(tenant,process).get(0).eligibilityJson());
+        assertNull(publication.drafts(tenant,process).get(0).termsJson());
+        var saved=service.saveProcess(null,tenant,process,new ProcessConfiguration(0L,rules,"Termos completos para inscrição"));
+        assertEquals(2L,saved.draftRevision());
+        assertTrue(publication.drafts(tenant,process).get(0).eligibilityJson().contains("30"));
+
+        var stage=new TransactionTemplate(transactionManager).execute(status ->
+            drafts.appendDraftStage(tenant,process,"Original","Original",RecruitmentDraftDtos.StageType.ANALYSIS,2L));
+        var definition=new SaveStageRequest("Alterado","Alterado",RecruitmentDraftDtos.StageType.ANALYSIS,null,null,3L);
+        var decision=RecruitmentDecisionPolicy.parse(mapper,null);
+        when(decisionService.update(org.mockito.ArgumentMatchers.isNull(),org.mockito.ArgumentMatchers.eq(tenant),
+            org.mockito.ArgumentMatchers.eq(process),org.mockito.ArgumentMatchers.eq(stage.id()),org.mockito.ArgumentMatchers.any()))
+            .thenThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST));
+        assertThrows(ResponseStatusException.class,()->service.saveStage(null,tenant,process,stage.id(),
+            new StageConfiguration(definition,decision,null,null)));
+        assertEquals("Original",stageRepo.find(tenant,process,stage.id()).internalName());
+        assertEquals(3L,publication.findProcess(tenant,process).revision());
     }
 
     @Test
