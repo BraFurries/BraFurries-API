@@ -28,6 +28,13 @@ public class RecruitmentPublicationController {
         return service.preview(auth, communityId, processId);
     }
 
+    @GetMapping("/configuration")
+    public PublishedConfiguration publishedConfiguration(
+        Authentication auth, @PathVariable Integer communityId, @PathVariable Long processId
+    ) {
+        return service.publishedConfiguration(auth, communityId, processId);
+    }
+
     @PutMapping("/eligibility")
     public PublicationCheck eligibility(
         Authentication auth,

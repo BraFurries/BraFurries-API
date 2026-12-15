@@ -45,7 +45,8 @@ public class RecruitmentDraftService {
     public ProcessDraftResponse detail(Authentication auth, Integer communityId, Long id) {
         requireViewer(auth, communityId);
         ProcessResponse process = requireProcess(communityId, id);
-        return new ProcessDraftResponse(process, drafts.stages(communityId, id));
+        return new ProcessDraftResponse(process, "DRAFT".equals(process.status())
+            ? drafts.stages(communityId, id) : drafts.publishedStages(communityId, id));
     }
 
     @Transactional

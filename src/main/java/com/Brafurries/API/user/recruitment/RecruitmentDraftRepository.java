@@ -124,6 +124,23 @@ public class RecruitmentDraftRepository {
         );
     }
 
+    /** Published metadata only, matching the latest published version used by intake. */
+    public List<StageResponse> publishedStages(Integer communityId, Long processId) {
+        return jdbc.query(
+            "SELECT s.id,s.process_id,s.process_version_id,s.position,"
+                + "s.internal_name,s.public_name,s.stage_type FROM recruitment_stages s "
+                + "JOIN recruitment_process_versions v ON v.community_id=s.community_id "
+                + "AND v.process_id=s.process_id AND v.id=s.process_version_id "
+                + "JOIN recruitment_processes p ON p.community_id=v.community_id AND p.id=v.process_id "
+                + "WHERE s.community_id=? AND s.process_id=? AND p.status<>'DRAFT' "
+                + "AND v.status='PUBLISHED' AND v.id=(SELECT latest.id "
+                + "FROM recruitment_process_versions latest WHERE latest.community_id=s.community_id "
+                + "AND latest.process_id=s.process_id AND latest.status='PUBLISHED' "
+                + "ORDER BY latest.version_number DESC LIMIT 1) ORDER BY s.position,s.id",
+            STAGE_MAPPER, communityId, processId
+        );
+    }
+
     /**
      * Locks the draft process row to serialize position allocation. Published
      * or missing processes are not eligible for stage changes.

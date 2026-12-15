@@ -45,6 +45,12 @@ public final class RecruitmentPublicationDtos {
         String configuredTermsText
     ) {}
 
+    /** Frozen configuration only. No question, answer-key or staff-form fields. */
+    public record PublishedConfiguration(
+        Long processVersionId, int versionNumber, EligibilityRules configuredEligibility,
+        String configuredTermsText, java.time.Instant enrollmentStartsAt, java.time.Instant enrollmentEndsAt
+    ) {}
+
     /** Admin-only: does not imply intake is open or candidates can see the process. */
     public record PublicationResult(
         Long processId,
