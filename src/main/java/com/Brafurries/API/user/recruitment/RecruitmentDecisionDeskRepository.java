@@ -57,6 +57,7 @@ public class RecruitmentDecisionDeskRepository {
                 + "FROM recruitment_applications a "
                 + "JOIN recruitment_processes p "
                 + "ON p.community_id=a.community_id AND p.id=a.process_id "
+                + "LEFT JOIN users u ON u.id=a.candidate_user_id "
                 + "WHERE a.community_id=? AND a.process_id=? AND a.id=?",
             (rs,n)->new QueueItem(rs.getLong(1),rs.getLong(2),rs.getLong(3),
                 rs.getInt(4),rs.getString(5),rs.getString(6),
