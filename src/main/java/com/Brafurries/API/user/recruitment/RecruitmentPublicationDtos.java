@@ -11,16 +11,15 @@ public final class RecruitmentPublicationDtos {
     private RecruitmentPublicationDtos() {}
 
     /**
-     * V1 eligibility policy. Membership ACTIVE is non-negotiable and enforced
+     * Eligibility policy. Membership ACTIVE is non-negotiable and enforced
      * separately with CommunityMembershipStatusResolver at application time.
      */
-    // VIP/partner were test-only conditions. Ignore those legacy properties on read.
-    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"requireVip", "requirePartner"})
+    // VIP/partner and excluded roles were test-only conditions. Ignore those legacy properties on read.
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"requireVip", "requirePartner", "excludedRoleIds"})
     public record EligibilityRules(
         @Min(0) @Max(3650) int minMembershipDays,
         String requiredRoleMode,
         List<Integer> requiredRoleIds,
-        List<Integer> excludedRoleIds,
         boolean noActivePunishments,
         @Min(0) @Max(120) int punishmentFreeMonths,
         List<NetworkRequirement> networkRequirements
@@ -28,12 +27,11 @@ public final class RecruitmentPublicationDtos {
         public EligibilityRules {
             requiredRoleMode = requiredRoleMode == null ? "ANY" : requiredRoleMode;
             requiredRoleIds = requiredRoleIds == null ? List.of() : new java.util.ArrayList<>(requiredRoleIds);
-            excludedRoleIds = excludedRoleIds == null ? List.of() : new java.util.ArrayList<>(excludedRoleIds);
             networkRequirements = networkRequirements == null ? List.of() : new java.util.ArrayList<>(networkRequirements);
         }
         // Source compatibility for old internal test fixtures, not an eligibility rule.
         public EligibilityRules(int days, boolean ignoredVip, boolean ignoredPartner) {
-            this(days, "ANY", List.of(), List.of(), false, 0, List.of());
+            this(days, "ANY", List.of(), false, 0, List.of());
         }
     }
 
