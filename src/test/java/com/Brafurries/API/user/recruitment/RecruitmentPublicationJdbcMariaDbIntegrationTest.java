@@ -86,6 +86,27 @@ class RecruitmentPublicationJdbcMariaDbIntegrationTest {
     }
 
     @Test
+    void readsPublishedConfigurationWithoutCrossTenantAccess() {
+        long process = createDraft(981001);
+        long version = publication.drafts(981001, process).get(0).id();
+        assertNull(publication.publishedConfiguration(981001, process));
+        assertTrue(publication.updateTerms(981001, process, version, 0L,
+            "{\"text\":\"Termos congelados da seleção\"}"));
+        assertTrue(publication.publish(981001, process, version, 1L));
+
+        var config = publication.publishedConfiguration(981001, process);
+        assertNotNull(config);
+        assertEquals(version, config.id());
+        assertEquals(1, config.versionNumber());
+        assertTrue(config.eligibilityJson().contains("30"));
+        assertTrue(config.termsJson().contains("Termos congelados"));
+        assertNull(config.enrollmentStartsAt());
+        assertNull(config.enrollmentEndsAt());
+        assertNull(publication.publishedConfiguration(981002, process));
+        assertFalse(publication.updateTerms(981001, process, version, 2L, "{}"));
+    }
+
+    @Test
     void staleRevisionCannotOverwriteEligibilityAndDifferentTenantsStayIsolated() {
         long processA = createDraft(981001);
         long processB = createDraft(981002);
