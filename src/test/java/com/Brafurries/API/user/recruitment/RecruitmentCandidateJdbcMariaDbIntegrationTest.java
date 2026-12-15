@@ -1,6 +1,11 @@
 package com.Brafurries.API.user.recruitment;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static com.Brafurries.API.user.recruitment.RecruitmentPublicationDtos.*;
+import com.Brafurries.API.entity.user.UserCommunityStatus;
+import java.util.List;
+import java.time.ZoneOffset;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,7 +34,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Import({
     RecruitmentDraftRepository.class,
     RecruitmentCandidateRepository.class,
-    RecruitmentPublicationRepository.class
+    RecruitmentPublicationRepository.class,
+    RecruitmentEligibilityService.class
 })
 class RecruitmentCandidateJdbcMariaDbIntegrationTest {
     @Container @ServiceConnection
@@ -43,6 +49,7 @@ class RecruitmentCandidateJdbcMariaDbIntegrationTest {
     @Autowired RecruitmentDraftRepository drafts;
     @Autowired RecruitmentCandidateRepository candidates;
     @Autowired RecruitmentPublicationRepository publication;
+    @Autowired RecruitmentEligibilityService eligibility;
 
     @BeforeEach
     void seed() {
@@ -52,6 +59,79 @@ class RecruitmentCandidateJdbcMariaDbIntegrationTest {
         jdbc.update("INSERT INTO user_community_status "
             + "(community_id,user_id,member_since,is_present,banned) "
             + "VALUES (981001,981001,UTC_TIMESTAMP(),1,0)");
+    }
+
+    private UserCommunityStatus member() {
+        var member = new UserCommunityStatus();
+        member.setMemberSince(LocalDateTime.now(ZoneOffset.UTC).minusDays(120));
+        return member;
+    }
+
+    @Test
+    void internalRoleRulesAreExactActiveAndTenantScoped() {
+        jdbc.update("INSERT INTO community_team_roles (id,community_id,name,active) VALUES "
+            + "(991001,981001,'Staff',1),(991002,981001,'Coordinator',1),"
+            + "(991003,981002,'Foreign',1),(991004,981001,'Inactive',0)");
+        jdbc.update("INSERT INTO community_team_role_assignments (community_id,role_id,user_id) VALUES (981001,991001,981001)");
+        var any = new EligibilityRules(30,"ANY",List.of(991001,991002),List.of(),false,0,List.of());
+        var all = new EligibilityRules(30,"ALL",List.of(991001,991002),List.of(),false,0,List.of());
+        eligibility.validateConfiguration(981001,any);
+        assertTrue(eligibility.blockers(981001,981001,member(),any).isEmpty());
+        assertFalse(eligibility.blockers(981001,981001,member(),all).isEmpty());
+        var denied = new EligibilityRules(0,"ANY",List.of(),List.of(991001),false,0,List.of());
+        assertTrue(eligibility.blockers(981001,981001,member(),denied).contains("Possui cargo interno impeditivo"));
+        for (int invalidRole : List.of(991003,991004)) {
+            assertThrows(ResponseStatusException.class, () -> eligibility.validateConfiguration(981001,
+                new EligibilityRules(0,"ANY",List.of(invalidRole),List.of(),false,0,List.of())));
+        }
+        assertThrows(ResponseStatusException.class, () -> eligibility.validateConfiguration(981001,
+            new EligibilityRules(0,"ANY",List.of(991001),List.of(991001),false,0,List.of())));
+    }
+
+    @Test
+    void expiredRecentWarningsAndRevokedBansUseSeparateRules() {
+        jdbc.update("INSERT INTO user_warnings (community_id,user_id,date,reason,expired,applied_by) "
+            + "VALUES (981002,981001,UTC_DATE(),'Foreign',0,981002),"
+            + "(981001,981001,UTC_DATE(),'Expired',1,981002)");
+        jdbc.update("INSERT INTO user_bans (community_id,user_id,date,reason,revoked_at,applied_by) "
+            + "VALUES (981001,981001,UTC_DATE(),'Revoked',UTC_TIMESTAMP(),981002)");
+        var active = new EligibilityRules(0,"ANY",List.of(),List.of(),true,0,List.of());
+        var recent = new EligibilityRules(0,"ANY",List.of(),List.of(),false,3,List.of());
+        assertTrue(eligibility.blockers(981001,981001,member(),active).isEmpty());
+        assertFalse(eligibility.blockers(981001,981001,member(),recent).isEmpty());
+        jdbc.update("UPDATE user_warnings SET date=DATE_SUB(UTC_DATE(), INTERVAL 4 MONTH) WHERE community_id=981001");
+        assertTrue(eligibility.blockers(981001,981001,member(),recent).isEmpty());
+        jdbc.update("UPDATE user_warnings SET expired=0 WHERE community_id=981001");
+        assertFalse(eligibility.blockers(981001,981001,member(),active).isEmpty());
+        jdbc.update("UPDATE user_warnings SET expired=1 WHERE community_id=981001");
+        jdbc.update("UPDATE user_bans SET revoked_at=NULL,valid_until=DATE_SUB(UTC_DATE(), INTERVAL 1 DAY) WHERE community_id=981001");
+        assertTrue(eligibility.blockers(981001,981001,member(),active).isEmpty());
+        assertFalse(eligibility.blockers(981001,981001,member(),recent).isEmpty());
+    }
+
+    @Test
+    void discordRequiresContinuousVerifiedPresenceInConfiguredTenant() {
+        jdbc.update("INSERT INTO community_discord (id,community_id,name,guild_id,active,membership_sync_state,last_full_reconciliation_at) "
+            + "VALUES (991001,981001,'Official',12345001,1,'HEALTHY',UTC_TIMESTAMP()),"
+            + "(991002,981002,'Foreign',12345002,1,'HEALTHY',UTC_TIMESTAMP())");
+        jdbc.update("INSERT INTO community_network_member_status "
+            + "(community_id,network_type,external_network_id,user_id,is_present,current_presence_since) "
+            + "VALUES (981002,'DISCORD',12345002,981001,1,DATE_SUB(UTC_TIMESTAMP(), INTERVAL 100 DAY)),"
+            + "(981001,'DISCORD',12345001,981001,1,DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY))");
+        var rules = new EligibilityRules(0,"ANY",List.of(),List.of(),false,0,List.of(new NetworkRequirement("DISCORD",991001,30)));
+        eligibility.validateConfiguration(981001,rules);
+        assertFalse(eligibility.blockers(981001,981001,member(),rules).isEmpty());
+        jdbc.update("UPDATE community_network_member_status SET current_presence_since=DATE_SUB(UTC_TIMESTAMP(), INTERVAL 45 DAY) WHERE community_id=981001");
+        assertTrue(eligibility.blockers(981001,981001,member(),rules).isEmpty());
+        jdbc.update("UPDATE community_network_member_status SET is_present=0 WHERE community_id=981001");
+        assertFalse(eligibility.blockers(981001,981001,member(),rules).isEmpty());
+        jdbc.update("UPDATE community_network_member_status SET is_present=1,current_presence_since=UTC_TIMESTAMP() WHERE community_id=981001");
+        assertFalse(eligibility.blockers(981001,981001,member(),rules).isEmpty());
+        jdbc.update("UPDATE community_discord SET membership_sync_state='DEGRADED' WHERE community_id=981001");
+        assertThrows(ResponseStatusException.class, () -> eligibility.validateConfiguration(981001,rules));
+        assertThrows(ResponseStatusException.class, () -> eligibility.validateConfiguration(981002,rules));
+        assertThrows(ResponseStatusException.class, () -> eligibility.validateConfiguration(981001,
+            new EligibilityRules(0,"ANY",List.of(),List.of(),false,0,List.of(new NetworkRequirement("TELEGRAM",991001,30)))));
     }
 
     private long published() {

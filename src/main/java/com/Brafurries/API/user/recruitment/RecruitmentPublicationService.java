@@ -25,6 +25,7 @@ public class RecruitmentPublicationService {
     private final RecruitmentFormValidator validator;
     private final CommunityAuditLogRepository audits;
     private final ObjectMapper mapper;
+    private final RecruitmentEligibilityService eligibility;
 
     public RecruitmentPublicationService(
         RecruitmentFeatureGate gate,
@@ -32,7 +33,7 @@ public class RecruitmentPublicationService {
         RecruitmentPublicationRepository repository,
         RecruitmentFormValidator validator,
         CommunityAuditLogRepository audits,
-        ObjectMapper mapper
+        ObjectMapper mapper, RecruitmentEligibilityService eligibility
     ) {
         this.gate = gate;
         this.authorization = authorization;
@@ -40,6 +41,7 @@ public class RecruitmentPublicationService {
         this.validator = validator;
         this.audits = audits;
         this.mapper = mapper;
+        this.eligibility = eligibility;
     }
 
     @Transactional(readOnly = true)
@@ -69,6 +71,14 @@ public class RecruitmentPublicationService {
         }
     }
 
+    @Transactional(readOnly = true)
+    public EligibilityOptions eligibilityOptions(Authentication auth, Integer communityId, Long processId) {
+        requireOneOf(auth, communityId, CommunityCapability.RECRUITMENT_MANAGE_PROCESSES,
+            CommunityCapability.RECRUITMENT_PUBLISH_PROCESSES);
+        if (repository.findProcess(communityId, processId) == null) throw missing();
+        return eligibility.options(communityId);
+    }
+
     @Transactional
     public PublicationCheck configureEligibility(
         Authentication auth, Integer communityId, Long processId,
@@ -79,7 +89,7 @@ public class RecruitmentPublicationService {
             throw invalid("Regras de elegibilidade são obrigatórias");
         }
         long expectedRevision = requireRevision(request.expectedRevision());
-        validateEligibility(request.eligibility());
+        eligibility.validateConfiguration(communityId, request.eligibility());
 
         var locked = repository.lockProcess(communityId, processId);
         if (locked == null) throw missing();
@@ -183,8 +193,8 @@ public class RecruitmentPublicationService {
                 EligibilityRules rules = mapper.readValue(
                     version.eligibilityJson(), EligibilityRules.class
                 );
-                validateEligibility(rules);
                 configuredEligibility = rules;
+                eligibility.validateConfiguration(communityId, rules);
             } catch (JsonProcessingException | ResponseStatusException invalid) {
                 blockers.add("As regras de elegibilidade são inválidas");
             }
@@ -285,12 +295,6 @@ public class RecruitmentPublicationService {
 
     private RecruitmentFormDefinition readForm(String json) throws JsonProcessingException {
         return json == null ? null : mapper.readValue(json, RecruitmentFormDefinition.class);
-    }
-
-    private void validateEligibility(EligibilityRules rules) {
-        if (rules == null || rules.minMembershipDays() < 0 || rules.minMembershipDays() > 3650) {
-            throw invalid("Tempo mínimo de associação inválido");
-        }
     }
 
     private long requireRevision(Long revision) {

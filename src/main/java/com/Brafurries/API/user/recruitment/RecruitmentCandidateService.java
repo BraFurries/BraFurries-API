@@ -46,6 +46,7 @@ public class RecruitmentCandidateService {
     private final CommunityNetworkAvailabilityService availability;
     private final CommunityAuditLogRepository audits;
     private final ObjectMapper json;
+    private final RecruitmentEligibilityService eligibility;
 
     public RecruitmentCandidateService(
         RecruitmentFeatureGate gate,
@@ -58,7 +59,7 @@ public class RecruitmentCandidateService {
         CommunityMembershipStatusResolver membershipStatus,
         CommunityNetworkAvailabilityService availability,
         CommunityAuditLogRepository audits,
-        ObjectMapper json
+        ObjectMapper json, RecruitmentEligibilityService eligibility
     ) {
         this.gate=gate;
         this.authorization=authorization;
@@ -71,6 +72,7 @@ public class RecruitmentCandidateService {
         this.availability=availability;
         this.audits=audits;
         this.json=json;
+        this.eligibility=eligibility;
     }
 
     @Transactional(readOnly = true)
@@ -86,7 +88,8 @@ public class RecruitmentCandidateService {
         if (selection == null) throw unavailable();
         var membership = memberships.findByUserAndCommunity(actor.user(), actor.community())
             .orElse(null);
-        return toPublicForm(selection, membership);
+        if (membership == null) throw unavailable();
+        return toPublicForm(selection, membership, communityId, actor.user().getId());
     }
 
     @Transactional
@@ -107,7 +110,7 @@ public class RecruitmentCandidateService {
         }
         var selection = candidates.publishedSelection(communityId, processId, true, true);
         if (selection == null) throw unavailable();
-        var presentation = toPublicForm(selection, rows.get(0));
+        var presentation = toPublicForm(selection, rows.get(0), communityId, actor.user().getId());
         if (!presentation.eligible()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Não atende aos requisitos de inscrição");
         }
@@ -167,7 +170,7 @@ public class RecruitmentCandidateService {
         var selection = candidates.publishedSelection(communityId, processId, false, false);
         if (selection == null) throw conflict("É necessária uma primeira etapa de inscrição");
         // Fail closed: never open an invalid or empty candidate form or missing terms.
-        toPublicForm(selection, null);
+        toPublicForm(selection, null, communityId, null);
         if (!candidates.openEnrollment(
             communityId, processId,
             LocalDateTime.ofInstant(endsAt, ZoneOffset.UTC), expectedRevision
@@ -177,7 +180,7 @@ public class RecruitmentCandidateService {
 
     private ApplicationForm toPublicForm(
         RecruitmentCandidateRepository.CandidateSelection selection,
-        UserCommunityStatus membership
+        UserCommunityStatus membership, Integer communityId, Integer userId
     ) {
         final EligibilityRules rules;
         final TermsText terms;
@@ -187,8 +190,7 @@ public class RecruitmentCandidateService {
         } catch (JsonProcessingException | IllegalArgumentException e) {
             throw conflict("Definição publicada inválida");
         }
-        if (rules == null || rules.minMembershipDays() < 0 || rules.minMembershipDays() > 3650
-            || terms == null || terms.text() == null || terms.text().strip().length() < 20) {
+        if (rules == null || terms == null || terms.text() == null || terms.text().strip().length() < 20) {
             throw conflict("Definição publicada incompleta");
         }
 
@@ -206,20 +208,12 @@ public class RecruitmentCandidateService {
                 publicOptions,question.minValue(),question.maxValue()
             ));
         }
-        List<String> reasons = new ArrayList<>();
-        if (membership != null) {
-            if (rules.requireVip() && !Boolean.TRUE.equals(membership.getIsVip())) {
-                reasons.add("Membro VIP obrigatório");
-            }
-            if (rules.requirePartner() && !Boolean.TRUE.equals(membership.getIsPartner())) {
-                reasons.add("Membro parceiro obrigatório");
-            }
-            LocalDateTime joined = membership.getLastJoinDate() == null
-                ? membership.getMemberSince() : membership.getLastJoinDate();
-            if (joined == null ||
-                joined.isAfter(LocalDateTime.now(ZoneOffset.UTC).minusDays(rules.minMembershipDays()))) {
-                reasons.add("Tempo mínimo de associação não atendido");
-            }
+        List<String> reasons;
+        try {
+            eligibility.validate(communityId, rules);
+            reasons = membership == null ? List.of() : eligibility.blockers(communityId, userId, membership, rules);
+        } catch (ResponseStatusException invalidRules) {
+            throw conflict("Requisitos de inscrição indisponíveis ou inválidos");
         }
         return new ApplicationForm(
             new OpenProcess(selection.processId(),selection.title(),selection.description(),

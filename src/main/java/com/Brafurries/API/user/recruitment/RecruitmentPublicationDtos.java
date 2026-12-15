@@ -14,11 +14,33 @@ public final class RecruitmentPublicationDtos {
      * V1 eligibility policy. Membership ACTIVE is non-negotiable and enforced
      * separately with CommunityMembershipStatusResolver at application time.
      */
+    // VIP/partner were test-only conditions. Ignore those legacy properties on read.
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"requireVip", "requirePartner"})
     public record EligibilityRules(
         @Min(0) @Max(3650) int minMembershipDays,
-        boolean requireVip,
-        boolean requirePartner
-    ) {}
+        String requiredRoleMode,
+        List<Integer> requiredRoleIds,
+        List<Integer> excludedRoleIds,
+        boolean noActivePunishments,
+        @Min(0) @Max(120) int punishmentFreeMonths,
+        List<NetworkRequirement> networkRequirements
+    ) {
+        public EligibilityRules {
+            requiredRoleMode = requiredRoleMode == null ? "ANY" : requiredRoleMode;
+            requiredRoleIds = requiredRoleIds == null ? List.of() : new java.util.ArrayList<>(requiredRoleIds);
+            excludedRoleIds = excludedRoleIds == null ? List.of() : new java.util.ArrayList<>(excludedRoleIds);
+            networkRequirements = networkRequirements == null ? List.of() : new java.util.ArrayList<>(networkRequirements);
+        }
+        // Source compatibility for old internal test fixtures, not an eligibility rule.
+        public EligibilityRules(int days, boolean ignoredVip, boolean ignoredPartner) {
+            this(days, "ANY", List.of(), List.of(), false, 0, List.of());
+        }
+    }
+
+    public record NetworkRequirement(String networkType, Integer networkId, int minDays) {}
+    public record EligibilityRoleOption(Integer id, String name, boolean active) {}
+    public record EligibilityNetworkOption(String networkType, Integer id, String name, boolean verifiable) {}
+    public record EligibilityOptions(List<EligibilityRoleOption> roles, List<EligibilityNetworkOption> networks) {}
 
     public record UpdateEligibilityRequest(
         @NotNull @PositiveOrZero Long expectedRevision,
