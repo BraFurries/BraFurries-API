@@ -32,6 +32,14 @@ public class RecruitmentEligibilityService {
     }
 
     public void validate(Integer tenant, EligibilityRules rules) {
+        validate(tenant, rules, false);
+    }
+
+    public void validateConfiguration(Integer tenant, EligibilityRules rules) {
+        validate(tenant, rules, true);
+    }
+
+    private void validate(Integer tenant, EligibilityRules rules, boolean requireHealthyNetwork) {
         if (rules == null || rules.minMembershipDays()<0 || rules.minMembershipDays()>3650
             || rules.punishmentFreeMonths()<0 || rules.punishmentFreeMonths()>120
             || !List.of("ANY","ALL").contains(rules.requiredRoleMode())) throw invalid("Requisitos inválidos");
@@ -51,7 +59,7 @@ public class RecruitmentEligibilityService {
         if (!activeRoles.containsAll(required) || !activeRoles.containsAll(excluded))
             throw invalid("Cargo interno inexistente ou inativo nesta comunidade");
         for (var n : networks) {
-            if (catalog.networks().stream().noneMatch(item -> item.id().equals(n.networkId())))
+            if (catalog.networks().stream().noneMatch(item -> item.id().equals(n.networkId()) && (!requireHealthyNetwork || item.verifiable())))
                 throw invalid("Rede indisponível nesta comunidade");
         }
     }

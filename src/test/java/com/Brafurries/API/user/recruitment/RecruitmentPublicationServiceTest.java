@@ -357,7 +357,7 @@ class RecruitmentPublicationServiceTest {
     @Test
     void rejectsInvalidEligibilityRangeBeforeDatabaseMutation() {
         manager();
-        doThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST)).when(eligibility).validate(eq(tenant),any());
+        doThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST)).when(eligibility).validateConfiguration(eq(tenant),any());
         assertEquals(HttpStatus.BAD_REQUEST,
             assertThrows(ResponseStatusException.class,
                 () -> service.configureEligibility(auth, tenant, processId,

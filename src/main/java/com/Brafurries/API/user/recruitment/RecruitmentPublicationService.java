@@ -89,7 +89,7 @@ public class RecruitmentPublicationService {
             throw invalid("Regras de elegibilidade são obrigatórias");
         }
         long expectedRevision = requireRevision(request.expectedRevision());
-        eligibility.validate(communityId, request.eligibility());
+        eligibility.validateConfiguration(communityId, request.eligibility());
 
         var locked = repository.lockProcess(communityId, processId);
         if (locked == null) throw missing();
@@ -193,8 +193,8 @@ public class RecruitmentPublicationService {
                 EligibilityRules rules = mapper.readValue(
                     version.eligibilityJson(), EligibilityRules.class
                 );
-                eligibility.validate(communityId, rules);
                 configuredEligibility = rules;
+                eligibility.validateConfiguration(communityId, rules);
             } catch (JsonProcessingException | ResponseStatusException invalid) {
                 blockers.add("As regras de elegibilidade são inválidas");
             }
