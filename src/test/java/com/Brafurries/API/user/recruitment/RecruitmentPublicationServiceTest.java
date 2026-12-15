@@ -127,6 +127,15 @@ class RecruitmentPublicationServiceTest {
     }
 
     @Test
+    void legacyExcludedRolesAreIgnoredAndNotSerialized() throws Exception {
+        var mapper = new ObjectMapper();
+        var rules = mapper.readValue("{\"minMembershipDays\":0,\"requiredRoleMode\":\"ANY\",\"requiredRoleIds\":[7],\"excludedRoleIds\":[8]}", EligibilityRules.class);
+        assertEquals(List.of(7), rules.requiredRoleIds());
+        assertFalse(mapper.writeValueAsString(rules).contains("excludedRoleIds"));
+        assertEquals("ANY",rules.requiredRoleMode());
+    }
+
+    @Test
     void publishedConfigurationRejectsForeignTenantBeforeRead() {
         assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
             () -> service.publishedConfiguration(auth, 12, processId)).getStatusCode());

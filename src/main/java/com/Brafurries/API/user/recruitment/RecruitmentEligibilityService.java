@@ -44,19 +44,17 @@ public class RecruitmentEligibilityService {
             || rules.punishmentFreeMonths()<0 || rules.punishmentFreeMonths()>120
             || !List.of("ANY","ALL").contains(rules.requiredRoleMode())) throw invalid("Requisitos inválidos");
         var required = new HashSet<>(rules.requiredRoleIds());
-        var excluded = new HashSet<>(rules.excludedRoleIds());
-        if (required.size()!=rules.requiredRoleIds().size() || excluded.size()!=rules.excludedRoleIds().size()
-            || required.size()>100 || excluded.size()>100 || required.contains(null) || excluded.contains(null)
-            || required.stream().anyMatch(excluded::contains)) throw invalid("Cargos duplicados ou incompatíveis");
+        if (required.size()!=rules.requiredRoleIds().size() || required.size()>100 || required.contains(null))
+            throw invalid("Cargos obrigatórios inválidos ou duplicados");
         var networks = rules.networkRequirements();
         if (networks.size()>10 || networks.stream().anyMatch(n -> n==null || !"DISCORD".equals(n.networkType())
             || n.networkId()==null || n.minDays()<0 || n.minDays()>3650)
             || networks.stream().map(NetworkRequirement::networkId).distinct().count()!=networks.size())
             throw invalid("Requisitos de rede inválidos");
-        if (required.isEmpty() && excluded.isEmpty() && networks.isEmpty()) return;
+        if (required.isEmpty() && networks.isEmpty()) return;
         var catalog = options(tenant);
         var activeRoles = catalog.roles().stream().filter(EligibilityRoleOption::active).map(EligibilityRoleOption::id).toList();
-        if (!activeRoles.containsAll(required) || !activeRoles.containsAll(excluded))
+        if (!activeRoles.containsAll(required))
             throw invalid("Cargo interno inexistente ou inativo nesta comunidade");
         for (var n : networks) {
             if (catalog.networks().stream().noneMatch(item -> item.id().equals(n.networkId()) && (!requireHealthyNetwork || item.verifiable())))
@@ -73,14 +71,13 @@ public class RecruitmentEligibilityService {
             if (joined==null || joined.isAfter(now.minusDays(rules.minMembershipDays())))
                 reasons.add("Tempo mínimo na comunidade não atendido");
         }
-        if (!rules.requiredRoleIds().isEmpty() || !rules.excludedRoleIds().isEmpty()) {
+        if (!rules.requiredRoleIds().isEmpty()) {
             var held = jdbc.queryForList("SELECT a.role_id FROM community_team_role_assignments a "
                 + "JOIN community_team_roles r ON r.community_id=a.community_id AND r.id=a.role_id "
                 + "WHERE a.community_id=? AND a.user_id=? AND r.active=1",Integer.class,tenant,userId);
             boolean required = rules.requiredRoleIds().isEmpty() || ("ALL".equals(rules.requiredRoleMode())
                 ? held.containsAll(rules.requiredRoleIds()) : rules.requiredRoleIds().stream().anyMatch(held::contains));
             if (!required) reasons.add("Cargos internos obrigatórios não atendidos");
-            if (rules.excludedRoleIds().stream().anyMatch(held::contains)) reasons.add("Possui cargo interno impeditivo");
         }
         if (rules.noActivePunishments() && (count("SELECT COUNT(*) FROM user_warnings WHERE community_id=? AND user_id=? AND expired=0",tenant,userId)>0
             || count("SELECT COUNT(*) FROM user_bans WHERE community_id=? AND user_id=? AND revoked_at IS NULL AND (valid_until IS NULL OR valid_until>=?)",tenant,userId,today)>0))
