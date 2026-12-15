@@ -166,11 +166,30 @@ public class RecruitmentTrackingRepository {
         );
     }
 
-    public record SubmittedAnswers(Long stageId, String json) {}
+    /** Only metadata of the exact application version, gated by existing application access. */
+    public List<StageProgress> stageProgress(Integer communityId, Long applicationId, Integer reviewerId) {
+        return jdbc.query(
+            "SELECT s.id,s.position,s.public_name,ras.status "
+                + "FROM recruitment_applications a "
+                + "JOIN recruitment_stages s ON s.community_id=a.community_id "
+                + "AND s.process_id=a.process_id AND s.process_version_id=a.process_version_id "
+                + "LEFT JOIN recruitment_application_stages ras ON ras.community_id=a.community_id "
+                + "AND ras.application_id=a.id AND ras.process_version_id=a.process_version_id "
+                + "AND ras.stage_id=s.id "
+                + "WHERE a.community_id=? AND a.id=? AND a.candidate_user_id<>? AND "
+                + ASSIGNED_APPLICATION + " ORDER BY s.position,s.id",
+            (rs,row) -> new StageProgress(rs.getLong(1),rs.getInt(2),rs.getString(3),rs.getString(4)),
+            communityId, applicationId, reviewerId, reviewerId, reviewerId
+        );
+    }
+
+    public record SubmittedAnswers(Long stageId, String json, String candidateFormJson) {
+        public SubmittedAnswers(Long stageId, String json) { this(stageId, json, null); }
+    }
 
     public SubmittedAnswers candidateAnswers(Integer communityId, Long applicationId, Integer reviewerId) {
         List<SubmittedAnswers> rows = jdbc.query(
-            "SELECT raa.stage_id,raa.answers_json "
+            "SELECT raa.stage_id,raa.answers_json,s.candidate_form_json "
                 + "FROM recruitment_application_answers raa "
                 + "JOIN recruitment_applications a ON a.community_id=raa.community_id "
                 + "AND a.id=raa.application_id "
@@ -184,7 +203,7 @@ public class RecruitmentTrackingRepository {
                 + "AND s.process_version_id=ras.process_version_id "
                 + "AND s.id=ras.stage_id AND s.position=1 AND s.stage_type='APPLICATION' "
                 + "WHERE raa.community_id=? AND raa.application_id=? AND " + ASSIGNED_STAGE,
-            (rs, row) -> new SubmittedAnswers(rs.getLong(1), rs.getString(2)),
+            (rs, row) -> new SubmittedAnswers(rs.getLong(1), rs.getString(2), rs.getString(3)),
             communityId, applicationId, reviewerId, reviewerId
         );
         return rows.isEmpty() ? null : rows.get(0);

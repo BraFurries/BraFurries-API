@@ -42,11 +42,21 @@ public final class RecruitmentTrackingDtos {
         Instant completedAt
     ) {}
 
+    /** Read-only progress, not a grant to assess a stage. */
+    public record StageProgress(Long stageId, int position, String publicName,
+        String internalStatus) {}
+
+    /** Explicit allowlist: no answer keys, scoring configuration or staff questions. */
+    public record AnswerOption(String id, String label) {}
+    public record AnswerQuestion(String id, String label, String type, List<AnswerOption> options) {}
+
     /** Review-only DTO; never reuse for candidate or public routes. */
     public record ReviewApplication(
         ReviewQueueItem application,
         List<ReviewStage> stages,
         Long submittedStageId,
-        JsonNode candidateAnswers
+        JsonNode candidateAnswers,
+        List<AnswerQuestion> candidateQuestions,
+        List<StageProgress> stageProgress
     ) {}
 }
