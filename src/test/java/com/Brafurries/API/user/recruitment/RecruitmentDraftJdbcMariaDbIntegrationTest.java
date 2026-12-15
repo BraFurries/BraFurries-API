@@ -115,6 +115,20 @@ class RecruitmentDraftJdbcMariaDbIntegrationTest {
     }
 
     @Test
+    void publishedStagesUseFrozenVersionAndRemainTenantScoped() {
+        long id = drafts.create(981001, 981001, "Seleção publicada", null);
+        var stage = drafts.appendDraftStage(981001, id, "Triagem", "Análise", StageType.ANALYSIS, 0L);
+        assertTrue(drafts.publishedStages(981001, id).isEmpty());
+        jdbc.update("UPDATE recruitment_process_versions SET status='PUBLISHED',published_at=UTC_TIMESTAMP(6) "
+            + "WHERE community_id=981001 AND process_id=?", id);
+        jdbc.update("UPDATE recruitment_processes SET status='ACTIVE' WHERE community_id=981001 AND id=?", id);
+        assertEquals(List.of(stage), drafts.publishedStages(981001, id));
+        assertTrue(drafts.publishedStages(981002, id).isEmpty());
+        assertTrue(drafts.stages(981001, id).isEmpty());
+        assertNull(drafts.appendDraftStage(981001, id, "Nova", "Nova", StageType.CUSTOM, 1L));
+    }
+
+    @Test
     void staleEditorCannotOverwriteProcessOrAppendStage() {
         long process = drafts.create(981001, 981001, "Seleção", null);
         assertEquals(0L, drafts.find(981001, process).draftRevision());

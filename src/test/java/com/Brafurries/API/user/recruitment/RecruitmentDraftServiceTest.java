@@ -201,6 +201,19 @@ class RecruitmentDraftServiceTest {
     }
 
     @Test
+    void publishedDetailReturnsOnlyScopedPublishedStageMetadata() {
+        authorized();
+        when(drafts.find(BRAFURRIES_COMMUNITY_ID, 7L))
+            .thenReturn(new ProcessResponse(7L, BRAFURRIES_COMMUNITY_ID, "Publicado",
+                null, "ACTIVE", "PUBLIC", "CLOSED", 0));
+        var stage = new StageResponse(50L, 7L, 30L, 1, "Análise", "Em análise", StageType.ANALYSIS);
+        when(drafts.publishedStages(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(List.of(stage));
+        assertEquals(List.of(stage), service.detail(auth, BRAFURRIES_COMMUNITY_ID, 7L).stages());
+        verify(drafts, never()).stages(anyInt(), anyLong());
+        verifyNoInteractions(audits);
+    }
+
+    @Test
     void publishedProcessCannotBeEditedAsDraft() {
         authorized();
         when(drafts.find(BRAFURRIES_COMMUNITY_ID, 7L))

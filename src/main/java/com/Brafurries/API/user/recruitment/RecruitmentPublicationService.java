@@ -51,6 +51,24 @@ public class RecruitmentPublicationService {
         return evaluate(communityId, processId, process);
     }
 
+    @Transactional(readOnly = true)
+    public PublishedConfiguration publishedConfiguration(Authentication auth, Integer communityId, Long processId) {
+        requireOneOf(auth, communityId, CommunityCapability.RECRUITMENT_MANAGE_PROCESSES,
+            CommunityCapability.RECRUITMENT_PUBLISH_PROCESSES);
+        var version = repository.publishedConfiguration(communityId, processId);
+        if (version == null) throw missing();
+        try {
+            var eligibility = version.eligibilityJson() == null ? null
+                : mapper.readValue(version.eligibilityJson(), EligibilityRules.class);
+            var terms = version.termsJson() == null ? null
+                : mapper.readValue(version.termsJson(), TermsText.class);
+            return new PublishedConfiguration(version.id(), version.versionNumber(), eligibility,
+                terms == null ? null : terms.text(), version.enrollmentStartsAt(), version.enrollmentEndsAt());
+        } catch (JsonProcessingException invalid) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Configuração publicada inválida", invalid);
+        }
+    }
+
     @Transactional
     public PublicationCheck configureEligibility(
         Authentication auth, Integer communityId, Long processId,

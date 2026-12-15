@@ -110,6 +110,29 @@ class RecruitmentPublicationServiceTest {
     }
 
     @Test
+    void publisherCanReadFrozenConfigurationWithoutReadingForms() {
+        when(authorization.resolve(auth, tenant)).thenReturn(actor(CommunityCapability.RECRUITMENT_PUBLISH_PROCESSES));
+        when(drafts.publishedConfiguration(tenant, processId)).thenReturn(
+            new RecruitmentPublicationRepository.PublishedVersion(70L, 1,
+                "{\"minMembershipDays\":30,\"requireVip\":true,\"requirePartner\":false}",
+                "{\"text\":\"Termos publicados\"}", null, null));
+        var result = service.publishedConfiguration(auth, tenant, processId);
+        assertEquals(70L, result.processVersionId());
+        assertEquals(30, result.configuredEligibility().minMembershipDays());
+        assertTrue(result.configuredEligibility().requireVip());
+        assertEquals("Termos publicados", result.configuredTermsText());
+        verifyNoMoreInteractions(drafts);
+        verifyNoInteractions(audits);
+    }
+
+    @Test
+    void publishedConfigurationRejectsForeignTenantBeforeRead() {
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
+            () -> service.publishedConfiguration(auth, 12, processId)).getStatusCode());
+        verifyNoInteractions(authorization, drafts, audits);
+    }
+
+    @Test
     void preflightShowsMissingEligibilityAndStagesWithoutPublishing() {
         when(authorization.resolve(auth, tenant)).thenReturn(
             actor(CommunityCapability.RECRUITMENT_MANAGE_PROCESSES)
