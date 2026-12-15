@@ -91,6 +91,7 @@ class RecruitmentDecisionDeskServiceTest {
         assertEquals(HttpStatus.FORBIDDEN,assertThrows(ResponseStatusException.class,
             ()->service.detail(auth,11,70L,100L)).getStatusCode());
         verify(repository,never()).applicationAnswers(anyInt(),anyLong(),anyLong());
+        verify(repository,never()).applicationQuestionDefinition(anyInt(),anyLong(),anyLong());
         verifyNoInteractions(audits);
     }
 
@@ -108,7 +109,10 @@ class RecruitmentDecisionDeskServiceTest {
         when(repository.stages(11,100L,80L)).thenReturn(List.of(active));
         when(repository.applicationAnswers(11,100L,80L))
             .thenReturn("{\"why\":\"Quero ajudar\"}");
+        when(repository.applicationQuestionDefinition(11,100L,80L)).thenReturn("{\"questions\":[{\"id\":\"why\",\"label\":\"Motivação\",\"type\":\"LONG_TEXT\",\"correctAnswers\":[\"SECRET\"]}]}");
         var result=service.detail(auth,11,70L,100L);
+        assertEquals("Motivação",result.candidateQuestions().get(0).label());
+        assertFalse(new ObjectMapper().valueToTree(result.candidateQuestions()).toString().contains("SECRET"));
         assertEquals("Quero ajudar",result.candidateAnswers().get("why").asText());
         assertEquals(2,result.stages().get(0).assessmentCount());
         assertEquals(1,result.stages().get(0).policy().minimumAssessments());
@@ -125,6 +129,7 @@ class RecruitmentDecisionDeskServiceTest {
         assertEquals(HttpStatus.NOT_FOUND,assertThrows(ResponseStatusException.class,
             ()->service.evidence(auth,11,70L,100L,502L)).getStatusCode());
         verify(repository,never()).evidence(anyInt(),anyLong(),anyLong(),anyLong());
+        verify(repository,never()).staffQuestionDefinition(anyInt(),anyLong(),anyLong(),anyLong());
         verifyNoInteractions(audits);
     }
 
@@ -135,7 +140,10 @@ class RecruitmentDecisionDeskServiceTest {
         when(repository.evidence(11,100L,80L,501L)).thenReturn(List.of(
             new AssessmentRow(800L,82,new BigDecimal("90.00"),
                 "Boa comunicação","{\"clarity\":\"ok\"}",Instant.parse("2026-10-22T10:30:00Z"))));
+        when(repository.staffQuestionDefinition(11,100L,80L,501L)).thenReturn("{\"questions\":[{\"id\":\"clarity\",\"label\":\"Clareza\",\"options\":[{\"id\":\"ok\",\"label\":\"Boa\"}],\"correctAnswers\":[\"SECRET\"]}]}");
         var result=service.evidence(auth,11,70L,100L,501L);
+        assertEquals("Boa",result.staffQuestions().get(0).options().get(0).label());
+        assertFalse(new ObjectMapper().valueToTree(result.staffQuestions()).toString().contains("SECRET"));
         assertEquals("Boa comunicação",result.assessments().get(0).opinion());
         assertEquals("ok",result.assessments().get(0).staffAnswers().get("clarity").asText());
         assertTrue(result.truncated());

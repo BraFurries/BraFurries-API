@@ -23,24 +23,29 @@ public class RecruitmentDecisionDeskRepository {
 
     public record QueueItem(
         long id,long processId,long processVersionId,int candidateUserId,
-        String processTitle,String internalStatus,Instant submittedAt
-    ) {}
+        String processTitle,String internalStatus,Instant submittedAt,String candidateName
+    ) {
+        public QueueItem(long id,long processId,long processVersionId,int candidateUserId,String processTitle,String internalStatus,Instant submittedAt) {
+            this(id,processId,processVersionId,candidateUserId,processTitle,internalStatus,submittedAt,null);
+        }
+    }
 
     public List<QueueItem> queue(
         Integer communityId,Long processId,Integer managerId,Long beforeId
     ) {
         return jdbc.query(
             "SELECT a.id,a.process_id,a.process_version_id,a.candidate_user_id,"
-                + "p.title,a.status,a.submitted_at "
+                + "p.title,a.status,a.submitted_at,u.username "
                 + "FROM recruitment_applications a "
                 + "JOIN recruitment_processes p "
                 + "ON p.community_id=a.community_id AND p.id=a.process_id "
+                + "LEFT JOIN users u ON u.id=a.candidate_user_id "
                 + "WHERE a.community_id=? AND a.process_id=? "
                 + "AND a.candidate_user_id<>? AND (? IS NULL OR a.id<?) "
                 + "ORDER BY a.id DESC LIMIT 100",
             (rs,n)->new QueueItem(rs.getLong(1),rs.getLong(2),rs.getLong(3),
                 rs.getInt(4),rs.getString(5),rs.getString(6),
-                utc(rs.getObject(7,LocalDateTime.class))),
+                utc(rs.getObject(7,LocalDateTime.class)),rs.getString(8)),
             communityId,processId,managerId,beforeId,beforeId
         );
     }
@@ -48,14 +53,14 @@ public class RecruitmentDecisionDeskRepository {
     public QueueItem application(Integer communityId,Long processId,Long applicationId) {
         var items=jdbc.query(
             "SELECT a.id,a.process_id,a.process_version_id,a.candidate_user_id,"
-                + "p.title,a.status,a.submitted_at "
+                + "p.title,a.status,a.submitted_at,u.username "
                 + "FROM recruitment_applications a "
                 + "JOIN recruitment_processes p "
                 + "ON p.community_id=a.community_id AND p.id=a.process_id "
                 + "WHERE a.community_id=? AND a.process_id=? AND a.id=?",
             (rs,n)->new QueueItem(rs.getLong(1),rs.getLong(2),rs.getLong(3),
                 rs.getInt(4),rs.getString(5),rs.getString(6),
-                utc(rs.getObject(7,LocalDateTime.class))),
+                utc(rs.getObject(7,LocalDateTime.class)),rs.getString(8)),
             communityId,processId,applicationId
         );
         return items.isEmpty()?null:items.get(0);
@@ -95,8 +100,17 @@ public class RecruitmentDecisionDeskRepository {
 
     /** First-stage submitted candidate form only; no staff forms or answer keys. */
     public String applicationAnswers(Integer communityId,long applicationId,long versionId) {
+        return applicationAnswerData(communityId,applicationId,versionId,false);
+    }
+
+    public String applicationQuestionDefinition(Integer communityId,long applicationId,long versionId) {
+        return applicationAnswerData(communityId,applicationId,versionId,true);
+    }
+
+    private String applicationAnswerData(Integer communityId,long applicationId,long versionId,boolean definition) {
         var rows=jdbc.query(
-            "SELECT raa.answers_json FROM recruitment_application_answers raa "
+            "SELECT " + (definition ? "s.candidate_form_json" : "raa.answers_json")
+                + " FROM recruitment_application_answers raa "
                 + "JOIN recruitment_application_stages ras "
                 + "ON ras.community_id=raa.community_id AND ras.application_id=raa.application_id "
                 + "AND ras.stage_id=raa.stage_id AND ras.process_version_id=? "
@@ -114,8 +128,24 @@ public class RecruitmentDecisionDeskRepository {
 
     public record AssessmentRow(
         long id,int evaluatorUserId,BigDecimal score,String opinion,
-        String staffAnswersJson,Instant submittedAt
-    ) {}
+        String staffAnswersJson,Instant submittedAt,String evaluatorName
+    ) {
+        public AssessmentRow(long id,int evaluatorUserId,BigDecimal score,String opinion,String staffAnswersJson,Instant submittedAt) {
+            this(id,evaluatorUserId,score,opinion,staffAnswersJson,submittedAt,null);
+        }
+    }
+
+    /** Staff question labels are only read for the same accessible application stage. */
+    public String staffQuestionDefinition(Integer communityId,long applicationId,long versionId,long stageId) {
+        var rows=jdbc.query(
+            "SELECT s.staff_form_json FROM recruitment_application_stages ras "
+                + "JOIN recruitment_stages s ON s.community_id=ras.community_id "
+                + "AND s.process_version_id=ras.process_version_id AND s.id=ras.stage_id "
+                + "WHERE ras.community_id=? AND ras.application_id=? AND ras.process_version_id=? "
+                + "AND ras.stage_id=? AND ras.status IN ('IN_PROGRESS','AWAITING_REVIEW','AWAITING_PUBLICATION','COMPLETED')",
+            (rs,n)->rs.getString(1),communityId,applicationId,versionId,stageId);
+        return rows.isEmpty()?null:rows.get(0);
+    }
 
     /** No evidence is reachable for a pending or blocked stage. */
     public List<AssessmentRow> evidence(
@@ -123,13 +153,14 @@ public class RecruitmentDecisionDeskRepository {
     ) {
         return jdbc.query(
             "SELECT assessment.id,assessment.evaluator_user_id,assessment.score,"
-                + "assessment.opinion,assessment.staff_answers_json,assessment.submitted_at "
+                + "assessment.opinion,assessment.staff_answers_json,assessment.submitted_at,u.username "
                 + "FROM recruitment_stage_assessments assessment "
                 + "JOIN recruitment_application_stages ras "
                 + "ON ras.community_id=assessment.community_id "
                 + "AND ras.application_id=assessment.application_id "
                 + "AND ras.stage_id=assessment.stage_id "
                 + "AND ras.process_version_id=? "
+                + "LEFT JOIN users u ON u.id=assessment.evaluator_user_id "
                 + "WHERE assessment.community_id=? AND assessment.application_id=? "
                 + "AND assessment.stage_id=? "
                 + "AND ras.status IN ('IN_PROGRESS','AWAITING_REVIEW',"
@@ -137,7 +168,7 @@ public class RecruitmentDecisionDeskRepository {
                 + "ORDER BY assessment.submitted_at,assessment.id LIMIT 20",
             (rs,n)->new AssessmentRow(rs.getLong(1),rs.getInt(2),
                 rs.getBigDecimal(3),rs.getString(4),rs.getString(5),
-                utc(rs.getObject(6,LocalDateTime.class))),
+                utc(rs.getObject(6,LocalDateTime.class)),rs.getString(7)),
             versionId,communityId,applicationId,stageId
         );
     }

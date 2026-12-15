@@ -89,6 +89,7 @@ class RecruitmentDecisionDeskJdbcMariaDbIntegrationTest {
         assertEquals(1,rows.size());
         assertEquals(985001L,rows.get(0).id());
         assertEquals(981001,rows.get(0).candidateUserId());
+        assertEquals("applicant",rows.get(0).candidateName());
         assertTrue(desk.queue(981002,982001L,981002,null).isEmpty());
         assertTrue(desk.queue(981001,982002L,981002,null).isEmpty());
         assertTrue(desk.queue(981001,982001L,981002,985001L).isEmpty());
@@ -108,10 +109,23 @@ class RecruitmentDecisionDeskJdbcMariaDbIntegrationTest {
         assertNull(desk.applicationAnswers(981002,985001L,983001L));
     }
 
+    @Test void questionMetadataUsesOnlyTheAuthorizedFrozenStage() {
+        jdbc.update("UPDATE recruitment_stages SET candidate_form_json=?,staff_form_json=? WHERE id=984001",
+            "{\"questions\":[{\"id\":\"why\",\"label\":\"Motivação\"}]}",
+            "{\"questions\":[{\"id\":\"fit\",\"label\":\"Adequação\"}]}");
+        assertTrue(desk.applicationQuestionDefinition(981001,985001L,983001L).contains("Motivação"));
+        assertTrue(desk.staffQuestionDefinition(981001,985001L,983001L,984001L).contains("Adequação"));
+        assertNull(desk.applicationQuestionDefinition(981002,985001L,983001L));
+        assertNull(desk.staffQuestionDefinition(981002,985001L,983001L,984001L));
+        assertNull(desk.staffQuestionDefinition(981001,985001L,983001L,984002L));
+        assertNull(desk.staffQuestionDefinition(981001,985001L,983002L,984001L));
+    }
+
     @Test void onlyActiveStageExposesItsOwnReviewerEvidence() {
         var rows=desk.evidence(981001,985001L,983001L,984001L);
         assertEquals(2,rows.size());
         assertEquals(981002,rows.get(0).evaluatorUserId());
+        assertEquals("manager",rows.get(0).evaluatorName());
         assertEquals("Strong",rows.get(1).opinion());
         assertEquals(0,desk.evidence(981001,985001L,983001L,984002L).size());
         assertEquals(0,desk.evidence(981002,985001L,983001L,984001L).size());
