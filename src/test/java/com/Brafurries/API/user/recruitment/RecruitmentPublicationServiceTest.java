@@ -206,6 +206,28 @@ class RecruitmentPublicationServiceTest {
     }
 
     @Test
+    void incompatibleLegacyFormsAndLaterEnrollmentBlockPublication() {
+        when(authorization.resolve(auth,tenant)).thenReturn(
+            actor(CommunityCapability.RECRUITMENT_MANAGE_PROCESSES));
+        when(drafts.findProcess(tenant,processId)).thenReturn(
+            new RecruitmentPublicationRepository.DraftProcess(processId,4L,"DRAFT"));
+        when(drafts.drafts(tenant,processId)).thenReturn(List.of(
+            new RecruitmentPublicationRepository.DraftVersion(70L,"DRAFT",
+                "{\"minMembershipDays\":0}",
+                "{\"text\":\"Eu li e aceito todos os termos da seleção BraFurries.\"}")));
+        String enrollment="{\"questions\":[{\"id\":\"why\",\"label\":\"Motivação\",\"type\":\"SHORT_TEXT\",\"required\":true}]}";
+        when(drafts.stages(tenant,processId,70L)).thenReturn(List.of(
+            new RecruitmentPublicationRepository.DraftStage(80L,1,"APPLICATION",enrollment,null),
+            new RecruitmentPublicationRepository.DraftStage(81L,2,"ANALYSIS","{\"questions\":[]}",null),
+            new RecruitmentPublicationRepository.DraftStage(82L,3,"APPLICATION",enrollment,null)));
+        var result=service.preview(auth,tenant,processId);
+        assertFalse(result.ready());
+        assertTrue(result.blockers().stream().anyMatch(x->x.contains("Remova o formulário do candidato da etapa 2")));
+        assertTrue(result.blockers().stream().anyMatch(x->x.contains("inscrição deve ocorrer apenas na primeira etapa")));
+        verify(drafts,never()).publish(anyInt(),anyLong(),anyLong(),anyLong());
+    }
+
+    @Test
     void objectiveExamWithoutFrozenAttemptPolicyBlocksPublication() {
         when(authorization.resolve(auth,tenant)).thenReturn(
             actor(CommunityCapability.RECRUITMENT_MANAGE_PROCESSES));

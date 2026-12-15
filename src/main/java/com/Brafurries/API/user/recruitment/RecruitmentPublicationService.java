@@ -254,6 +254,17 @@ public class RecruitmentPublicationService {
                 blockers.add("A ordenação das etapas não é consecutiva");
                 break;
             }
+            if ("APPLICATION".equals(stage.stageType()) && stage.position() != 1) {
+                blockers.add("A inscrição deve ocorrer apenas na primeira etapa");
+            }
+            if (!"APPLICATION".equals(stage.stageType()) && !"AUTO_EVALUATION".equals(stage.stageType())
+                && stage.candidateFormJson() != null) {
+                blockers.add("Remova o formulário do candidato da etapa " + stage.position()
+                    + ": o envio não é suportado neste tipo de etapa");
+            }
+            if ("AUTO_EVALUATION".equals(stage.stageType()) && stage.staffFormJson() != null) {
+                blockers.add("Remova o formulário da Staff da prova automática " + stage.position());
+            }
             if ("AUTO_EVALUATION".equals(stage.stageType()) && !stage.hasAttemptPolicy()) {
                 blockers.add("A etapa " + stage.position()
                     + " precisa de política de tentativas antes da publicação");
