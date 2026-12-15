@@ -35,6 +35,12 @@ public class RecruitmentPublicationController {
         return service.publishedConfiguration(auth, communityId, processId);
     }
 
+    @GetMapping("/eligibility-options")
+    public EligibilityOptions eligibilityOptions(Authentication auth, @PathVariable Integer communityId,
+        @PathVariable Long processId) {
+        return service.eligibilityOptions(auth, communityId, processId);
+    }
+
     @PutMapping("/eligibility")
     public PublicationCheck eligibility(
         Authentication auth,

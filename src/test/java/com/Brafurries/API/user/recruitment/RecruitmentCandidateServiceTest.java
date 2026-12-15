@@ -37,6 +37,7 @@ class RecruitmentCandidateServiceTest {
     @Mock CommunityNetworkAvailabilityService network;
     @Mock CommunityAuditLogRepository audits;
     @Mock Authentication auth;
+    @Mock RecruitmentEligibilityService eligibility;
 
     final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
     RecruitmentCandidateService service;
@@ -49,7 +50,7 @@ class RecruitmentCandidateServiceTest {
         service = new RecruitmentCandidateService(
             new RecruitmentFeatureGate(true,11),authorization,candidateRepo,publicationRepo,
             new RecruitmentFormValidator(),new RecruitmentCandidateAnswerValidator(),
-            memberships,new CommunityMembershipStatusResolver(),network,audits,json
+            memberships,new CommunityMembershipStatusResolver(),network,audits,json,eligibility
         );
         community = new Community();community.setId(11);
         user = new User();user.setId(99);
@@ -105,19 +106,29 @@ class RecruitmentCandidateServiceTest {
             ()->service.form(auth,11,70L)).getStatusCode());
     }
 
-    @Test void publicFormDoesNotReturnAnswersKeysAndReportsVipRequirement() {
+    @Test void publicFormDoesNotReturnAnswersKeysAndIgnoresLegacyVipRequirement() {
         activeMember();
         when(candidateRepo.publishedSelection(11,70L,true,false)).thenReturn(process(true));
         when(memberships.findByUserAndCommunity(user,community)).thenReturn(Optional.of(membership));
         var form = service.form(auth,11,70L);
         assertEquals(1,form.form().questions().size());
-        assertFalse(form.eligible());
-        assertTrue(form.eligibilityBlockers().contains("Membro VIP obrigatório"));
+        assertTrue(form.eligible());
+        assertTrue(form.eligibilityBlockers().isEmpty());
         String encoded;
         try {encoded=json.writeValueAsString(form);}catch(Exception error){throw new IllegalStateException(error);}
         assertFalse(encoded.contains("correctAnswers"));
         assertFalse(encoded.contains("staffForm"));
         assertFalse(encoded.contains("points"));
+    }
+
+    @Test void newEligibilityIsRecheckedBeforePersistingApplication() {
+        activeMember();
+        when(memberships.findAllForAssignmentByUserIdAndCommunityId(99,11)).thenReturn(List.of(membership));
+        when(candidateRepo.publishedSelection(11,70L,true,true)).thenReturn(process(false));
+        when(eligibility.blockers(eq(11),eq(99),eq(membership),any())).thenReturn(List.of("Cargo interno obrigatório"));
+        assertEquals(HttpStatus.FORBIDDEN,assertThrows(ResponseStatusException.class,
+            ()->service.apply(auth,11,70L,request("a".repeat(64)))).getStatusCode());
+        verify(candidateRepo,never()).submit(anyInt(),anyLong(),anyLong(),anyLong(),anyLong(),anyList(),anyString(),anyString());
     }
 
     @Test void activeEligibleMemberCanSubmitLockedPublishedApplicationOnce() {

@@ -29,6 +29,7 @@ class RecruitmentPublicationServiceTest {
     @Mock CommunityAuthorizationService authorization;
     @Mock CommunityAuditLogRepository audits;
     @Mock Authentication auth;
+    @Mock RecruitmentEligibilityService eligibility;
 
     RecruitmentPublicationService service;
     private final int tenant = 11;
@@ -39,7 +40,7 @@ class RecruitmentPublicationServiceTest {
         service = new RecruitmentPublicationService(
             new RecruitmentFeatureGate(true, tenant),
             authorization, drafts, new RecruitmentFormValidator(),
-            audits, new ObjectMapper()
+            audits, new ObjectMapper(), eligibility
         );
     }
 
@@ -119,7 +120,7 @@ class RecruitmentPublicationServiceTest {
         var result = service.publishedConfiguration(auth, tenant, processId);
         assertEquals(70L, result.processVersionId());
         assertEquals(30, result.configuredEligibility().minMembershipDays());
-        assertTrue(result.configuredEligibility().requireVip());
+        assertTrue(result.configuredEligibility().requiredRoleIds().isEmpty());
         assertEquals("Termos publicados", result.configuredTermsText());
         verifyNoMoreInteractions(drafts);
         verifyNoInteractions(audits);
@@ -356,6 +357,7 @@ class RecruitmentPublicationServiceTest {
     @Test
     void rejectsInvalidEligibilityRangeBeforeDatabaseMutation() {
         manager();
+        doThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST)).when(eligibility).validate(eq(tenant),any());
         assertEquals(HttpStatus.BAD_REQUEST,
             assertThrows(ResponseStatusException.class,
                 () -> service.configureEligibility(auth, tenant, processId,
