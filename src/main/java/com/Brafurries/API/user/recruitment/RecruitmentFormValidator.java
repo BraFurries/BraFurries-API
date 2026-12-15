@@ -25,6 +25,15 @@ public class RecruitmentFormValidator {
         RecruitmentFormDefinition form, boolean staff, StageType stageType
     ) {
         boolean auto = !staff && stageType == StageType.AUTO_EVALUATION;
+        boolean supported = staff ? stageType != StageType.AUTO_EVALUATION
+            : stageType == StageType.APPLICATION || stageType == StageType.AUTO_EVALUATION;
+        // No candidate submission runtime exists for other types; objective exams
+        // do not use staff assessments. Empty legacy definitions can be cleared.
+        if (!supported) {
+            if (form == null || (form.questions() != null && form.questions().isEmpty())) return null;
+            throw invalid(staff ? "Provas automáticas não utilizam formulário da Staff"
+                : "Formulário do candidato disponível apenas em inscrição ou prova automática");
+        }
         if (form == null) {
             if (auto) throw invalid("Avaliação automática exige formulário do candidato");
             return null;

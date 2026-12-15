@@ -28,7 +28,7 @@ class RecruitmentFormValidatorTest {
         assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
     }
 
-    @Test void acceptsIndependentCandidateAndStaffAssessments() {
+    @Test void acceptsEnrollmentAndHumanStaffAssessments() {
         var candidate = new RecruitmentFormDefinition(List.of(
             q("why", QuestionType.LONG_TEXT, null, null, null),
             q("availability", QuestionType.MULTIPLE_CHOICE, options(), null, null)
@@ -38,9 +38,21 @@ class RecruitmentFormValidatorTest {
                 null, 1, 5, null, null),
             q("summary", QuestionType.LONG_TEXT, null, null, null)
         ));
-        assertEquals(2, validator.validate(candidate, false, HUMAN_EVALUATION).questions().size());
+        assertEquals(2, validator.validate(candidate, false, APPLICATION).questions().size());
         assertEquals(2, validator.validate(staff, true, HUMAN_EVALUATION).questions().size());
         assertNull(validator.validate(null, true, HUMAN_EVALUATION));
+    }
+
+    @Test void refusesFormsWithoutRuntimeSupportAndNormalizesEmptyLegacyDefinitions() {
+        var form = new RecruitmentFormDefinition(List.of(q("why", QuestionType.LONG_TEXT, null, null, null)));
+        for (var type : List.of(ANALYSIS,HUMAN_EVALUATION,INTERVIEW,DECISION,CUSTOM)) {
+            invalid(form,false,type);
+            assertNull(validator.validate(new RecruitmentFormDefinition(List.of()),false,type));
+            assertEquals(1,validator.validate(form,true,type).questions().size());
+        }
+        invalid(form,true,AUTO_EVALUATION);
+        assertNull(validator.validate(new RecruitmentFormDefinition(List.of()),true,AUTO_EVALUATION));
+        assertEquals(1,validator.validate(form,true,APPLICATION).questions().size());
     }
 
     @Test void acceptsScoredObjectiveExamAndKeepsAnswerKeysForInternalUse() {
@@ -64,7 +76,7 @@ class RecruitmentFormValidatorTest {
         invalid(new RecruitmentFormDefinition(List.of(
             q("x", QuestionType.SHORT_TEXT, null, null, null),
             q("x", QuestionType.SHORT_TEXT, null, null, null)
-        )), false, HUMAN_EVALUATION);
+        )), false, APPLICATION);
 
         invalid(new RecruitmentFormDefinition(List.of(
             q("x", QuestionType.SINGLE_CHOICE, options(), 5, List.of("unknown"))
