@@ -108,7 +108,9 @@ public class RecruitmentStageVotingService {
         // The application is the same serialization point used by administrative decisions.
         var application=decisions.lockApplication(communityId,applicationId);
         if (application==null) throw missing();
-        var target=requireTarget(communityId,applicationId,stageId,actor.user().getId());
+        // Current read: the authorization lookup may already have fixed an older snapshot,
+        // in which a stage closed by a concurrent vote would still look open.
+        var target=requireTarget(communityId,applicationId,stageId,actor.user().getId(),true);
         if (application.candidateId()!=target.candidateUserId() ||
             application.versionId()!=target.processVersionId() ||
             !"IN_PROGRESS".equals(application.status()) ||
@@ -236,8 +238,14 @@ public class RecruitmentStageVotingService {
     private RecruitmentHumanReviewRepository.AssessmentTarget requireTarget(
         Integer communityId,Long applicationId,Long stageId,int actorId
     ) {
+        return requireTarget(communityId,applicationId,stageId,actorId,false);
+    }
+
+    private RecruitmentHumanReviewRepository.AssessmentTarget requireTarget(
+        Integer communityId,Long applicationId,Long stageId,int actorId,boolean currentRead
+    ) {
         requireIds(applicationId,stageId);
-        var target=assessments.assessmentTarget(communityId,applicationId,stageId,false);
+        var target=assessments.assessmentTarget(communityId,applicationId,stageId,currentRead);
         if(target==null) throw missing();
         if(target.candidateUserId()==actorId)
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,

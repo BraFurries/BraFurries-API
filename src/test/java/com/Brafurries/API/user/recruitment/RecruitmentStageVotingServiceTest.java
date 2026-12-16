@@ -130,7 +130,7 @@ class RecruitmentStageVotingServiceTest {
         actor(88,CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS);
         when(decisions.lockApplication(11,APP)).thenReturn(
             new RecruitmentStageDecisionRepository.Application(APP,VERSION,99,"IN_PROGRESS"));
-        when(assessments.assessmentTarget(11,APP,STAGE,false)).thenReturn(TARGET);
+        when(assessments.assessmentTarget(11,APP,STAGE,true)).thenReturn(TARGET);
         when(decisions.policyJson(11,STAGE,VERSION)).thenReturn(POLICY);
         when(assessments.assignedToStage(11,STAGE,VERSION,88)).thenReturn(true);
         assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,
@@ -143,7 +143,7 @@ class RecruitmentStageVotingServiceTest {
         actor(88,CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS);
         when(decisions.lockApplication(11,APP)).thenReturn(
             new RecruitmentStageDecisionRepository.Application(APP,VERSION,99,"IN_PROGRESS"));
-        when(assessments.assessmentTarget(11,APP,STAGE,false)).thenReturn(TARGET);
+        when(assessments.assessmentTarget(11,APP,STAGE,true)).thenReturn(TARGET);
         when(decisions.policyJson(11,STAGE,VERSION)).thenReturn(POLICY);
         when(assessments.assignedToStage(11,STAGE,VERSION,88)).thenReturn(true);
         when(assessments.ownAssessment(11,APP,STAGE,88)).thenReturn(
@@ -164,7 +164,7 @@ class RecruitmentStageVotingServiceTest {
         actor(99,CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS);
         when(decisions.lockApplication(11,APP)).thenReturn(
             new RecruitmentStageDecisionRepository.Application(APP,VERSION,99,"IN_PROGRESS"));
-        when(assessments.assessmentTarget(11,APP,STAGE,false)).thenReturn(TARGET);
+        when(assessments.assessmentTarget(11,APP,STAGE,true)).thenReturn(TARGET);
         assertEquals(HttpStatus.FORBIDDEN,assertThrows(ResponseStatusException.class,
             ()->service.cast(auth,11,APP,STAGE,new CastRequest("APPROVE")))
             .getStatusCode());
