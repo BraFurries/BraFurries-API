@@ -88,7 +88,11 @@ class RecruitmentStageDecisionJdbcMariaDbIntegrationTest {
         assertEquals("APPLICATION",rows.get(0).type());
         long id = decisions.insertDecision(981001,985001,984001,981002,"APPROVE",null);
         assertTrue(id > 0);
-        assertEquals("APPROVE",decisions.decision(981001,985001,984001).outcome());
+        var decision=decisions.decision(981001,985001,984001);
+        assertEquals("APPROVE",decision.outcome());
+        assertEquals(981002,decision.decidedByUserId());
+        assertEquals("HUMAN",decision.decisionActorType());
+        assertEquals("MANUAL",decision.decisionSource());
         assertNull(decisions.decision(981002,985001,984001));
         assertTrue(decisions.complete(981001,985001,984001));
         assertFalse(decisions.complete(981001,985001,984001));
@@ -97,6 +101,19 @@ class RecruitmentStageDecisionJdbcMariaDbIntegrationTest {
         assertEquals("AWAITING_REVIEW",decisions.stages(981001,985001,983001).get(1).status());
         assertThrows(DataIntegrityViolationException.class, () ->
             decisions.insertDecision(981001,985001,984001,981002,"APPROVE",null));
+    }
+
+    @Test void automaticDecisionHasNoHumanAuthorAndCannotCrossTenant() {
+        jdbc.update("INSERT INTO recruitment_stage_decisions "
+            + "(community_id,application_id,stage_id,decision_actor_type,decision_source,outcome) "
+            + "VALUES (981001,985001,984001,'SYSTEM','VOTE_MAJORITY','APPROVE')");
+        var decision=decisions.decision(981001,985001,984001);
+        assertNotNull(decision);
+        assertNull(decision.decidedByUserId());
+        assertEquals("SYSTEM",decision.decisionActorType());
+        assertEquals("VOTE_MAJORITY",decision.decisionSource());
+        assertNull(decisions.decision(981002,985001,984001));
+        assertNull(decisions.decision(981001,985001,984002));
     }
 
     @Test void onlyMemberOfCommunityMayDecideAndRejectionNeedsReason() {
