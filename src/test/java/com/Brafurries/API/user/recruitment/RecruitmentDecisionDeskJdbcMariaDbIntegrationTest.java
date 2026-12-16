@@ -109,6 +109,27 @@ class RecruitmentDecisionDeskJdbcMariaDbIntegrationTest {
         assertNull(desk.applicationAnswers(981002,985001L,983001L));
     }
 
+    @Test void deskDistinguishesSystemHumanAndUndecidedStages() {
+        jdbc.update("INSERT INTO recruitment_stage_decisions "
+            + "(community_id,application_id,stage_id,decision_actor_type,decision_source,outcome) "
+            + "VALUES (981001,985001,984001,'SYSTEM','VOTE_MAJORITY','APPROVE')");
+        jdbc.update("INSERT INTO recruitment_stage_decisions "
+            + "(community_id,application_id,stage_id,decided_by_user_id,outcome) "
+            + "VALUES (981001,985002,984001,981003,'APPROVE')");
+        var stages=desk.stages(981001,985001L,983001L);
+        assertEquals("SYSTEM",stages.get(0).decisionActorType());
+        assertEquals("VOTE_MAJORITY",stages.get(0).decisionSource());
+        assertNull(stages.get(0).decidedByUserId());
+        assertNull(stages.get(1).decisionActorType());
+        assertNull(stages.get(1).decisionSource());
+        assertNull(stages.get(1).decisionOutcome());
+        var human=desk.stages(981001,985002L,983001L).get(0);
+        assertEquals("HUMAN",human.decisionActorType());
+        assertEquals("MANUAL",human.decisionSource());
+        assertEquals(981003,human.decidedByUserId());
+        assertTrue(desk.stages(981002,985001L,983001L).isEmpty());
+    }
+
     @Test void questionMetadataUsesOnlyTheAuthorizedFrozenStage() {
         jdbc.update("UPDATE recruitment_stages SET candidate_form_json=?,staff_form_json=? WHERE id=984001",
             "{\"questions\":[{\"id\":\"why\",\"label\":\"Motivação\"}]}",
