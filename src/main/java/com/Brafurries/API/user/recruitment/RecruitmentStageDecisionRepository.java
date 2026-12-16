@@ -17,8 +17,9 @@ public class RecruitmentStageDecisionRepository {
 
     public record Application(long id, long versionId, int candidateId, String status) {}
     public record Stage(long id, int position, String type, String status, String candidateFormJson) {}
-    public record Decision(long id, long applicationId, long stageId, int decidedByUserId,
-                           String outcome, String reason, Instant decidedAt) {}
+    public record Decision(long id, long applicationId, long stageId, Integer decidedByUserId,
+                           String outcome, String reason, Instant decidedAt,
+                           String decisionSource, String decisionActorType) {}
 
     /** Application lock is the serialization point for simultaneous administrative decisions. */
     public Application lockApplication(Integer communityId, Long applicationId) {
@@ -87,12 +88,14 @@ public class RecruitmentStageDecisionRepository {
 
     public Decision decision(Integer communityId, long applicationId, long stageId) {
         var rows = jdbc.query(
-            "SELECT id,application_id,stage_id,decided_by_user_id,outcome,reason,decided_at "
+            "SELECT id,application_id,stage_id,decided_by_user_id,outcome,reason,decided_at,decision_source,"
+                + "CASE WHEN decided_by_user_id IS NULL THEN 'SYSTEM' ELSE 'HUMAN' END " // Compatible with the legacy schema
                 + "FROM recruitment_stage_decisions "
                 + "WHERE community_id=? AND application_id=? AND stage_id=?",
-            (rs,n) -> new Decision(rs.getLong(1),rs.getLong(2),rs.getLong(3),rs.getInt(4),
+            (rs,n) -> new Decision(rs.getLong(1),rs.getLong(2),rs.getLong(3),rs.getObject(4,Integer.class),
                 rs.getString(5),rs.getString(6),
-                rs.getObject(7,LocalDateTime.class).toInstant(ZoneOffset.UTC)),
+                rs.getObject(7,LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                rs.getString(8),rs.getString(9)),
             communityId,applicationId,stageId
         );
         return rows.isEmpty() ? null : rows.get(0);
