@@ -133,6 +133,10 @@ class RecruitmentStageDecisionJdbcMariaDbIntegrationTest {
     }
 
     @Test void objectiveSystemRejectionWithoutAttemptKeepsNullAuthor() {
+        jdbc.update("UPDATE recruitment_stages SET stage_type='AUTO_EVALUATION' "
+            + "WHERE community_id=981001 AND id=984001");
+        jdbc.update("UPDATE recruitment_application_stages SET status='AWAITING_CANDIDATE' "
+            + "WHERE community_id=981001 AND application_id=985001 AND stage_id=984001");
         assertNotNull(decisions.lockApplication(981001,985001L));
         assertTrue(decisions.insertSystemObjectiveDecision(981001,985001,984001,
             "REJECT","Oportunidades encerradas sem tentativa válida",null)>0);
