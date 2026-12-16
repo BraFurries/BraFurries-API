@@ -53,14 +53,17 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @TestPropertySource(properties={
     "spring.jpa.hibernate.ddl-auto=validate","spring.jpa.open-in-view=false",
     "app.recruitment.vote-electorate.enabled=true",
-    "app.recruitment.vote-closure.enabled=true"
+    "app.recruitment.vote-closure.enabled=true",
+    "app.recruitment.final-deciders.enabled=true"
 })
 @AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
 @Import({RecruitmentStageVotingService.class,RecruitmentStageDecisionService.class,
     RecruitmentHumanReviewService.class,RecruitmentCandidateAnswerValidator.class,
     RecruitmentHumanReviewRepository.class,RecruitmentStageVoteRepository.class,
     RecruitmentStageDecisionRepository.class,RecruitmentVoteElectorateRepository.class,
-    RecruitmentVoteElectorateResolver.class,RecruitmentVoteLifecycle.class})
+    RecruitmentVoteElectorateResolver.class,RecruitmentVoteLifecycle.class,
+    RecruitmentDecisionAuthority.class,RecruitmentStageDeciderRepository.class,
+    RecruitmentStageDeciderService.class})
 class RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest {
     @Container @ServiceConnection
     static MariaDBContainer<?> database=new MariaDBContainer<>("mariadb:10.6.28")
@@ -84,6 +87,7 @@ class RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest {
     @Autowired RecruitmentVoteLifecycle lifecycle;
     @Autowired RecruitmentStageVotingService voting;
     @Autowired RecruitmentHumanReviewService reviews;
+    @Autowired RecruitmentStageDeciderService deciderConfig;
     @MockitoBean CommunityAuthorizationService authorization;
     @MockitoBean RecruitmentFeatureGate gate;
 
@@ -265,5 +269,45 @@ class RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest {
         assertEquals(1,count("recruitment_stage_votes",first));
         assertEquals(0,count("recruitment_stage_decisions",first));
         assertEquals(0,systemAudits());
+    }
+
+    private void finalizeTie(int user) {
+        voting.finalizeVote(as(user),tenant,application,first,
+            new RecruitmentStageVotingService.TieOverride("APPROVE","Desempate registrado"));
+    }
+    private void tie() {
+        assess(a);assess(b);
+        vote(a);
+        voting.cast(as(b),tenant,application,first,
+            new RecruitmentStageVotingService.CastRequest("REJECT"));
+    }
+
+    @Test void designatedDeciderReplacesTheManagerOnThatStage() {
+        deciderConfig.assign(as(a),tenant,first,
+            new RecruitmentStageDeciderService.DeciderRequest(c,null));
+        tie();
+        assertThrows(ResponseStatusException.class,()->finalizeTie(a));
+        assertEquals("AWAITING_REVIEW",stageStatus(first));
+        finalizeTie(c);
+        assertEquals("COMPLETED",stageStatus(first));
+        assertEquals(c,jdbc.queryForObject("SELECT decided_by_user_id FROM recruitment_stage_decisions "
+            + "WHERE community_id=? AND application_id=? AND stage_id=?",
+            Integer.class,tenant,application,first));
+    }
+
+    @Test void roleDesignationFollowsTheLiveRoleAndStaysInItsCommunity() {
+        int role=tenant;
+        jdbc.update("INSERT INTO community_team_roles (id,community_id,name,active) "
+            + "VALUES (?,?,?,1)",role,tenant,"Deciders "+role);
+        deciderConfig.assign(as(a),tenant,first,
+            new RecruitmentStageDeciderService.DeciderRequest(null,role));
+        assertThrows(ResponseStatusException.class,()->deciderConfig.assign(as(a),otherTenant,first,
+            new RecruitmentStageDeciderService.DeciderRequest(null,role)));
+        tie();
+        assertThrows(ResponseStatusException.class,()->finalizeTie(c));
+        jdbc.update("INSERT INTO community_team_role_assignments (community_id,role_id,user_id) "
+            + "VALUES (?,?,?)",tenant,role,c);
+        finalizeTie(c);
+        assertEquals("COMPLETED",stageStatus(first));
     }
 }

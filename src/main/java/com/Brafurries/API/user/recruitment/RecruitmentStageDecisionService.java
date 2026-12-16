@@ -26,12 +26,15 @@ public class RecruitmentStageDecisionService {
     private final CommunityAuditLogRepository audits;
     private final ObjectMapper json;
     private final RecruitmentVoteLifecycle lifecycle;
+    private final RecruitmentDecisionAuthority authority;
 
     public RecruitmentStageDecisionService(
         RecruitmentFeatureGate gate, CommunityAuthorizationService authorization,
         RecruitmentStageDecisionRepository repository, CommunityAuditLogRepository audits,
-        ObjectMapper json, RecruitmentVoteLifecycle lifecycle
+        ObjectMapper json, RecruitmentVoteLifecycle lifecycle,
+        RecruitmentDecisionAuthority authority
     ) {
+        this.authority=authority;
         this.gate = gate;
         this.authorization = authorization;
         this.repository = repository;
@@ -47,7 +50,7 @@ public class RecruitmentStageDecisionService {
 
     @Transactional(readOnly = true)
     public Decision find(Authentication auth, Integer communityId, Long applicationId, Long stageId) {
-        var actor = manager(auth,communityId);
+        var actor = authority.require(auth,communityId,stageId);
         requireIds(applicationId,stageId);
         Integer candidateId = repository.candidateId(communityId,applicationId);
         if (candidateId == null) throw missing();
@@ -82,7 +85,7 @@ public class RecruitmentStageDecisionService {
         Authentication auth,Integer communityId,Long applicationId,Long stageId,
         DecisionRequest request,String source
     ) {
-        var actor = manager(auth,communityId);
+        var actor = authority.require(auth,communityId,stageId);
         requireIds(applicationId,stageId);
         if (request == null || request.outcome() == null ||
             !List.of("APPROVE","REJECT").contains(request.outcome())) {
@@ -179,19 +182,6 @@ public class RecruitmentStageDecisionService {
         );
     }
 
-    private CommunityAuthorizationService.CommunityAccessContext manager(
-        Authentication auth, Integer communityId
-    ) {
-        gate.requireEnabledFor(communityId);
-        var actor = authorization.requireCapability(
-            auth,communityId,CommunityCapability.RECRUITMENT_MANAGE_PROCESSES
-        );
-        if (!actor.activeMember()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                "Decisão exige vínculo ativo com a Community");
-        }
-        return actor;
-    }
 
     private void requireIds(Long applicationId,Long stageId) {
         if (applicationId == null || applicationId <= 0 || stageId == null || stageId <= 0)

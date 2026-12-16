@@ -29,6 +29,7 @@ public class RecruitmentObjectiveStageFinalizationService {
     private final RecruitmentObjectiveGradeRepository grades;
     private final CommunityAuditLogRepository audits;
     private final RecruitmentVoteLifecycle lifecycle;
+    private final RecruitmentDecisionAuthority authority;
 
     public RecruitmentObjectiveStageFinalizationService(
         RecruitmentFeatureGate gate,CommunityAuthorizationService authorization,
@@ -36,8 +37,10 @@ public class RecruitmentObjectiveStageFinalizationService {
         RecruitmentCandidateAttemptRepository attempts,
         RecruitmentObjectiveGradeRepository grades,
         CommunityAuditLogRepository audits,
-        RecruitmentVoteLifecycle lifecycle
+        RecruitmentVoteLifecycle lifecycle,
+        RecruitmentDecisionAuthority authority
     ) {
+        this.authority=authority;
         this.gate=gate;this.authorization=authorization;
         this.decisions=decisions;this.attempts=attempts;this.grades=grades;
         this.audits=audits;this.lifecycle=lifecycle;
@@ -52,7 +55,7 @@ public class RecruitmentObjectiveStageFinalizationService {
     @Transactional
     public Finalization finalizeStage(Authentication auth,Integer communityId,
         Long applicationId,Long stageId) {
-        var actor=manager(auth,communityId);
+        var actor=authority.require(auth,communityId,stageId);
         return consolidate(actor,communityId,applicationId,stageId);
     }
 
@@ -188,17 +191,6 @@ public class RecruitmentObjectiveStageFinalizationService {
         );
     }
 
-    private CommunityAuthorizationService.CommunityAccessContext manager(
-        Authentication auth,Integer communityId
-    ) {
-        gate.requireEnabledFor(communityId);
-        var actor=authorization.requireCapability(
-            auth,communityId,CommunityCapability.RECRUITMENT_MANAGE_PROCESSES);
-        if(!actor.activeMember())
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                "Consolidação exige vínculo ativo com a Community");
-        return actor;
-    }
     private ResponseStatusException conflict(String message) {
         return new ResponseStatusException(HttpStatus.CONFLICT,message);
     }

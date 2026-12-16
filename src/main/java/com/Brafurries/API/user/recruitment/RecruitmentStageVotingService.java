@@ -31,13 +31,16 @@ public class RecruitmentStageVotingService {
     private final CommunityAuditLogRepository audits;
     private final ObjectMapper json;
     private final RecruitmentVoteLifecycle lifecycle;
+    private final RecruitmentDecisionAuthority authority;
 
     public RecruitmentStageVotingService(
         RecruitmentFeatureGate gate,CommunityAuthorizationService authz,
         RecruitmentHumanReviewRepository assessments,RecruitmentStageVoteRepository votes,
         RecruitmentStageDecisionRepository decisions,RecruitmentStageDecisionService finalizer,
-        CommunityAuditLogRepository audits,ObjectMapper json,RecruitmentVoteLifecycle lifecycle
+        CommunityAuditLogRepository audits,ObjectMapper json,RecruitmentVoteLifecycle lifecycle,
+        RecruitmentDecisionAuthority authority
     ) {
+        this.authority=authority;
         this.gate=gate;this.authz=authz;this.assessments=assessments;this.votes=votes;
         this.decisions=decisions;this.finalizer=finalizer;this.audits=audits;this.json=json;this.lifecycle=lifecycle;
     }
@@ -143,7 +146,7 @@ public class RecruitmentStageVotingService {
     public VoteSummary tally(
         Authentication auth,Integer communityId,Long applicationId,Long stageId
     ) {
-        var actor=manager(auth,communityId);
+        var actor=authority.require(auth,communityId,stageId);
         requireIds(applicationId,stageId);
         var target=requireTarget(communityId,applicationId,stageId,actor.user().getId());
         var policy=policy(communityId,stageId,target.processVersionId());
@@ -159,7 +162,7 @@ public class RecruitmentStageVotingService {
         Authentication auth,Integer communityId,Long applicationId,Long stageId,
         TieOverride override
     ) {
-        var actor=manager(auth,communityId);
+        var actor=authority.require(auth,communityId,stageId);
         requireIds(applicationId,stageId);
         var app=decisions.lockApplication(communityId,applicationId);
         if (app==null) throw missing();
@@ -259,15 +262,6 @@ public class RecruitmentStageVotingService {
         gate.requireEnabledFor(communityId);
         var a=authz.requireCapability(auth,communityId,
             CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS);
-        if(!a.activeMember()) throw missing();
-        return a;
-    }
-    private CommunityAuthorizationService.CommunityAccessContext manager(
-        Authentication auth,Integer communityId
-    ) {
-        gate.requireEnabledFor(communityId);
-        var a=authz.requireCapability(auth,communityId,
-            CommunityCapability.RECRUITMENT_MANAGE_PROCESSES);
         if(!a.activeMember()) throw missing();
         return a;
     }

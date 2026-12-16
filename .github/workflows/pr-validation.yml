@@ -319,6 +319,14 @@ jobs:
           path: .ci/recruitment-electorate-database
           persist-credentials: false
 
+      - name: Checkout pinned recruitment stage deciders migration (read only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: 9343b9fd1165b4fbe207a290d8103d1f0aefca34
+          path: .ci/recruitment-decider-database
+          persist-credentials: false
+
       - name: Verify recruitment drafts JDBC with canonical baseline plus additive migration
         env:
           BRF_RECRUITMENT_JDBC_INTEGRATION: "true"
@@ -406,6 +414,10 @@ jobs:
           electorate=".ci/recruitment-electorate-database/flyway/sql/versioned/V20261215_003__create_recruitment_vote_electorates.sql"
           test -s "$electorate"
           cat "$electorate" >> src/test/resources/recruitment_schema.sql
+          test "$(git -C .ci/recruitment-decider-database rev-parse HEAD)" = "9343b9fd1165b4fbe207a290d8103d1f0aefca34"
+          deciders=".ci/recruitment-decider-database/flyway/sql/versioned/V20261216_001__create_recruitment_stage_deciders.sql"
+          test -s "$deciders"
+          cat "$deciders" >> src/test/resources/recruitment_schema.sql
           ./mvnw -B -Dtest=CommunitySystemAuditJdbcMariaDbIntegrationTest,RecruitmentDraftJdbcMariaDbIntegrationTest,RecruitmentStageEditorJdbcMariaDbIntegrationTest,RecruitmentPublicationJdbcMariaDbIntegrationTest,RecruitmentCandidateJdbcMariaDbIntegrationTest,RecruitmentTrackingJdbcMariaDbIntegrationTest,RecruitmentHumanReviewJdbcMariaDbIntegrationTest,RecruitmentStageDecisionJdbcMariaDbIntegrationTest,RecruitmentDecisionPolicyJdbcMariaDbIntegrationTest,RecruitmentDecisionDeskJdbcMariaDbIntegrationTest,RecruitmentStageVotingJdbcMariaDbIntegrationTest,RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest,RecruitmentCandidateAttemptJdbcMariaDbIntegrationTest,RecruitmentObjectiveGradeJdbcMariaDbIntegrationTest test
 
   # Preserve the protected branch's existing required check name.
