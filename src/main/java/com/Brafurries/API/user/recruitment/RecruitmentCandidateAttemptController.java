@@ -74,7 +74,7 @@ class RecruitmentCandidateAvailableExamController {
         this.service=service;
     }
     @GetMapping
-    public java.util.List<RecruitmentCandidateAttemptRepository.AvailableExam> available(
+    public java.util.List<RecruitmentCandidateAttemptService.CandidateExam> available(
         Authentication auth,@PathVariable Integer communityId,@PathVariable Long applicationId
     ) { return service.availableExams(auth,communityId,applicationId); }
 }

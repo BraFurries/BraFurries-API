@@ -276,14 +276,30 @@ public class RecruitmentCandidateAttemptService {
         return new Submission(attemptId,applicationId,stageId,"SUBMITTED",submittedAt,feedback);
     }
 
+    /** Candidate-safe status; no grade or selection outcome is inferred from availability. */
+    public record CandidateExam(long applicationId,long stageId,String publicName,boolean blocked,
+                                String availability,int attemptsUsed,Integer maxAttempts) {}
+
     @Transactional(readOnly=true)
-    public List<AvailableExam> availableExams(Authentication auth,Integer communityId,
+    public List<CandidateExam> availableExams(Authentication auth,Integer communityId,
         Long applicationId) {
         var actor=candidate(auth,communityId);
         if(applicationId==null||applicationId<=0) throw bad("Candidatura inválida");
         Integer owner=decisions.candidateId(communityId,applicationId);
         if(owner==null || !owner.equals(actor.user().getId())) throw missing();
-        return repository.availableExams(communityId,applicationId,actor.user().getId());
+        return repository.availableExams(communityId,applicationId,actor.user().getId()).stream()
+            .map(exam -> {
+                var stage=repository.stage(communityId,applicationId,exam.stageId());
+                var history=repository.attempts(communityId,applicationId,exam.stageId());
+                var policy=stage!=null && "IN_PROGRESS".equals(stage.applicationStatus())
+                    && "AWAITING_CANDIDATE".equals(stage.stageStatus())
+                    && stage.candidateId()==actor.user().getId() && "AUTO_EVALUATION".equals(stage.stageType())
+                    && stage.formJson()!=null ? stage.policy():null;
+                var window=RecruitmentExamWindow.inspect(policy,history,repository.dbNow());
+                return new CandidateExam(exam.applicationId(),exam.stageId(),exam.publicName(),
+                    exam.blocked() || window.integrityBlocked(),window.availability().name(),
+                    window.attemptsUsed(),window.maxAttempts());
+            }).toList();
     }
 
     @Transactional

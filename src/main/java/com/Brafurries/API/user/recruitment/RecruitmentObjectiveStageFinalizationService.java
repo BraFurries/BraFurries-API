@@ -99,12 +99,10 @@ public class RecruitmentObjectiveStageFinalizationService {
             } else if(!"EXPIRED".equals(attempt.status()) && !"BLOCKED".equals(attempt.status()))
                 throw conflict("Tentativa em estado desconhecido");
         }
-        boolean deadlineReached=attemptPolicy.deadlineAt()!=null
-            && !now.isBefore(attemptPolicy.deadlineAt());
-        boolean attemptsExhausted=history.size()>=attemptPolicy.maxAttempts();
-        boolean integrityBlocked=history.stream().anyMatch(a->"BLOCKED".equals(a.status()));
-        if(!deadlineReached && !attemptsExhausted && !integrityBlocked)
+        var window=RecruitmentExamWindow.inspect(attemptPolicy,history,now);
+        if(window.closure(submitted)!=RecruitmentExamWindow.Closure.READY)
             throw conflict("Ainda é possível iniciar novas tentativas");
+        boolean integrityBlocked=window.integrityBlocked();
 
         List<Grade> scores=grades.gradesLocked(communityId,applicationId,stageId);
         // Submitted-but-ungraded rows are a data consistency blocker, never a zero.
