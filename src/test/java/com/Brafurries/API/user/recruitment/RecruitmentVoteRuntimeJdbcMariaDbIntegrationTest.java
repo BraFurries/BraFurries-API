@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import com.Brafurries.API.entity.community.Community;
 import com.Brafurries.API.entity.user.User;
 import com.Brafurries.API.user.CommunityAuthorizationService;
+import com.Brafurries.API.user.CommunityCapability;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
@@ -140,8 +141,9 @@ class RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest {
                 + "WHERE community_id=?",Integer.class,communityId);
             var community=new Community();community.setId(communityId);
             var user=new User();user.setId(Integer.valueOf(auth.getName()));
+            CommunityCapability capability=call.getArgument(2);
             return new CommunityAuthorizationService.CommunityAccessContext(
-                community,user,false,false,true,Set.of(call.getArgument(2)),
+                community,user,false,false,true,Set.of(capability),
                 List.of(),Map.of(),Set.of());
         });
         when(authorization.activeUsersWithCapability(anyInt(),any(),any()))
