@@ -295,6 +295,14 @@ jobs:
           path: .ci/recruitment-database
           persist-credentials: false
 
+      - name: Checkout pinned Community system audit migration (read only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: 992231bf5a0264cc5160ac72a6910f1c1fe637e3
+          path: .ci/community-audit-database
+          persist-credentials: false
+
       - name: Verify recruitment drafts JDBC with canonical baseline plus additive migration
         env:
           BRF_RECRUITMENT_JDBC_INTEGRATION: "true"
@@ -370,7 +378,11 @@ jobs:
           test "$(git -C .ci/coddy-presence-database rev-parse HEAD)" = "1d4d23b2ac3f02cd80da881b1daa508b5fb9c791"
           test -s "$presence_migration"
           cat "$presence_migration" >> src/test/resources/recruitment_schema.sql
-          ./mvnw -B -Dtest=RecruitmentDraftJdbcMariaDbIntegrationTest,RecruitmentStageEditorJdbcMariaDbIntegrationTest,RecruitmentPublicationJdbcMariaDbIntegrationTest,RecruitmentCandidateJdbcMariaDbIntegrationTest,RecruitmentTrackingJdbcMariaDbIntegrationTest,RecruitmentHumanReviewJdbcMariaDbIntegrationTest,RecruitmentStageDecisionJdbcMariaDbIntegrationTest,RecruitmentDecisionPolicyJdbcMariaDbIntegrationTest,RecruitmentDecisionDeskJdbcMariaDbIntegrationTest,RecruitmentStageVotingJdbcMariaDbIntegrationTest,RecruitmentCandidateAttemptJdbcMariaDbIntegrationTest,RecruitmentObjectiveGradeJdbcMariaDbIntegrationTest test
+          test "$(git -C .ci/community-audit-database rev-parse HEAD)" = "992231bf5a0264cc5160ac72a6910f1c1fe637e3"
+          audit_author=".ci/community-audit-database/flyway/sql/versioned/V20261215_002__community_audit_system_author.sql"
+          test -s "$audit_author"
+          cat "$audit_author" >> src/test/resources/recruitment_schema.sql
+          ./mvnw -B -Dtest=CommunitySystemAuditJdbcMariaDbIntegrationTest,RecruitmentDraftJdbcMariaDbIntegrationTest,RecruitmentStageEditorJdbcMariaDbIntegrationTest,RecruitmentPublicationJdbcMariaDbIntegrationTest,RecruitmentCandidateJdbcMariaDbIntegrationTest,RecruitmentTrackingJdbcMariaDbIntegrationTest,RecruitmentHumanReviewJdbcMariaDbIntegrationTest,RecruitmentStageDecisionJdbcMariaDbIntegrationTest,RecruitmentDecisionPolicyJdbcMariaDbIntegrationTest,RecruitmentDecisionDeskJdbcMariaDbIntegrationTest,RecruitmentStageVotingJdbcMariaDbIntegrationTest,RecruitmentCandidateAttemptJdbcMariaDbIntegrationTest,RecruitmentObjectiveGradeJdbcMariaDbIntegrationTest test
 
   # Preserve the protected branch's existing required check name.
   test:
