@@ -36,7 +36,7 @@ class RecruitmentDecisionDeskServiceTest {
     private final QueueItem candidate=new QueueItem(100L,70L,80L,99,
         "Colaboradores","IN_PROGRESS",Instant.parse("2026-10-22T10:00:00Z"));
     private final StageRecord active=new StageRecord(501L,1,"Inscrição","APPLICATION",
-        "AWAITING_REVIEW",null,2,null,null,null,null);
+        "AWAITING_REVIEW",null,2,null,null,null,null,null,null);
 
     @BeforeEach void setup() {
         service=new RecruitmentDecisionDeskService(new RecruitmentFeatureGate(true,11),
@@ -120,12 +120,29 @@ class RecruitmentDecisionDeskServiceTest {
             (CommunityAuditLog log)->"RECRUITMENT_MANAGER_APPLICATION_VIEWED".equals(log.getAction())));
     }
 
+    @Test void systemDecisionRetainsAttributionAndManagerReadAudit() {
+        manager(77,true);
+        when(repository.application(11,70L,100L)).thenReturn(candidate);
+        when(repository.stages(11,100L,80L)).thenReturn(List.of(
+            new StageRecord(501L,1,"Inscrição","APPLICATION","COMPLETED",null,2,
+                "APPROVE",null,null,Instant.parse("2026-10-22T14:00:00Z"),
+                "VOTE_MAJORITY","SYSTEM")));
+        var stage=service.detail(auth,11,70L,100L).stages().get(0);
+        var payload=new ObjectMapper().findAndRegisterModules().valueToTree(stage);
+        assertNull(stage.decidedByUserId());
+        assertEquals("SYSTEM",payload.get("decisionActorType").asText());
+        assertEquals("VOTE_MAJORITY",payload.get("decisionSource").asText());
+        verify(audits).save(org.mockito.ArgumentMatchers.argThat(
+            (CommunityAuditLog log)->"RECRUITMENT_MANAGER_APPLICATION_VIEWED".equals(log.getAction())
+                && log.getActorUser().getId()==77));
+    }
+
     @Test void futureStageEvidenceIsNeverReadable() {
         manager(77,true);
         when(repository.application(11,70L,100L)).thenReturn(candidate);
         when(repository.stages(11,100L,80L)).thenReturn(List.of(
             new StageRecord(502L,2,"Entrevista","INTERVIEW",
-                "PENDING",null,0,null,null,null,null)));
+                "PENDING",null,0,null,null,null,null,null,null)));
         assertEquals(HttpStatus.NOT_FOUND,assertThrows(ResponseStatusException.class,
             ()->service.evidence(auth,11,70L,100L,502L)).getStatusCode());
         verify(repository,never()).evidence(anyInt(),anyLong(),anyLong(),anyLong());
