@@ -23,13 +23,13 @@ class CommunityActivityControllerTest {
 
         ResponseStatusException actorError = assertThrows(
             ResponseStatusException.class,
-            () -> controller.list(auth, 10, null, "not-a-number", null, null, null, "30")
+            () -> controller.list(auth, 10, null, "not-a-number", null, null, null, "30", false)
         );
         assertEquals(HttpStatus.BAD_REQUEST, actorError.getStatusCode());
 
         ResponseStatusException limitError = assertThrows(
             ResponseStatusException.class,
-            () -> controller.list(auth, 10, null, null, null, null, null, "many")
+            () -> controller.list(auth, 10, null, null, null, null, null, "many", false)
         );
         assertEquals(HttpStatus.BAD_REQUEST, limitError.getStatusCode());
 
@@ -42,7 +42,7 @@ class CommunityActivityControllerTest {
 
         ResponseStatusException error = assertThrows(
             ResponseStatusException.class,
-            () -> controller.list(auth, 10, null, null, "not-a-date", null, null, "30")
+            () -> controller.list(auth, 10, null, null, "not-a-date", null, null, "30", false)
         );
 
         assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());

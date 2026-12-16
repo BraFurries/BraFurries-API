@@ -295,6 +295,38 @@ jobs:
           path: .ci/recruitment-database
           persist-credentials: false
 
+      - name: Checkout pinned recruitment decision authorship migration (read only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: 084d23143ce4389f314152c4fc78d348ac0e4213
+          path: .ci/recruitment-decision-author-database
+          persist-credentials: false
+
+      - name: Checkout pinned Community system audit migration (read only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: 992231bf5a0264cc5160ac72a6910f1c1fe637e3
+          path: .ci/community-audit-database
+          persist-credentials: false
+
+      - name: Checkout pinned recruitment electorate migration (read only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: 425044c8f8dbad9d20a20f959a34ecbbf71cf942
+          path: .ci/recruitment-electorate-database
+          persist-credentials: false
+
+      - name: Checkout pinned recruitment stage deciders migration (read only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: 9343b9fd1165b4fbe207a290d8103d1f0aefca34
+          path: .ci/recruitment-decider-database
+          persist-credentials: false
+
       - name: Verify recruitment drafts JDBC with canonical baseline plus additive migration
         env:
           BRF_RECRUITMENT_JDBC_INTEGRATION: "true"
@@ -370,7 +402,23 @@ jobs:
           test "$(git -C .ci/coddy-presence-database rev-parse HEAD)" = "1d4d23b2ac3f02cd80da881b1daa508b5fb9c791"
           test -s "$presence_migration"
           cat "$presence_migration" >> src/test/resources/recruitment_schema.sql
-          ./mvnw -B -Dtest=RecruitmentDraftJdbcMariaDbIntegrationTest,RecruitmentStageEditorJdbcMariaDbIntegrationTest,RecruitmentPublicationJdbcMariaDbIntegrationTest,RecruitmentCandidateJdbcMariaDbIntegrationTest,RecruitmentTrackingJdbcMariaDbIntegrationTest,RecruitmentHumanReviewJdbcMariaDbIntegrationTest,RecruitmentStageDecisionJdbcMariaDbIntegrationTest,RecruitmentDecisionPolicyJdbcMariaDbIntegrationTest,RecruitmentDecisionDeskJdbcMariaDbIntegrationTest,RecruitmentStageVotingJdbcMariaDbIntegrationTest,RecruitmentCandidateAttemptJdbcMariaDbIntegrationTest,RecruitmentObjectiveGradeJdbcMariaDbIntegrationTest test
+          test "$(git -C .ci/recruitment-decision-author-database rev-parse HEAD)" = "084d23143ce4389f314152c4fc78d348ac0e4213"
+          decision_author=".ci/recruitment-decision-author-database/flyway/sql/versioned/V20261215_001__recruitment_system_decision_author.sql"
+          test -s "$decision_author"
+          cat "$decision_author" >> src/test/resources/recruitment_schema.sql
+          test "$(git -C .ci/community-audit-database rev-parse HEAD)" = "992231bf5a0264cc5160ac72a6910f1c1fe637e3"
+          audit_author=".ci/community-audit-database/flyway/sql/versioned/V20261215_002__community_audit_system_author.sql"
+          test -s "$audit_author"
+          cat "$audit_author" >> src/test/resources/recruitment_schema.sql
+          test "$(git -C .ci/recruitment-electorate-database rev-parse HEAD)" = "425044c8f8dbad9d20a20f959a34ecbbf71cf942"
+          electorate=".ci/recruitment-electorate-database/flyway/sql/versioned/V20261215_003__create_recruitment_vote_electorates.sql"
+          test -s "$electorate"
+          cat "$electorate" >> src/test/resources/recruitment_schema.sql
+          test "$(git -C .ci/recruitment-decider-database rev-parse HEAD)" = "9343b9fd1165b4fbe207a290d8103d1f0aefca34"
+          deciders=".ci/recruitment-decider-database/flyway/sql/versioned/V20261216_001__create_recruitment_stage_deciders.sql"
+          test -s "$deciders"
+          cat "$deciders" >> src/test/resources/recruitment_schema.sql
+          ./mvnw -B -Dtest=CommunitySystemAuditJdbcMariaDbIntegrationTest,RecruitmentDraftJdbcMariaDbIntegrationTest,RecruitmentStageEditorJdbcMariaDbIntegrationTest,RecruitmentPublicationJdbcMariaDbIntegrationTest,RecruitmentCandidateJdbcMariaDbIntegrationTest,RecruitmentTrackingJdbcMariaDbIntegrationTest,RecruitmentHumanReviewJdbcMariaDbIntegrationTest,RecruitmentStageDecisionJdbcMariaDbIntegrationTest,RecruitmentDecisionPolicyJdbcMariaDbIntegrationTest,RecruitmentDecisionDeskJdbcMariaDbIntegrationTest,RecruitmentStageVotingJdbcMariaDbIntegrationTest,RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest,RecruitmentCandidateAttemptJdbcMariaDbIntegrationTest,RecruitmentObjectiveGradeJdbcMariaDbIntegrationTest test
 
   # Preserve the protected branch's existing required check name.
   test:

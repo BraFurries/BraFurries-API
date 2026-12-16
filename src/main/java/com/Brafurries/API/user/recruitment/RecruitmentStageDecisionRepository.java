@@ -17,8 +17,9 @@ public class RecruitmentStageDecisionRepository {
 
     public record Application(long id, long versionId, int candidateId, String status) {}
     public record Stage(long id, int position, String type, String status, String candidateFormJson) {}
-    public record Decision(long id, long applicationId, long stageId, int decidedByUserId,
-                           String outcome, String reason, Instant decidedAt) {}
+    public record Decision(long id, long applicationId, long stageId, Integer decidedByUserId,
+                           String outcome, String reason, Instant decidedAt,
+                           String decisionSource, String decisionActorType) {}
 
     /** Application lock is the serialization point for simultaneous administrative decisions. */
     public Application lockApplication(Integer communityId, Long applicationId) {
@@ -85,14 +86,18 @@ public class RecruitmentStageDecisionRepository {
         return count == null ? 0 : count;
     }
 
+    /** A persisted decision without a user is SYSTEM by the database actor constraint;
+     * deriving the actor here keeps reads compatible before that additive migration. */
     public Decision decision(Integer communityId, long applicationId, long stageId) {
         var rows = jdbc.query(
-            "SELECT id,application_id,stage_id,decided_by_user_id,outcome,reason,decided_at "
+            "SELECT id,application_id,stage_id,decided_by_user_id,outcome,reason,decided_at,decision_source,"
+                + "CASE WHEN decided_by_user_id IS NULL THEN 'SYSTEM' ELSE 'HUMAN' END " // Compatible with the legacy schema
                 + "FROM recruitment_stage_decisions "
                 + "WHERE community_id=? AND application_id=? AND stage_id=?",
-            (rs,n) -> new Decision(rs.getLong(1),rs.getLong(2),rs.getLong(3),rs.getInt(4),
+            (rs,n) -> new Decision(rs.getLong(1),rs.getLong(2),rs.getLong(3),rs.getObject(4,Integer.class),
                 rs.getString(5),rs.getString(6),
-                rs.getObject(7,LocalDateTime.class).toInstant(ZoneOffset.UTC)),
+                rs.getObject(7,LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                rs.getString(8),rs.getString(9)),
             communityId,applicationId,stageId
         );
         return rows.isEmpty() ? null : rows.get(0);
@@ -155,6 +160,49 @@ public class RecruitmentStageDecisionRepository {
             return s;
         },keys);
         if(keys.getKey()==null) throw new IllegalStateException("Decisão objetiva sem ID");
+        return keys.getKey().longValue();
+    }
+
+    /** Prerequisite for automatic progression: only deterministic vote results may be system-authored.
+     * Caller must hold the application lock and validate the frozen policy before writing. */
+    long insertSystemVoteDecision(Integer communityId,long applicationId,long stageId,
+        String outcome,String reason,String source) {
+        if(!"VOTE_MAJORITY".equals(source) && !"VOTE_TIE_REJECT".equals(source))
+            throw new IllegalArgumentException("Origem automática de votação inválida");
+        if("VOTE_TIE_REJECT".equals(source) && !"REJECT".equals(outcome))
+            throw new IllegalArgumentException("Empate com reprovação não pode aprovar");
+        return insertSystemDecision(communityId,applicationId,stageId,outcome,reason,source,null);
+    }
+
+    /** Objective grades may have no selected attempt when all opportunities expire. */
+    long insertSystemObjectiveDecision(Integer communityId,long applicationId,long stageId,
+        String outcome,String reason,Long selectedAttemptId) {
+        if("APPROVE".equals(outcome) && selectedAttemptId==null)
+            throw new IllegalArgumentException("Aprovação objetiva exige tentativa");
+        return insertSystemDecision(communityId,applicationId,stageId,outcome,reason,
+            "OBJECTIVE_GRADE",selectedAttemptId);
+    }
+
+    private long insertSystemDecision(Integer communityId,long applicationId,long stageId,
+        String outcome,String reason,String source,Long selectedAttemptId) {
+        if(!"APPROVE".equals(outcome) && !"REJECT".equals(outcome))
+            throw new IllegalArgumentException("Resultado inválido");
+        if("REJECT".equals(outcome) && (reason==null || reason.strip().length()<10))
+            throw new IllegalArgumentException("Reprovação exige justificativa");
+        var keys=new GeneratedKeyHolder();
+        jdbc.update(conn->{
+            var stmt=conn.prepareStatement(
+                "INSERT INTO recruitment_stage_decisions "
+                    + "(community_id,application_id,stage_id,decided_by_user_id,decision_actor_type,"
+                    + "outcome,reason,decision_source,objective_attempt_id) "
+                    + "VALUES (?,?,?,NULL,'SYSTEM',?,?,?,?)", Statement.RETURN_GENERATED_KEYS);
+            stmt.setInt(1,communityId);stmt.setLong(2,applicationId);stmt.setLong(3,stageId);
+            stmt.setString(4,outcome);stmt.setString(5,reason);stmt.setString(6,source);
+            if(selectedAttemptId==null) stmt.setNull(7,java.sql.Types.BIGINT);
+            else stmt.setLong(7,selectedAttemptId);
+            return stmt;
+        },keys);
+        if(keys.getKey()==null) throw new IllegalStateException("Decisão automática sem ID");
         return keys.getKey().longValue();
     }
 

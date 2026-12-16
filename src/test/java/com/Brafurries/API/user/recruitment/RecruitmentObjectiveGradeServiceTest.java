@@ -38,7 +38,8 @@ class RecruitmentObjectiveGradeServiceTest {
 
     @BeforeEach void setup() {
         service=new RecruitmentObjectiveGradeService(new RecruitmentFeatureGate(true,11),
-            authz,attempts,grades,audits);
+            authz,attempts,grades,audits,
+            org.mockito.Mockito.mock(RecruitmentDecisionAuthority.class));
     }
     void manager(int id,boolean active) {
         var user=new User();user.setId(id);

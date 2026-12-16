@@ -169,7 +169,13 @@ class RecruitmentDraftJdbcMariaDbIntegrationTest {
                 + "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE'",
             Integer.class
         );
-        // Canonical pinned schema includes the two incident-notice tables (Database #25).
-        assertEquals(131, count); // canonical schema + recruitment tables + OAuth login-audit and fresh-proof tables
+        // Previous pinned schema plus the two frozen electorate tables (Database #100), plus stage deciders.
+        assertEquals(134, count);
+        assertEquals(2, jdbc.queryForObject(
+            "SELECT COUNT(*) FROM information_schema.TABLES "
+                + "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE' "
+                + "AND TABLE_NAME IN ('recruitment_vote_electorates','recruitment_vote_electorate_members')",
+            Integer.class
+        ));
     }
 }

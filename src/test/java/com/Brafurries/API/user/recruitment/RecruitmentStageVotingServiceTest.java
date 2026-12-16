@@ -48,7 +48,8 @@ class RecruitmentStageVotingServiceTest {
 
     @BeforeEach void setup() {
         service=new RecruitmentStageVotingService(new RecruitmentFeatureGate(true,11),
-            authz,assessments,votes,decisions,finalizer,audits,new ObjectMapper());
+            authz,assessments,votes,decisions,finalizer,audits,new ObjectMapper(), org.mockito.Mockito.mock(RecruitmentVoteLifecycle.class),
+            new RecruitmentDecisionAuthority(new RecruitmentFeatureGate(true,11),authz,null,false));
     }
 
     private void actor(int userId,CommunityCapability cap) {
@@ -130,7 +131,7 @@ class RecruitmentStageVotingServiceTest {
         actor(88,CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS);
         when(decisions.lockApplication(11,APP)).thenReturn(
             new RecruitmentStageDecisionRepository.Application(APP,VERSION,99,"IN_PROGRESS"));
-        when(assessments.assessmentTarget(11,APP,STAGE,false)).thenReturn(TARGET);
+        when(assessments.assessmentTarget(11,APP,STAGE,true)).thenReturn(TARGET);
         when(decisions.policyJson(11,STAGE,VERSION)).thenReturn(POLICY);
         when(assessments.assignedToStage(11,STAGE,VERSION,88)).thenReturn(true);
         assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,
@@ -143,7 +144,7 @@ class RecruitmentStageVotingServiceTest {
         actor(88,CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS);
         when(decisions.lockApplication(11,APP)).thenReturn(
             new RecruitmentStageDecisionRepository.Application(APP,VERSION,99,"IN_PROGRESS"));
-        when(assessments.assessmentTarget(11,APP,STAGE,false)).thenReturn(TARGET);
+        when(assessments.assessmentTarget(11,APP,STAGE,true)).thenReturn(TARGET);
         when(decisions.policyJson(11,STAGE,VERSION)).thenReturn(POLICY);
         when(assessments.assignedToStage(11,STAGE,VERSION,88)).thenReturn(true);
         when(assessments.ownAssessment(11,APP,STAGE,88)).thenReturn(
@@ -164,7 +165,7 @@ class RecruitmentStageVotingServiceTest {
         actor(99,CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS);
         when(decisions.lockApplication(11,APP)).thenReturn(
             new RecruitmentStageDecisionRepository.Application(APP,VERSION,99,"IN_PROGRESS"));
-        when(assessments.assessmentTarget(11,APP,STAGE,false)).thenReturn(TARGET);
+        when(assessments.assessmentTarget(11,APP,STAGE,true)).thenReturn(TARGET);
         assertEquals(HttpStatus.FORBIDDEN,assertThrows(ResponseStatusException.class,
             ()->service.cast(auth,11,APP,STAGE,new CastRequest("APPROVE")))
             .getStatusCode());

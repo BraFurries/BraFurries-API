@@ -549,6 +549,63 @@ class CommunityAuthorizationServiceTest {
         }
     }
 
+    @Test
+    void internalEligibilityMatchesAuthenticatedAccessAndDoesNotRequireImpersonation() {
+        CommunityTeamRole source = role(2, null, true);
+        stubCommunity(List.of(source), eligibleMembership());
+        when(users.findAllById(Set.of(1, 999))).thenReturn(List.of(user));
+        when(assignments.findByCommunityIdAndUserIdOrderByRoleIdAsc(10, 1))
+            .thenReturn(List.of(new CommunityTeamRoleAssignment(10, 2, 1)));
+        when(directGrants.findByCommunityIdAndUserId(10, 1)).thenReturn(List.of());
+        when(roleCapabilities.findByCommunityIdAndRoleIdIn(eq(10), any())).thenReturn(List.of(
+            new CommunityTeamRoleCapability(10, 2, "RECRUITMENT_REVIEW_APPLICATIONS", 99)
+        ));
+
+        assertEquals(Set.of(1), service.activeUsersWithCapability(
+            10, Set.of(1, 999), CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS));
+        verifyNoInteractions(auth);
+        assertTrue(service.getAccess(auth, 10).capabilities()
+            .contains("RECRUITMENT_REVIEW_APPLICATIONS"));
+
+        source.setActive(false);
+        assertEquals(Set.of(), service.activeUsersWithCapability(
+            10, Set.of(1, 999), CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS));
+    }
+
+    @Test
+    void ownerWithoutActiveMembershipCannotBeIncludedInInternalEligibility() {
+        community.setOwnerUser(user);
+        stubCommunity(List.of(), null);
+        when(users.findAllById(Set.of(1))).thenReturn(List.of(user));
+
+        assertEquals(Set.of(), service.activeUsersWithCapability(
+            10, Set.of(1), CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS));
+        assertTrue(service.getAccess(auth, 10).owner());
+        verifyNoInteractions(assignments, directGrants, roleCapabilities);
+    }
+
+    @Test
+    void internalEligibilityHonorsAdministrativeGrantAndLiveRevocation() {
+        stubCommunity(List.of(), eligibleMembership());
+        when(users.findAllById(Set.of(1))).thenReturn(List.of(user));
+        when(assignments.findByCommunityIdAndUserIdOrderByRoleIdAsc(10, 1)).thenReturn(List.of());
+        when(directGrants.findByCommunityIdAndUserId(10, 1)).thenReturn(List.of(
+            new CommunityUserCapabilityGrant(10, 1, "COMMUNITY_ADMIN", 99)
+        ));
+        assertTrue(service.getAccess(auth, 10).communityAdmin());
+        assertEquals(Set.of(1), service.activeUsersWithCapability(
+            10, Set.of(1), CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS));
+
+        when(directGrants.findByCommunityIdAndUserId(10, 1)).thenReturn(List.of());
+        assertEquals(Set.of(), service.activeUsersWithCapability(
+            10, Set.of(1), CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS));
+
+        when(memberships.findByUserAndCommunity(user, community))
+            .thenReturn(Optional.of(membership(true, true, true)));
+        assertEquals(Set.of(), service.activeUsersWithCapability(
+            10, Set.of(1), CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS));
+    }
+
     private void stubCommunity(List<CommunityTeamRole> communityRoles, UserCommunityStatus membership) {
         when(communities.findById(10)).thenReturn(Optional.of(community));
         when(memberships.findByUserAndCommunity(user, community)).thenReturn(Optional.ofNullable(membership));

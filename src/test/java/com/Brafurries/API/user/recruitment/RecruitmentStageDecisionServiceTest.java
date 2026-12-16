@@ -36,7 +36,8 @@ class RecruitmentStageDecisionServiceTest {
         service = new RecruitmentStageDecisionService(
             new RecruitmentFeatureGate(true,11),authz,repository,audits,
             new com.fasterxml.jackson.databind.ObjectMapper()
-        );
+        , org.mockito.Mockito.mock(RecruitmentVoteLifecycle.class),
+            new RecruitmentDecisionAuthority(new RecruitmentFeatureGate(true,11),authz,null,false));
     }
 
     private void manager(int userId, boolean active) {
@@ -63,7 +64,7 @@ class RecruitmentStageDecisionServiceTest {
     private Decision receipt(String outcome) {
         return new Decision(900L,100L,501L,77,outcome,
             outcome.equals("REJECT") ? "Motivo fundamentado" : null,
-            Instant.parse("2026-10-22T14:00:00Z"));
+            Instant.parse("2026-10-22T14:00:00Z"),"MANUAL","HUMAN");
     }
 
     @Test void featureGateRejectsOtherCommunitiesBeforeAuthorization() {

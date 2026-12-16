@@ -51,7 +51,7 @@ class RecruitmentCandidateServiceTest {
             new RecruitmentFeatureGate(true,11),authorization,candidateRepo,publicationRepo,
             new RecruitmentFormValidator(),new RecruitmentCandidateAnswerValidator(),
             memberships,new CommunityMembershipStatusResolver(),network,audits,json,eligibility
-        );
+        , org.mockito.Mockito.mock(RecruitmentVoteLifecycle.class));
         community = new Community();community.setId(11);
         user = new User();user.setId(99);
         membership = new UserCommunityStatus();

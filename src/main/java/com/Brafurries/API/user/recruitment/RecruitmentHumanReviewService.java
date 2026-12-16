@@ -30,6 +30,8 @@ public class RecruitmentHumanReviewService {
     private final RecruitmentCandidateAnswerValidator answerValidator;
     private final CommunityAuditLogRepository audits;
     private final ObjectMapper mapper;
+    private final RecruitmentStageDecisionRepository decisions;
+    private final RecruitmentVoteLifecycle lifecycle;
 
     public RecruitmentHumanReviewService(
         RecruitmentFeatureGate gate,
@@ -37,7 +39,9 @@ public class RecruitmentHumanReviewService {
         RecruitmentHumanReviewRepository repository,
         RecruitmentCandidateAnswerValidator answerValidator,
         CommunityAuditLogRepository audits,
-        ObjectMapper mapper
+        ObjectMapper mapper,
+        RecruitmentStageDecisionRepository decisions,
+        RecruitmentVoteLifecycle lifecycle
     ) {
         this.gate = gate;
         this.authz = authz;
@@ -45,6 +49,8 @@ public class RecruitmentHumanReviewService {
         this.answerValidator = answerValidator;
         this.audits = audits;
         this.mapper = mapper;
+        this.decisions = decisions;
+        this.lifecycle = lifecycle;
     }
 
     public record AssignmentRequest(Integer userId, Integer roleId) {}
@@ -161,6 +167,8 @@ public class RecruitmentHumanReviewService {
         if (applicationId == null || applicationId <= 0 || stageId == null || stageId <= 0) {
             throw invalid("Candidatura ou etapa inválida");
         }
+        // Same lock order as votes and decisions: the application row comes first.
+        decisions.lockApplication(communityId, applicationId);
         var target = repository.lockAssessmentTarget(communityId, applicationId, stageId);
         if (target == null) throw missing();
         int reviewerId = actor.user().getId();
@@ -170,6 +178,7 @@ public class RecruitmentHumanReviewService {
         if (!repository.assignedToStage(
             communityId, target.stageId(), target.processVersionId(), reviewerId
         )) throw missing();
+        if (lifecycle.excluded(communityId, applicationId, stageId, reviewerId)) throw missing();
         if (!List.of("AWAITING_REVIEW", "IN_PROGRESS").contains(target.stageStatus())) {
             throw conflict("A etapa ainda não está disponível para avaliação humana");
         }
@@ -225,6 +234,8 @@ public class RecruitmentHumanReviewService {
         }
         audit(actor, "RECRUITMENT_ASSESSMENT_SUBMITTED",
             "RECRUITMENT_APPLICATION_STAGE", applicationId + ":" + stageId);
+        // A late assessment can satisfy the minimum after the ballots already decided.
+        lifecycle.closeIfDefinitive(communityId, applicationId, stageId);
         return repository.ownAssessment(communityId, applicationId, stageId, reviewerId);
     }
 

@@ -22,11 +22,14 @@ public class RecruitmentObjectiveGradeService {
     private final RecruitmentCandidateAttemptRepository attempts;
     private final RecruitmentObjectiveGradeRepository grades;
     private final CommunityAuditLogRepository audits;
+    private final RecruitmentDecisionAuthority authority;
     public RecruitmentObjectiveGradeService(RecruitmentFeatureGate gate,
         CommunityAuthorizationService authz,
         RecruitmentCandidateAttemptRepository attempts,
         RecruitmentObjectiveGradeRepository grades,
-        CommunityAuditLogRepository audits) {
+        CommunityAuditLogRepository audits,
+        RecruitmentDecisionAuthority authority) {
+        this.authority=authority;
         this.gate=gate;this.authz=authz;this.attempts=attempts;
         this.grades=grades;this.audits=audits;
     }
@@ -118,7 +121,10 @@ public class RecruitmentObjectiveGradeService {
     @Transactional
     public GradeSummary managerSummary(Authentication auth,Integer communityId,
         Long applicationId,Long stageId) {
-        var actor=manager(auth,communityId);
+        gate.requireEnabledFor(communityId);
+        // A stage with designated deciders is read by whoever may finalize it.
+        var actor=stageId!=null && authority.designatedOnly(communityId,stageId)
+            ? authority.require(auth,communityId,stageId) : manager(auth,communityId);
         if(applicationId==null||applicationId<=0||stageId==null||stageId<=0)
             throw bad("Candidatura e etapa obrigatórias");
         var stage=grades.stage(communityId,applicationId,stageId);

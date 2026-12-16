@@ -47,6 +47,7 @@ public class RecruitmentCandidateService {
     private final CommunityAuditLogRepository audits;
     private final ObjectMapper json;
     private final RecruitmentEligibilityService eligibility;
+    private final RecruitmentVoteLifecycle lifecycle;
 
     public RecruitmentCandidateService(
         RecruitmentFeatureGate gate,
@@ -59,7 +60,8 @@ public class RecruitmentCandidateService {
         CommunityMembershipStatusResolver membershipStatus,
         CommunityNetworkAvailabilityService availability,
         CommunityAuditLogRepository audits,
-        ObjectMapper json, RecruitmentEligibilityService eligibility
+        ObjectMapper json, RecruitmentEligibilityService eligibility,
+        RecruitmentVoteLifecycle lifecycle
     ) {
         this.gate=gate;
         this.authorization=authorization;
@@ -73,6 +75,7 @@ public class RecruitmentCandidateService {
         this.audits=audits;
         this.json=json;
         this.eligibility=eligibility;
+        this.lifecycle=lifecycle;
     }
 
     @Transactional(readOnly = true)
@@ -144,6 +147,8 @@ public class RecruitmentCandidateService {
                 presentation.termsHash()
             );
             audit(actor, "RECRUITMENT_APPLICATION_SUBMITTED", result.applicationId());
+            lifecycle.stageOpened(communityId, result.applicationId(),
+                selection.firstStageId(), selection.versionId());
             return result;
         } catch (DataIntegrityViolationException duplicateOrRace) {
             // Includes the unique (community, process, candidate) guard.

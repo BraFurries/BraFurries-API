@@ -2,6 +2,8 @@ package com.Brafurries.API.user.recruitment;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.Set;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -25,7 +27,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
     "spring.jpa.hibernate.ddl-auto=validate","spring.jpa.open-in-view=false"
 })
 @AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
-@Import({RecruitmentStageVoteRepository.class,RecruitmentStageDecisionRepository.class})
+@Import({RecruitmentStageVoteRepository.class,RecruitmentStageDecisionRepository.class,
+    RecruitmentVoteElectorateRepository.class})
 class RecruitmentStageVotingJdbcMariaDbIntegrationTest {
     @Container @ServiceConnection
     static MariaDBContainer<?> database=new MariaDBContainer<>("mariadb:10.6.28")
@@ -37,6 +40,7 @@ class RecruitmentStageVotingJdbcMariaDbIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired RecruitmentStageVoteRepository ballots;
     @Autowired RecruitmentStageDecisionRepository decisions;
+    @Autowired RecruitmentVoteElectorateRepository electorates;
 
     @BeforeEach void seed() {
         jdbc.update("INSERT INTO users (id,username) VALUES "
@@ -108,5 +112,34 @@ class RecruitmentStageVotingJdbcMariaDbIntegrationTest {
         assertThrows(DataIntegrityViolationException.class,()->
             decisions.insertVoteDecision(981001,985001,984001,981002,
                 "REJECT","Repetido","VOTE_MAJORITY"));
+    }
+
+    @Test void frozenElectorateIsScopedAndCannotBeReplaced() {
+        assertTrue(electorates.loadLocked(981001,985001,984001).isEmpty());
+        decisions.lockApplication(981001,985001L);
+        var snapshot=electorates.create(981001,985001,984001,Set.of(981002,981003));
+        assertEquals(Set.of(981002,981003),snapshot.voters());
+        assertEquals(snapshot,electorates.loadLocked(981001,985001,984001).orElseThrow());
+        assertTrue(electorates.loadLocked(981002,985001,984001).isEmpty());
+        assertThrows(DataIntegrityViolationException.class,()->
+            electorates.create(981001,985001,984001,Set.of(981002)));
+        assertEquals(snapshot,electorates.loadLocked(981001,985001,984001).orElseThrow());
+    }
+
+    @Test void frozenEmptyGroupIsDifferentFromLegacyMissingSnapshot() {
+        decisions.lockApplication(981001,985001L);
+        electorates.create(981001,985001,984001,Set.of());
+        assertTrue(electorates.loadLocked(981001,985001,984001).orElseThrow().voters().isEmpty());
+        assertTrue(electorates.loadLocked(981002,985002,984002).isEmpty());
+    }
+
+    @Test void inconsistentSnapshotFailsClosedRatherThanShrinkingElectorate() {
+        decisions.lockApplication(981001,985001L);
+        electorates.create(981001,985001,984001,Set.of(981002,981003));
+        // Synthetic corruption in the disposable fixture, never a runtime operation.
+        jdbc.update("DELETE FROM recruitment_vote_electorate_members "
+            + "WHERE community_id=981001 AND application_id=985001 AND stage_id=984001 AND voter_user_id=981003");
+        assertThrows(IllegalStateException.class,()->
+            electorates.loadLocked(981001,985001,984001));
     }
 }

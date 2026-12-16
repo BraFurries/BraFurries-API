@@ -173,6 +173,23 @@ public class RecruitmentHumanReviewRepository {
         return count != null && count > 0;
     }
 
+    /** Expand stage designations only; Community authorization is evaluated separately. */
+    public java.util.Set<Integer> assignedUserIds(
+        Integer communityId, long stageId, long versionId
+    ) {
+        return java.util.Set.copyOf(jdbc.query(
+            "SELECT DISTINCT COALESCE(sr.user_id,x.user_id) "
+                + "FROM recruitment_stage_reviewers sr "
+                + "LEFT JOIN community_team_roles r ON r.community_id=sr.community_id "
+                + "AND r.id=sr.role_id AND r.active=1 "
+                + "LEFT JOIN community_team_role_assignments x "
+                + "ON x.community_id=r.community_id AND x.role_id=r.id "
+                + "WHERE sr.community_id=? AND sr.stage_id=? AND sr.process_version_id=? "
+                + "AND (sr.user_id IS NOT NULL OR x.user_id IS NOT NULL)",
+            (rs,row)->rs.getInt(1),communityId,stageId,versionId
+        ));
+    }
+
     public long submit(
         Integer communityId, long applicationId, long stageId, Integer reviewerId,
         BigDecimal score, String opinion, String staffAnswersJson

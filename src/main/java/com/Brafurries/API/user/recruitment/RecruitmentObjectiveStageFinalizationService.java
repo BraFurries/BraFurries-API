@@ -28,17 +28,22 @@ public class RecruitmentObjectiveStageFinalizationService {
     private final RecruitmentCandidateAttemptRepository attempts;
     private final RecruitmentObjectiveGradeRepository grades;
     private final CommunityAuditLogRepository audits;
+    private final RecruitmentVoteLifecycle lifecycle;
+    private final RecruitmentDecisionAuthority authority;
 
     public RecruitmentObjectiveStageFinalizationService(
         RecruitmentFeatureGate gate,CommunityAuthorizationService authorization,
         RecruitmentStageDecisionRepository decisions,
         RecruitmentCandidateAttemptRepository attempts,
         RecruitmentObjectiveGradeRepository grades,
-        CommunityAuditLogRepository audits
+        CommunityAuditLogRepository audits,
+        RecruitmentVoteLifecycle lifecycle,
+        RecruitmentDecisionAuthority authority
     ) {
+        this.authority=authority;
         this.gate=gate;this.authorization=authorization;
         this.decisions=decisions;this.attempts=attempts;this.grades=grades;
-        this.audits=audits;
+        this.audits=audits;this.lifecycle=lifecycle;
     }
 
     public record Finalization(
@@ -50,14 +55,27 @@ public class RecruitmentObjectiveStageFinalizationService {
     @Transactional
     public Finalization finalizeStage(Authentication auth,Integer communityId,
         Long applicationId,Long stageId) {
-        var actor=manager(auth,communityId);
+        var actor=authority.require(auth,communityId,stageId);
+        return consolidate(actor,communityId,applicationId,stageId);
+    }
+
+    /** Internal entry point only. No scheduler or HTTP caller is enabled here. */
+    @Transactional
+    public Finalization finalizeSystemStage(Integer communityId,Long applicationId,Long stageId) {
+        gate.requireEnabledFor(communityId);
+        return consolidate(null,communityId,applicationId,stageId);
+    }
+
+    private Finalization consolidate(CommunityAuthorizationService.CommunityAccessContext actor,
+        Integer communityId,Long applicationId,Long stageId) {
+        boolean system=actor==null;
         if(applicationId==null || applicationId<=0 || stageId==null || stageId<=0)
             throw bad("Candidatura e etapa obrigatórias");
 
         // Same serialization lock as start/submit and human/vote decisions.
         var application=decisions.lockApplication(communityId,applicationId);
         if(application==null) throw missing();
-        if(application.candidateId()==actor.user().getId())
+        if(!system && application.candidateId()==actor.user().getId())
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                 "Não pode decidir sua própria candidatura");
         if(!"IN_PROGRESS".equals(application.status()))
@@ -104,6 +122,13 @@ public class RecruitmentObjectiveStageFinalizationService {
             throw conflict("Ainda é possível iniciar novas tentativas");
         boolean integrityBlocked=window.integrityBlocked();
 
+        if(system && integrityBlocked)
+            throw conflict("Bloqueio de integridade exige análise humana");
+        // Until final-decision policy is implemented, automation must not
+        // conclude a candidature, including rejection at intermediate stages.
+        if(system && currentIndex==stages.size()-1)
+            throw conflict("Última etapa exige consolidação humana");
+
         List<Grade> scores=grades.gradesLocked(communityId,applicationId,stageId);
         // Submitted-but-ungraded rows are a data consistency blocker, never a zero.
         if(scores.size()!=submitted)
@@ -113,6 +138,8 @@ public class RecruitmentObjectiveStageFinalizationService {
         var selected=integrityBlocked ? null : RecruitmentObjectiveGradeSelector.select(
             scores,scoringPolicy.resultStrategy());
         String outcome=selected!=null && selected.passed() ? "APPROVE":"REJECT";
+        if(system && "REJECT".equals(outcome))
+            throw conflict("Encerramento da candidatura exige análise humana");
         Long selectedId=selected==null?null:selected.attemptId();
         BigDecimal selectedPercentage=selected==null?null:
             BigDecimal.valueOf(selected.earnedPoints()).multiply(BigDecimal.valueOf(100))
@@ -126,58 +153,44 @@ public class RecruitmentObjectiveStageFinalizationService {
                 +"/"+selected.possiblePoints()+" pontos; política "
                 +scoringPolicy.resultStrategy()+"; corte "+scoringPolicy.passingPercentage()+"%";
         try {
-            decisions.insertObjectiveDecision(communityId,applicationId,stageId,
-                actor.user().getId(),outcome,reason,selectedId);
+            if(system)
+                decisions.insertSystemObjectiveDecision(communityId,applicationId,stageId,
+                    outcome,reason,selectedId);
+            else
+                decisions.insertObjectiveDecision(communityId,applicationId,stageId,
+                    actor.user().getId(),outcome,reason,selectedId);
         } catch(DataIntegrityViolationException duplicate) {
             throw conflict("Decisão objetiva já registrada ou referência inválida");
         }
         if(!decisions.completeObjective(communityId,applicationId,stageId))
             throw conflict("Etapa modificada concorrentemente");
 
-        String applicationStatus="IN_PROGRESS";
-        Long nextStageId=null;
-        String nextStageStatus=null;
-        if("REJECT".equals(outcome) || currentIndex==stages.size()-1) {
-            if("REJECT".equals(outcome))
-                decisions.blockRemaining(communityId,applicationId);
-            applicationStatus="AWAITING_PUBLICATION";
-        } else {
-            var next=stages.get(currentIndex+1);
-            nextStageId=next.id();
-            nextStageStatus="AUTO_EVALUATION".equals(next.type()) ||
-                (next.candidateFormJson()!=null && !next.candidateFormJson().isBlank())
-                ? "AWAITING_CANDIDATE":"AWAITING_REVIEW";
-            if(!decisions.advance(communityId,applicationId,next.id(),nextStageStatus))
-                throw conflict("Próxima etapa modificada concorrentemente");
-        }
-        if(!"IN_PROGRESS".equals(applicationStatus) &&
-            !decisions.setApplicationStatus(communityId,applicationId,applicationStatus))
-            throw conflict("Candidatura modificada concorrentemente");
+        var transition=RecruitmentStageProgression.afterDecision(
+            decisions,communityId,applicationId,stages,currentIndex,outcome);
 
+        if(system) {
+            if(audits.insertSystemEvent(communityId,"RECRUITMENT_OBJECTIVE_STAGE_FINALIZED",
+                "RECRUITMENT_APPLICATION_STAGE",applicationId+":"+stageId)!=1)
+                throw new IllegalStateException("Auditoria automática não registrada");
+        } else {
         var event=new CommunityAuditLog();
         event.setCommunity(actor.community());event.setActorUser(actor.user());
         event.setAction("RECRUITMENT_OBJECTIVE_STAGE_FINALIZED");
         event.setTargetType("RECRUITMENT_APPLICATION_STAGE");
         event.setTargetId(applicationId+":"+stageId);audits.save(event);
+        }
+
+        if("AWAITING_REVIEW".equals(transition.nextStageStatus()))
+            lifecycle.stageOpened(communityId,applicationId,transition.nextStageId(),
+                application.versionId());
 
         return new Finalization(
             decisions.decision(communityId,applicationId,stageId),
             applicationId,stageId,selectedId,"APPROVE".equals(outcome),
-            selectedPercentage,applicationStatus,nextStageId,nextStageStatus
+            selectedPercentage,transition.applicationStatus(),transition.nextStageId(),transition.nextStageStatus()
         );
     }
 
-    private CommunityAuthorizationService.CommunityAccessContext manager(
-        Authentication auth,Integer communityId
-    ) {
-        gate.requireEnabledFor(communityId);
-        var actor=authorization.requireCapability(
-            auth,communityId,CommunityCapability.RECRUITMENT_MANAGE_PROCESSES);
-        if(!actor.activeMember())
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                "Consolidação exige vínculo ativo com a Community");
-        return actor;
-    }
     private ResponseStatusException conflict(String message) {
         return new ResponseStatusException(HttpStatus.CONFLICT,message);
     }

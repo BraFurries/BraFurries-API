@@ -17,7 +17,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Separate immutable ballot from private technical assessment and final decision.
- * Only an explicit privileged consolidation can transition the application.
+ * The application transitions by privileged consolidation or, when enabled, by
+ * automatic closure of a definitive result over the frozen electorate.
  */
 @Service
 public class RecruitmentStageVotingService {
@@ -29,15 +30,19 @@ public class RecruitmentStageVotingService {
     private final RecruitmentStageDecisionService finalizer;
     private final CommunityAuditLogRepository audits;
     private final ObjectMapper json;
+    private final RecruitmentVoteLifecycle lifecycle;
+    private final RecruitmentDecisionAuthority authority;
 
     public RecruitmentStageVotingService(
         RecruitmentFeatureGate gate,CommunityAuthorizationService authz,
         RecruitmentHumanReviewRepository assessments,RecruitmentStageVoteRepository votes,
         RecruitmentStageDecisionRepository decisions,RecruitmentStageDecisionService finalizer,
-        CommunityAuditLogRepository audits,ObjectMapper json
+        CommunityAuditLogRepository audits,ObjectMapper json,RecruitmentVoteLifecycle lifecycle,
+        RecruitmentDecisionAuthority authority
     ) {
+        this.authority=authority;
         this.gate=gate;this.authz=authz;this.assessments=assessments;this.votes=votes;
-        this.decisions=decisions;this.finalizer=finalizer;this.audits=audits;this.json=json;
+        this.decisions=decisions;this.finalizer=finalizer;this.audits=audits;this.json=json;this.lifecycle=lifecycle;
     }
 
     public record CastRequest(String choice) {}
@@ -62,6 +67,8 @@ public class RecruitmentStageVotingService {
         var target=requireTarget(communityId,applicationId,stageId,actor.user().getId());
         if (!assessments.assignedToStage(
             communityId,stageId,target.processVersionId(),actor.user().getId()))
+            throw missing();
+        if (lifecycle.hidden(communityId,applicationId,stageId,actor.user().getId()))
             throw missing();
         if (!"AWAITING_REVIEW".equals(target.stageStatus()) ||
             "AUTO_EVALUATION".equals(target.stageType())) {
@@ -104,7 +111,9 @@ public class RecruitmentStageVotingService {
         // The application is the same serialization point used by administrative decisions.
         var application=decisions.lockApplication(communityId,applicationId);
         if (application==null) throw missing();
-        var target=requireTarget(communityId,applicationId,stageId,actor.user().getId());
+        // Current read: the authorization lookup may already have fixed an older snapshot,
+        // in which a stage closed by a concurrent vote would still look open.
+        var target=requireTarget(communityId,applicationId,stageId,actor.user().getId(),true);
         if (application.candidateId()!=target.candidateUserId() ||
             application.versionId()!=target.processVersionId() ||
             !"IN_PROGRESS".equals(application.status()) ||
@@ -115,6 +124,8 @@ public class RecruitmentStageVotingService {
             throw conflict("Esta etapa não usa votação");
         if (!assessments.assignedToStage(
             communityId,stageId,target.processVersionId(),actor.user().getId()))
+            throw missing();
+        if (lifecycle.excluded(communityId,applicationId,stageId,actor.user().getId()))
             throw missing();
         if (assessments.ownAssessment(
             communityId,applicationId,stageId,actor.user().getId())==null)
@@ -127,6 +138,7 @@ public class RecruitmentStageVotingService {
             throw conflict("Voto já registrado ou parecer indisponível");
         }
         audit(actor,"RECRUITMENT_BALLOT_CAST",applicationId+":"+stageId);
+        lifecycle.closeIfDefinitive(communityId,applicationId,stageId);
         return votes.own(communityId,applicationId,stageId,actor.user().getId());
     }
 
@@ -134,7 +146,7 @@ public class RecruitmentStageVotingService {
     public VoteSummary tally(
         Authentication auth,Integer communityId,Long applicationId,Long stageId
     ) {
-        var actor=manager(auth,communityId);
+        var actor=authority.require(auth,communityId,stageId);
         requireIds(applicationId,stageId);
         var target=requireTarget(communityId,applicationId,stageId,actor.user().getId());
         var policy=policy(communityId,stageId,target.processVersionId());
@@ -150,7 +162,7 @@ public class RecruitmentStageVotingService {
         Authentication auth,Integer communityId,Long applicationId,Long stageId,
         TieOverride override
     ) {
-        var actor=manager(auth,communityId);
+        var actor=authority.require(auth,communityId,stageId);
         requireIds(applicationId,stageId);
         var app=decisions.lockApplication(communityId,applicationId);
         if (app==null) throw missing();
@@ -229,8 +241,14 @@ public class RecruitmentStageVotingService {
     private RecruitmentHumanReviewRepository.AssessmentTarget requireTarget(
         Integer communityId,Long applicationId,Long stageId,int actorId
     ) {
+        return requireTarget(communityId,applicationId,stageId,actorId,false);
+    }
+
+    private RecruitmentHumanReviewRepository.AssessmentTarget requireTarget(
+        Integer communityId,Long applicationId,Long stageId,int actorId,boolean currentRead
+    ) {
         requireIds(applicationId,stageId);
-        var target=assessments.assessmentTarget(communityId,applicationId,stageId,false);
+        var target=assessments.assessmentTarget(communityId,applicationId,stageId,currentRead);
         if(target==null) throw missing();
         if(target.candidateUserId()==actorId)
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
@@ -244,15 +262,6 @@ public class RecruitmentStageVotingService {
         gate.requireEnabledFor(communityId);
         var a=authz.requireCapability(auth,communityId,
             CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS);
-        if(!a.activeMember()) throw missing();
-        return a;
-    }
-    private CommunityAuthorizationService.CommunityAccessContext manager(
-        Authentication auth,Integer communityId
-    ) {
-        gate.requireEnabledFor(communityId);
-        var a=authz.requireCapability(auth,communityId,
-            CommunityCapability.RECRUITMENT_MANAGE_PROCESSES);
         if(!a.activeMember()) throw missing();
         return a;
     }

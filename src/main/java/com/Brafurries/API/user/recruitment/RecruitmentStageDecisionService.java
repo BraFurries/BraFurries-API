@@ -25,17 +25,22 @@ public class RecruitmentStageDecisionService {
     private final RecruitmentStageDecisionRepository repository;
     private final CommunityAuditLogRepository audits;
     private final ObjectMapper json;
+    private final RecruitmentVoteLifecycle lifecycle;
+    private final RecruitmentDecisionAuthority authority;
 
     public RecruitmentStageDecisionService(
         RecruitmentFeatureGate gate, CommunityAuthorizationService authorization,
         RecruitmentStageDecisionRepository repository, CommunityAuditLogRepository audits,
-        ObjectMapper json
+        ObjectMapper json, RecruitmentVoteLifecycle lifecycle,
+        RecruitmentDecisionAuthority authority
     ) {
+        this.authority=authority;
         this.gate = gate;
         this.authorization = authorization;
         this.repository = repository;
         this.audits = audits;
         this.json = json;
+        this.lifecycle = lifecycle;
     }
 
     public record DecisionRequest(String outcome, String reason) {}
@@ -45,7 +50,7 @@ public class RecruitmentStageDecisionService {
 
     @Transactional(readOnly = true)
     public Decision find(Authentication auth, Integer communityId, Long applicationId, Long stageId) {
-        var actor = manager(auth,communityId);
+        var actor = authority.require(auth,communityId,stageId);
         requireIds(applicationId,stageId);
         Integer candidateId = repository.candidateId(communityId,applicationId);
         if (candidateId == null) throw missing();
@@ -80,7 +85,7 @@ public class RecruitmentStageDecisionService {
         Authentication auth,Integer communityId,Long applicationId,Long stageId,
         DecisionRequest request,String source
     ) {
-        var actor = manager(auth,communityId);
+        var actor = authority.require(auth,communityId,stageId);
         requireIds(applicationId,stageId);
         if (request == null || request.outcome() == null ||
             !List.of("APPROVE","REJECT").contains(request.outcome())) {
@@ -153,30 +158,8 @@ public class RecruitmentStageDecisionService {
             throw conflict("Etapa modificada concorrentemente");
         }
 
-        Long nextId = null;
-        String nextStatus = null;
-        String applicationStatus = "IN_PROGRESS";
-        if ("REJECT".equals(request.outcome())) {
-            repository.blockRemaining(communityId,applicationId);
-            applicationStatus = "AWAITING_PUBLICATION";
-        } else if (selected == stages.size()-1) {
-            applicationStatus = "AWAITING_PUBLICATION";
-        } else {
-            var next = stages.get(selected+1);
-            nextId = next.id();
-            // Candidate-answer and automatic stages MUST NOT silently skip their
-            // candidate work; subsequent endpoints will explicitly unlock those.
-            nextStatus = "AUTO_EVALUATION".equals(next.type()) ||
-                (next.candidateFormJson() != null && !next.candidateFormJson().isBlank())
-                ? "AWAITING_CANDIDATE" : "AWAITING_REVIEW";
-            if (!repository.advance(communityId,applicationId,next.id(),nextStatus)) {
-                throw conflict("Próxima etapa modificada concorrentemente");
-            }
-        }
-        if (!"IN_PROGRESS".equals(applicationStatus) &&
-            !repository.setApplicationStatus(communityId,applicationId,applicationStatus)) {
-            throw conflict("Candidatura modificada concorrentemente");
-        }
+        var transition = RecruitmentStageProgression.afterDecision(
+            repository, communityId, applicationId, stages, selected, request.outcome());
 
         var log = new CommunityAuditLog();
         log.setCommunity(actor.community());
@@ -186,28 +169,19 @@ public class RecruitmentStageDecisionService {
         log.setTargetType("RECRUITMENT_APPLICATION_STAGE");
         log.setTargetId(applicationId + ":" + stageId);
         audits.save(log);
+        if ("AWAITING_REVIEW".equals(transition.nextStageStatus())) {
+            lifecycle.stageOpened(communityId,applicationId,transition.nextStageId(),
+                application.versionId());
+        }
 
         // Return only privileged administrative state. Candidate read endpoints
         // intentionally remain RECEIVED until separate manual publication exists.
         return new DecisionReceipt(
             repository.decision(communityId,applicationId,stageId),
-            applicationStatus,nextId,nextStatus
+            transition.applicationStatus(),transition.nextStageId(),transition.nextStageStatus()
         );
     }
 
-    private CommunityAuthorizationService.CommunityAccessContext manager(
-        Authentication auth, Integer communityId
-    ) {
-        gate.requireEnabledFor(communityId);
-        var actor = authorization.requireCapability(
-            auth,communityId,CommunityCapability.RECRUITMENT_MANAGE_PROCESSES
-        );
-        if (!actor.activeMember()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                "Decisão exige vínculo ativo com a Community");
-        }
-        return actor;
-    }
 
     private void requireIds(Long applicationId,Long stageId) {
         if (applicationId == null || applicationId <= 0 || stageId == null || stageId <= 0)

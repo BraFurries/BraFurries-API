@@ -38,7 +38,7 @@ class RecruitmentHumanReviewServiceTest {
         service = new RecruitmentHumanReviewService(
             new RecruitmentFeatureGate(true, 11), authorization, repository,
             validator, audits, new ObjectMapper()
-        );
+        , org.mockito.Mockito.mock(RecruitmentStageDecisionRepository.class), org.mockito.Mockito.mock(RecruitmentVoteLifecycle.class));
     }
 
     private CommunityAuthorizationService.CommunityAccessContext actor(int userId, boolean active) {

@@ -41,7 +41,8 @@ class RecruitmentObjectiveStageFinalizationServiceTest {
 
     @BeforeEach void setup() {
         service=new RecruitmentObjectiveStageFinalizationService(
-            new RecruitmentFeatureGate(true,11),authorization,decisions,attempts,grades,audits);
+            new RecruitmentFeatureGate(true,11),authorization,decisions,attempts,grades,audits, org.mockito.Mockito.mock(RecruitmentVoteLifecycle.class),
+            new RecruitmentDecisionAuthority(new RecruitmentFeatureGate(true,11),authorization,null,false));
     }
 
     void manager(int userId,boolean active) {
@@ -57,7 +58,11 @@ class RecruitmentObjectiveStageFinalizationServiceTest {
 
     void ready(int maxAttempts,Instant deadline,boolean hard,
         List<Attempt> history,List<Grade> submittedGrades,boolean withNext) {
-        manager(77,true);
+        lenient().when(authorization.requireCapability(auth,11, CommunityCapability.RECRUITMENT_MANAGE_PROCESSES)).thenAnswer(inv -> {
+            var community=new Community();community.setId(11);
+            var user=new User();user.setId(77);
+            return new CommunityAuthorizationService.CommunityAccessContext(community,user,false,false,true,Set.of(CommunityCapability.RECRUITMENT_MANAGE_PROCESSES),List.of(),Map.of(),Set.of());
+        });
         lenient().when(decisions.lockApplication(11,APPLICATION))
             .thenReturn(new Application(APPLICATION,80,99,"IN_PROGRESS"));
         var stages=withNext
@@ -85,6 +90,56 @@ class RecruitmentObjectiveStageFinalizationServiceTest {
     Grade grade(int id,int earned,int possible,boolean passed) {
         return new Grade(id,earned,possible,1,1,
             new BigDecimal("70.00"),passed,NOW.minusSeconds(20));
+    }
+
+    @Test void systemAdvancesPassingIntermediateStageWithSystemAudit() {
+        ready(1,null,true,List.of(submission(800,1)),List.of(grade(800,90,100,true)),true);
+        when(audits.insertSystemEvent(11,"RECRUITMENT_OBJECTIVE_STAGE_FINALIZED",
+            "RECRUITMENT_APPLICATION_STAGE","100:501")).thenReturn(1);
+        assertTrue(service.finalizeSystemStage(11,APPLICATION,STAGE).passed());
+        verifyNoInteractions(authorization);
+        verify(decisions).insertSystemObjectiveDecision(eq(11),eq(APPLICATION),eq(STAGE),
+            eq("APPROVE"),anyString(),eq(800L));
+        verify(decisions).advance(11,APPLICATION,502,"AWAITING_REVIEW");
+        verify(audits,never()).save(any());
+    }
+
+    @Test void systemDoesNotRejectIntermediateStageBeforeFinalPolicyExists() {
+        ready(1,null,true,List.of(submission(800,1)),List.of(grade(800,50,100,false)),true);
+        assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,
+            ()->service.finalizeSystemStage(11,APPLICATION,STAGE)).getStatusCode());
+        verify(decisions,never()).insertSystemObjectiveDecision(anyInt(),anyLong(),anyLong(),anyString(),anyString(),any());
+        verify(decisions,never()).completeObjective(anyInt(),anyLong(),anyLong());
+        verifyNoInteractions(audits);
+    }
+
+    @Test void systemFailsWhenAuditCannotBePersisted() {
+        ready(1,null,true,List.of(submission(800,1)),List.of(grade(800,90,100,true)),true);
+        when(audits.insertSystemEvent(11,"RECRUITMENT_OBJECTIVE_STAGE_FINALIZED",
+            "RECRUITMENT_APPLICATION_STAGE","100:501")).thenReturn(0);
+        assertThrows(IllegalStateException.class,()->service.finalizeSystemStage(11,APPLICATION,STAGE));
+        verify(audits,never()).save(any());
+    }
+
+    @Test void systemGateRejectsOtherCommunityBeforeReads() {
+        assertEquals(HttpStatus.NOT_FOUND,assertThrows(ResponseStatusException.class,
+            ()->service.finalizeSystemStage(12,APPLICATION,STAGE)).getStatusCode());
+        verifyNoInteractions(authorization,decisions,attempts,grades,audits);
+    }
+
+    @Test void systemDoesNotConcludeFinalStage() {
+        ready(1,null,true,List.of(submission(800,1)),List.of(grade(800,90,100,true)),false);
+        assertThrows(ResponseStatusException.class,()->service.finalizeSystemStage(11,APPLICATION,STAGE));
+        verify(decisions,never()).insertSystemObjectiveDecision(anyInt(),anyLong(),anyLong(),anyString(),anyString(),any());
+        verifyNoInteractions(audits);
+    }
+
+    @Test void systemDoesNotDecideBlockedExam() {
+        ready(5,null,true,List.of(new Attempt(800,APPLICATION,STAGE,1,"BLOCKED",
+            NOW.minusSeconds(30),NOW.plusSeconds(60),null)),List.of(),true);
+        assertThrows(ResponseStatusException.class,()->service.finalizeSystemStage(11,APPLICATION,STAGE));
+        verify(decisions,never()).insertSystemObjectiveDecision(anyInt(),anyLong(),anyLong(),anyString(),anyString(),any());
+        verifyNoInteractions(audits);
     }
 
     @Test void gateBlocksOtherCommunityBeforeAuthAndReads() {
@@ -245,7 +300,7 @@ class RecruitmentObjectiveStageFinalizationServiceTest {
             List.of(new Stage(STAGE,1,"AUTO_EVALUATION","AWAITING_CANDIDATE",null)));
         when(decisions.decision(11,APPLICATION,STAGE)).thenReturn(
             new Decision(700,APPLICATION,STAGE,77,"REJECT",
-                "Decisão anterior consolidada",NOW));
+                "Decisão anterior consolidada",NOW,"OBJECTIVE_GRADE","HUMAN"));
         assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,
             ()->service.finalizeStage(auth,11,APPLICATION,STAGE)).getStatusCode());
         verifyNoInteractions(attempts,grades);

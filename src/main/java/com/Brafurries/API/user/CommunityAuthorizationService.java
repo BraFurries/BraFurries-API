@@ -87,7 +87,43 @@ public class CommunityAuthorizationService {
         Community community = communityRepository.findById(communityId)
             .orElseThrow(this::communityNotFound);
         boolean portariaEnabled = networkAvailability.isPortariaEnabled(community);
+        return resolveUser(user, community, portariaEnabled, false)
+            .orElseThrow(this::communityNotFound);
+    }
 
+    /**
+     * Internal eligibility lookup for a trusted, tenant-scoped candidate set.
+     * Does not authenticate as another user, grant access or return user details.
+     * Active membership is mandatory, including for the Community owner.
+     * Callers must independently authorize any operation by the actual actor.
+     */
+    @Transactional(readOnly = true)
+    public Set<Integer> activeUsersWithCapability(
+        Integer communityId, Set<Integer> userIds, CommunityCapability capability
+    ) {
+        Objects.requireNonNull(capability);
+        Objects.requireNonNull(userIds);
+        if (communityId == null || communityId <= 0 ||
+            userIds.stream().anyMatch(id -> id == null || id <= 0)) {
+            throw new IllegalArgumentException("Community ou usuário inválido");
+        }
+        Community community = communityRepository.findById(communityId)
+            .orElseThrow(this::communityNotFound);
+        boolean portariaEnabled = networkAvailability.isPortariaEnabled(community);
+        LinkedHashSet<Integer> eligible = new LinkedHashSet<>();
+        for (User user : userRepository.findAllById(userIds)) {
+            if (resolveUser(user, community, portariaEnabled, true)
+                .filter(context -> context.capabilities().contains(capability)).isPresent()) {
+                eligible.add(user.getId());
+            }
+        }
+        return immutableSortedSet(eligible);
+    }
+
+    private Optional<CommunityAccessContext> resolveUser(
+        User user, Community community, boolean portariaEnabled, boolean requireActiveMember
+    ) {
+        Integer communityId = community.getId();
         boolean owner = community.getOwnerUser() != null
             && Objects.equals(community.getOwnerUser().getId(), user.getId());
 
@@ -95,8 +131,8 @@ public class CommunityAuthorizationService {
             .orElse(null);
         boolean activeMember = isAuthorizationEligibleMembership(membership, portariaEnabled);
 
-        if (!owner && !activeMember) {
-            throw communityNotFound();
+        if (!activeMember && (requireActiveMember || !owner)) {
+            return Optional.empty();
         }
 
         List<CommunityTeamRole> allRoles = roleRepository.findByCommunityOrderByNameAsc(community);
@@ -207,7 +243,7 @@ public class CommunityAuthorizationService {
             )
         );
 
-        return new CommunityAccessContext(
+        return Optional.of(new CommunityAccessContext(
             community,
             user,
             owner,
@@ -217,7 +253,7 @@ public class CommunityAuthorizationService {
             List.copyOf(activeRoleIds),
             Collections.unmodifiableMap(immutableScopes),
             immutableSortedSet(rolesById.keySet())
-        );
+        ));
     }
 
     @Transactional(readOnly = true)
