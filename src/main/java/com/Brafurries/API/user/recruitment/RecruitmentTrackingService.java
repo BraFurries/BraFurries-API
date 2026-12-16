@@ -28,19 +28,22 @@ public class RecruitmentTrackingService {
     private final RecruitmentTrackingRepository repository;
     private final ObjectMapper json;
     private final CommunityAuditLogRepository audits;
+    private final RecruitmentCandidateAttemptRepository attempts;
 
     public RecruitmentTrackingService(
         RecruitmentFeatureGate gate,
         CommunityAuthorizationService authorization,
         RecruitmentTrackingRepository repository,
         ObjectMapper json,
-        CommunityAuditLogRepository audits
+        CommunityAuditLogRepository audits,
+        RecruitmentCandidateAttemptRepository attempts
     ) {
         this.gate = gate;
         this.authorization = authorization;
         this.repository = repository;
         this.json = json;
         this.audits = audits;
+        this.attempts = attempts;
     }
 
     @Transactional(readOnly = true)
@@ -111,7 +114,8 @@ public class RecruitmentTrackingService {
             item, repository.reviewStages(communityId, applicationId, reviewer.user().getId()),
             raw == null ? null : raw.stageId(), answers,
             raw == null ? List.of() : answerQuestions(json,raw.candidateFormJson()),
-            repository.stageProgress(communityId, applicationId, reviewer.user().getId())
+            markClosedExams(communityId, item,
+                repository.stageProgress(communityId, applicationId, reviewer.user().getId()))
         );
         var log = new CommunityAuditLog();
         log.setCommunity(reviewer.community());
@@ -121,6 +125,27 @@ public class RecruitmentTrackingService {
         log.setTargetId(applicationId.toString());
         audits.save(log);
         return result;
+    }
+
+    /**
+     * The stored stage stays AWAITING_CANDIDATE until a finalization, so flag the
+     * exams where the candidate has nothing left to do.
+     */
+    private List<StageProgress> markClosedExams(
+        Integer communityId, ReviewQueueItem item, List<StageProgress> progress
+    ) {
+        return progress.stream().map(stage -> {
+            if (!"AWAITING_CANDIDATE".equals(stage.internalStatus())) return stage;
+            var policy = attempts.policy(communityId, item.processVersionId(), stage.stageId());
+            if (policy == null) return stage;
+            var window = RecruitmentExamWindow.inspect(policy,
+                attempts.attempts(communityId, item.id(), stage.stageId()), attempts.dbNow());
+            if (window.integrityBlocked()
+                || window.closure(window.submittedCount()) != RecruitmentExamWindow.Closure.READY)
+                return stage;
+            return new StageProgress(stage.stageId(), stage.position(), stage.publicName(),
+                stage.internalStatus(), true);
+        }).toList();
     }
 
     // A legacy missing or malformed definition must not make the stored answers unreadable.
