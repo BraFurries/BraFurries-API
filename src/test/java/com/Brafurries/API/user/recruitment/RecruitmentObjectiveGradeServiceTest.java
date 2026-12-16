@@ -176,6 +176,27 @@ class RecruitmentObjectiveGradeServiceTest {
             (CommunityAuditLog e)->"RECRUITMENT_GRADE_SUMMARY_VIEWED".equals(e.getAction())));
     }
 
+    @Test void summaryMarksExhaustedAndCorrectedExamReadyWithoutPublishing() {
+        manager(77,true);
+        when(grades.stage(11,100L,501L)).thenReturn(
+            new StageRef(80,390,"AUTO_EVALUATION","IN_PROGRESS","AWAITING_CANDIDATE"));
+        when(grades.policy(11,80L,501L)).thenReturn(
+            new GradePolicy(new BigDecimal("70.00"),"LAST"));
+        when(attempts.policy(11,80L,501L)).thenReturn(
+            new RecruitmentCandidateAttemptRepository.Policy(1,120,null,false,null,false));
+        when(attempts.attempts(11,100L,501L)).thenReturn(List.of(
+            new RecruitmentCandidateAttemptRepository.Attempt(800,100,501,1,"SUBMITTED",
+                now.minusSeconds(100),now,now.minusSeconds(10))));
+        when(attempts.dbNow()).thenReturn(now);
+        when(grades.grades(11,100L,501L)).thenReturn(List.of(grade(800,0,2)));
+        var result=service.managerSummary(auth,11,100L,501L);
+        assertEquals("READY",result.finalizationStatus());
+        assertEquals(1,result.attemptsUsed());
+        assertEquals(1,result.maxAttempts());
+        assertFalse(result.selected().passed());
+        assertTrue(result.provisional());
+    }
+
     @Test void previouslyProvisionalSummaryBecomesFinalAfterObjectiveDecision() {
         manager(77,true);
         when(grades.stage(11,100L,501L)).thenReturn(

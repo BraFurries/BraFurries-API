@@ -45,7 +45,8 @@ public class RecruitmentObjectiveGradeService {
     public record Configured(long processVersionId,long stageId,long revision,
                              GradePolicy policy) {}
     public record GradeSummary(long applicationId,long stageId,GradePolicy policy,
-        List<Grade> attempts,Grade selected,boolean provisional) {}
+        List<Grade> attempts,Grade selected,boolean provisional,
+        int attemptsUsed,Integer maxAttempts,String finalizationStatus,boolean integrityBlocked) {}
 
     @Transactional
     public Configured configure(Authentication auth,Integer communityId,
@@ -128,10 +129,20 @@ public class RecruitmentObjectiveGradeService {
         var policy=grades.policy(communityId,stage.versionId(),stageId);
         if(policy==null) throw missing();
         var rows=grades.grades(communityId,applicationId,stageId);
-        Grade selected=RecruitmentObjectiveGradeSelector.select(rows,policy.resultStrategy());
+        boolean finalized=grades.finalized(communityId,applicationId,stageId);
+        var window=RecruitmentExamWindow.inspect(
+            attempts.policy(communityId,stage.versionId(),stageId),
+            attempts.attempts(communityId,applicationId,stageId),attempts.dbNow());
+        var closure=finalized ? RecruitmentExamWindow.Closure.FINALIZED
+            : "IN_PROGRESS".equals(stage.applicationStatus())
+                && "AWAITING_CANDIDATE".equals(stage.stageStatus())
+                ? window.closure(rows.size()):RecruitmentExamWindow.Closure.UNAVAILABLE;
+        // A block overrides an earlier passing attempt under the frozen objective policy.
+        Grade selected=window.integrityBlocked()?null:
+            RecruitmentObjectiveGradeSelector.select(rows,policy.resultStrategy());
         audit(actor,"RECRUITMENT_GRADE_SUMMARY_VIEWED",applicationId);
         return new GradeSummary(applicationId,stageId,policy,List.copyOf(rows),selected,
-            !grades.finalized(communityId,applicationId,stageId));
+            !finalized,window.attemptsUsed(),window.maxAttempts(),closure.name(),window.integrityBlocked());
     }
 
     private CommunityAuthorizationService.CommunityAccessContext manager(

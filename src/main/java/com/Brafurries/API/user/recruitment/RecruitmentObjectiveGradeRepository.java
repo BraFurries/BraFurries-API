@@ -26,7 +26,12 @@ public class RecruitmentObjectiveGradeRepository {
     public record Grade(long attemptId,int earnedPoints,int possiblePoints,
         int correctQuestions,int totalQuestions,BigDecimal passingPercentage,
         boolean passed,Instant gradedAt) {}
-    public record StageRef(long versionId,int candidateId,String type) {}
+    public record StageRef(long versionId,int candidateId,String type,
+                           String applicationStatus,String stageStatus) {
+        public StageRef(long versionId,int candidateId,String type) {
+            this(versionId,candidateId,type,null,null);
+        }
+    }
     /** Candidate-safe grade history lookup, including already finished stages. */
     public record ScoreStage(long stageId,String publicName,String visibility,Instant releaseAt) {}
 
@@ -152,7 +157,7 @@ public class RecruitmentObjectiveGradeRepository {
     /** Tenant- and process-version-scoped management lookup. */
     public StageRef stage(Integer communityId,long applicationId,long stageId) {
         var rows=jdbc.query(
-            "SELECT a.process_version_id,a.candidate_user_id,s.stage_type "
+            "SELECT a.process_version_id,a.candidate_user_id,s.stage_type,a.status,ras.status "
                 + "FROM recruitment_applications a "
                 + "JOIN recruitment_application_stages ras "
                 + "ON ras.community_id=a.community_id AND ras.application_id=a.id "
@@ -160,7 +165,7 @@ public class RecruitmentObjectiveGradeRepository {
                 + "JOIN recruitment_stages s ON s.community_id=ras.community_id "
                 + "AND s.process_version_id=ras.process_version_id AND s.id=ras.stage_id "
                 + "WHERE a.community_id=? AND a.id=?",
-            (rs,n)->new StageRef(rs.getLong(1),rs.getInt(2),rs.getString(3)),
+            (rs,n)->new StageRef(rs.getLong(1),rs.getInt(2),rs.getString(3),rs.getString(4),rs.getString(5)),
             stageId,communityId,applicationId
         );
         return rows.isEmpty()?null:rows.get(0);

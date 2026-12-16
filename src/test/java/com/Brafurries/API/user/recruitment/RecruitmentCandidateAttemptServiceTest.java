@@ -327,6 +327,11 @@ class RecruitmentCandidateAttemptServiceTest {
         when(decisions.candidateId(11,100L)).thenReturn(new Integer(390));
         var exam=new AvailableExam(100,501,"Prova",false);
         when(repository.availableExams(11,100L,390)).thenReturn(List.of(exam));
+        when(repository.stage(11,100L,501L)).thenReturn(
+            new Stage(100,80,390,"IN_PROGRESS","AWAITING_CANDIDATE","AUTO_EVALUATION",
+                FORM,new Policy(1,120,null,false,null,false)));
+        when(repository.attempts(11,100L,501L)).thenReturn(List.of(
+            new Attempt(800,100,501,1,"SUBMITTED",NOW.minusSeconds(100),NOW,NOW.minusSeconds(10))));
         when(repository.dbNow()).thenReturn(NOW);
         when(grades.stage(11,100L,501L)).thenReturn(
             new RecruitmentObjectiveGradeRepository.StageRef(80,390,"AUTO_EVALUATION"));
@@ -339,7 +344,11 @@ class RecruitmentCandidateAttemptServiceTest {
             new RecruitmentObjectiveGradeRepository.Grade(
                 800,7,10,1,2,new java.math.BigDecimal("70.00"),true,NOW)));
 
-        assertEquals(List.of(exam),service.availableExams(auth,11,100L));
+        var offered=service.availableExams(auth,11,100L).getFirst();
+        assertEquals(501L,offered.stageId());
+        assertEquals("EXHAUSTED",offered.availability());
+        assertEquals(1,offered.attemptsUsed());
+        assertEquals(1,offered.maxAttempts());
         var numeric=service.ownScores(auth,11,100L,501L);
         assertEquals(7,numeric.getFirst().earnedPoints());
         var history=service.releasedScores(auth,11,100L);
