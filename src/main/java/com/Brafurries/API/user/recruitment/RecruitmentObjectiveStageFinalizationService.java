@@ -134,25 +134,8 @@ public class RecruitmentObjectiveStageFinalizationService {
         if(!decisions.completeObjective(communityId,applicationId,stageId))
             throw conflict("Etapa modificada concorrentemente");
 
-        String applicationStatus="IN_PROGRESS";
-        Long nextStageId=null;
-        String nextStageStatus=null;
-        if("REJECT".equals(outcome) || currentIndex==stages.size()-1) {
-            if("REJECT".equals(outcome))
-                decisions.blockRemaining(communityId,applicationId);
-            applicationStatus="AWAITING_PUBLICATION";
-        } else {
-            var next=stages.get(currentIndex+1);
-            nextStageId=next.id();
-            nextStageStatus="AUTO_EVALUATION".equals(next.type()) ||
-                (next.candidateFormJson()!=null && !next.candidateFormJson().isBlank())
-                ? "AWAITING_CANDIDATE":"AWAITING_REVIEW";
-            if(!decisions.advance(communityId,applicationId,next.id(),nextStageStatus))
-                throw conflict("Próxima etapa modificada concorrentemente");
-        }
-        if(!"IN_PROGRESS".equals(applicationStatus) &&
-            !decisions.setApplicationStatus(communityId,applicationId,applicationStatus))
-            throw conflict("Candidatura modificada concorrentemente");
+        var transition=RecruitmentStageProgression.afterDecision(
+            decisions,communityId,applicationId,stages,currentIndex,outcome);
 
         var event=new CommunityAuditLog();
         event.setCommunity(actor.community());event.setActorUser(actor.user());
@@ -163,7 +146,7 @@ public class RecruitmentObjectiveStageFinalizationService {
         return new Finalization(
             decisions.decision(communityId,applicationId,stageId),
             applicationId,stageId,selectedId,"APPROVE".equals(outcome),
-            selectedPercentage,applicationStatus,nextStageId,nextStageStatus
+            selectedPercentage,transition.applicationStatus(),transition.nextStageId(),transition.nextStageStatus()
         );
     }
 
