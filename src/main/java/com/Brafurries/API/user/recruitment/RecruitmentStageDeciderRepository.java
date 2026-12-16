@@ -44,6 +44,24 @@ public class RecruitmentStageDeciderRepository {
         return count!=null && count>0;
     }
 
+    /** Stages of this application that are waiting and designate the user, directly or by role. */
+    public java.util.Set<Long> pendingStages(Integer communityId,long applicationId,int userId) {
+        return java.util.Set.copyOf(jdbc.query(
+            "SELECT ras.stage_id FROM recruitment_application_stages ras "
+                + "JOIN recruitment_applications a ON a.community_id=ras.community_id "
+                + "AND a.id=ras.application_id AND a.status='IN_PROGRESS' "
+                + "WHERE ras.community_id=? AND ras.application_id=? "
+                + "AND ras.status='AWAITING_REVIEW' AND EXISTS ("
+                + "SELECT 1 FROM recruitment_stage_deciders d "
+                + "WHERE d.community_id=ras.community_id AND d.stage_id=ras.stage_id "
+                + "AND (d.user_id=? OR EXISTS (SELECT 1 FROM community_team_role_assignments x "
+                + "JOIN community_team_roles r ON r.id=x.role_id "
+                + "AND r.community_id=x.community_id AND r.active=1 "
+                + "WHERE x.community_id=d.community_id AND x.role_id=d.role_id "
+                + "AND x.user_id=?)))",
+            (rs,row)->rs.getLong(1),communityId,applicationId,userId,userId));
+    }
+
     public long assign(Integer communityId,StageIdentity stage,
         Integer userId,Integer roleId,int creatorId) {
         var key=new GeneratedKeyHolder();

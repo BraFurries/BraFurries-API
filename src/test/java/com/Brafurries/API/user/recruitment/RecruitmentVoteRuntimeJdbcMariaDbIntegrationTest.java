@@ -63,7 +63,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
     RecruitmentStageDecisionRepository.class,RecruitmentVoteElectorateRepository.class,
     RecruitmentVoteElectorateResolver.class,RecruitmentVoteLifecycle.class,
     RecruitmentDecisionAuthority.class,RecruitmentStageDeciderRepository.class,
-    RecruitmentStageDeciderService.class})
+    RecruitmentStageDeciderService.class,RecruitmentDeciderAccess.class,
+    RecruitmentDecisionDeskRepository.class,RecruitmentDecisionDeskService.class,
+    RecruitmentPendingDecisionRepository.class,RecruitmentPendingDecisionService.class})
 class RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest {
     @Container @ServiceConnection
     static MariaDBContainer<?> database=new MariaDBContainer<>("mariadb:10.6.28")
@@ -88,6 +90,8 @@ class RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest {
     @Autowired RecruitmentStageVotingService voting;
     @Autowired RecruitmentHumanReviewService reviews;
     @Autowired RecruitmentStageDeciderService deciderConfig;
+    @Autowired RecruitmentDecisionDeskService desk;
+    @Autowired RecruitmentPendingDecisionService pendingQueue;
     @MockitoBean CommunityAuthorizationService authorization;
     @MockitoBean RecruitmentFeatureGate gate;
 
@@ -146,12 +150,27 @@ class RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest {
             var community=new Community();community.setId(communityId);
             var user=new User();user.setId(Integer.valueOf(auth.getName()));
             CommunityCapability capability=call.getArgument(2);
+            if (capability==CommunityCapability.RECRUITMENT_MANAGE_PROCESSES && user.getId()!=a)
+                throw new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN);
             return new CommunityAuthorizationService.CommunityAccessContext(
                 community,user,false,false,true,Set.of(capability),
                 List.of(),Map.of(),Set.of());
         });
         when(authorization.activeUsersWithCapability(anyInt(),any(),any()))
             .thenAnswer(call->call.getArgument(1));
+
+        // Only user "a" manages processes; the others are reviewers.
+        when(authorization.resolve(any(),anyInt())).thenAnswer(call->{
+            Authentication auth=call.getArgument(0);
+            var community=new Community();community.setId(call.getArgument(1));
+            var user=new User();user.setId(Integer.valueOf(auth.getName()));
+            var capabilities=user.getId()==a
+                ? Set.of(CommunityCapability.RECRUITMENT_MANAGE_PROCESSES,
+                    CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS)
+                : Set.of(CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS);
+            return new CommunityAuthorizationService.CommunityAccessContext(
+                community,user,false,false,true,capabilities,List.of(),Map.of(),Set.of());
+        });
 
         new TransactionTemplate(transactions).executeWithoutResult(status->
             lifecycle.stageOpened(tenant,application,first,version));
@@ -309,5 +328,44 @@ class RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest {
             + "VALUES (?,?,?)",tenant,role,c);
         finalizeTie(c);
         assertEquals("COMPLETED",stageStatus(first));
+    }
+
+    private int pendingFor(int user) {
+        return pendingQueue.pending(as(user),tenant,null).items().size();
+    }
+
+    @Test void pendingQueueListsOnlyWhatDependsOnAPerson() {
+        assess(a);assess(b);
+        vote(a);
+        assertEquals(0,pendingFor(a));
+        voting.cast(as(b),tenant,application,first,
+            new RecruitmentStageVotingService.CastRequest("REJECT"));
+        // Quorum reached, but the third ballot can still settle it automatically.
+        assertEquals(0,pendingFor(a));
+        assess(c);
+        voting.cast(as(c),tenant,application,first,
+            new RecruitmentStageVotingService.CastRequest("APPROVE"));
+        assertEquals("COMPLETED",stageStatus(first));
+        assertEquals(0,pendingFor(a));
+    }
+
+    @Test void deciderSeesOnlyThePendingCaseAssignedToThem() {
+        jdbc.update("UPDATE recruitment_stages SET evaluation_config_json=? "
+            + "WHERE community_id=? AND id=?",
+            "{\"reviewMode\":\"INDIVIDUAL\",\"decisionMode\":\"MANUAL\",\"minimumAssessments\":1}",
+            tenant,first);
+        long process=application;
+        assertThrows(ResponseStatusException.class,()->
+            desk.detail(as(outsider),tenant,process,application));
+        deciderConfig.assign(as(a),tenant,first,
+            new RecruitmentStageDeciderService.DeciderRequest(c,null));
+        assess(a);
+        assertEquals(1,pendingFor(c));
+        assertEquals(0,pendingFor(a));
+        assertEquals(0,pendingFor(b));
+        assertEquals(2,desk.detail(as(c),tenant,process,application).stages().size());
+        assertEquals(1,desk.evidence(as(c),tenant,process,application,first).assessments().size());
+        assertThrows(ResponseStatusException.class,()->
+            desk.evidence(as(c),tenant,process,application,second));
     }
 }

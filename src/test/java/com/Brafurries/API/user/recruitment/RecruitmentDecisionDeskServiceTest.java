@@ -40,7 +40,8 @@ class RecruitmentDecisionDeskServiceTest {
 
     @BeforeEach void setup() {
         service=new RecruitmentDecisionDeskService(new RecruitmentFeatureGate(true,11),
-            authorization,repository,audits,new ObjectMapper());
+            authorization,repository,audits,new ObjectMapper(),
+            new RecruitmentDeciderAccess(authorization,null,false));
     }
 
     private void manager(int userId,boolean activeMember) {

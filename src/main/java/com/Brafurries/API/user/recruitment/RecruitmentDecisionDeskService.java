@@ -29,14 +29,16 @@ public class RecruitmentDecisionDeskService {
     private final RecruitmentDecisionDeskRepository repository;
     private final CommunityAuditLogRepository audits;
     private final ObjectMapper json;
+    private final RecruitmentDeciderAccess deciderAccess;
 
     public RecruitmentDecisionDeskService(
         RecruitmentFeatureGate gate,CommunityAuthorizationService authorization,
         RecruitmentDecisionDeskRepository repository,
-        CommunityAuditLogRepository audits,ObjectMapper json
+        CommunityAuditLogRepository audits,ObjectMapper json,
+        RecruitmentDeciderAccess deciderAccess
     ) {
         this.gate=gate; this.authorization=authorization; this.repository=repository;
-        this.audits=audits; this.json=json;
+        this.audits=audits; this.json=json; this.deciderAccess=deciderAccess;
     }
 
     public record StageSummary(
@@ -72,11 +74,12 @@ public class RecruitmentDecisionDeskService {
     public ApplicationDetail detail(
         Authentication auth,Integer communityId,Long processId,Long applicationId
     ) {
-        var actor=manager(auth,communityId);
+        var access=access(auth,communityId,applicationId);
+        var actor=access.actor();
         var application=requireApplication(communityId,processId,applicationId,
             actor.user().getId());
         var stages=repository.stages(communityId,applicationId,application.processVersionId())
-            .stream().map(this::summary).toList();
+            .stream().map(this::summary).map(s->visible(s,access.stageIds())).toList();
         JsonNode answers=parseObject(
             repository.applicationAnswers(communityId,applicationId,application.processVersionId()));
         audit(actor,"RECRUITMENT_MANAGER_APPLICATION_VIEWED","RECRUITMENT_APPLICATION",
@@ -90,9 +93,11 @@ public class RecruitmentDecisionDeskService {
         Authentication auth,Integer communityId,Long processId,
         Long applicationId,Long stageId
     ) {
-        var actor=manager(auth,communityId);
+        var access=access(auth,communityId,applicationId);
+        var actor=access.actor();
         var application=requireApplication(communityId,processId,applicationId,
             actor.user().getId());
+        if (access.stageIds()!=null && !access.stageIds().contains(stageId)) throw missing();
         if (stageId==null || stageId<=0) throw bad("Etapa inválida");
         var stage=repository.stages(communityId,applicationId,application.processVersionId())
             .stream().filter(s->s.stageId()==stageId).findFirst().orElse(null);
@@ -112,6 +117,23 @@ public class RecruitmentDecisionDeskService {
             applicationId+":"+stageId);
         return new StageEvidence(summary(stage),visible,stage.assessmentCount()>visible.size(),visible.isEmpty() ? List.of() :
             RecruitmentTrackingService.answerQuestions(json,repository.staffQuestionDefinition(communityId,applicationId,application.processVersionId(),stageId)));
+    }
+
+    /** Null stage ids mean full manager visibility. */
+    private RecruitmentDeciderAccess.Access access(
+        Authentication auth,Integer communityId,Long applicationId
+    ) {
+        gate.requireEnabledFor(communityId);
+        return deciderAccess.restricted(auth,communityId,applicationId)
+            .orElseGet(()->new RecruitmentDeciderAccess.Access(manager(auth,communityId),null));
+    }
+
+    /** A decider does not see who decided other stages, or why. */
+    private static StageSummary visible(StageSummary s,java.util.Set<Long> allowed) {
+        if (allowed==null || allowed.contains(s.stageId())) return s;
+        return new StageSummary(s.stageId(),s.position(),s.publicName(),s.stageType(),
+            s.internalStatus(),s.assessmentCount(),s.policy(),
+            s.decisionOutcome(),null,null,s.decidedAt(),s.decisionSource(),s.decisionActorType());
     }
 
     private StageSummary summary(StageRecord stage) {
