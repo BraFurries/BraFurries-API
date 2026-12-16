@@ -86,6 +86,8 @@ public class RecruitmentStageDecisionRepository {
         return count == null ? 0 : count;
     }
 
+    /** A persisted decision without a user is SYSTEM by the database actor constraint;
+     * deriving the actor here keeps reads compatible before that additive migration. */
     public Decision decision(Integer communityId, long applicationId, long stageId) {
         var rows = jdbc.query(
             "SELECT id,application_id,stage_id,decided_by_user_id,outcome,reason,decided_at,decision_source,"
