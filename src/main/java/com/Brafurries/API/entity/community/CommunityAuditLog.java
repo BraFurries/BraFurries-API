@@ -20,8 +20,8 @@ public class CommunityAuditLog {
     @JoinColumn(name = "community_id", nullable = false)
     private Community community;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "actor_user_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "actor_user_id")
     private User actorUser;
 
     @Column(nullable = false, length = 64)

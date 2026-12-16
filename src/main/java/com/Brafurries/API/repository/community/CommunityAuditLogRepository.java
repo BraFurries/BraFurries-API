@@ -17,9 +17,10 @@ public interface CommunityAuditLogRepository extends JpaRepository<CommunityAudi
     @Query("""
         SELECT audit
         FROM CommunityAuditLog audit
-        JOIN FETCH audit.actorUser actor
+        LEFT JOIN FETCH audit.actorUser actor
         WHERE audit.community.id = :communityId
           AND (:actorUserId IS NULL OR actor.id = :actorUserId)
+          AND (:systemOnly = false OR audit.actorUser IS NULL)
           AND (:from IS NULL OR audit.createdAt >= :from)
           AND (:to IS NULL OR audit.createdAt <= :to)
           AND (
@@ -44,6 +45,7 @@ public interface CommunityAuditLogRepository extends JpaRepository<CommunityAudi
         @Param("categoryMode") String categoryMode,
         @Param("categoryActions") Collection<String> categoryActions,
         @Param("knownActions") Collection<String> knownActions,
+        @Param("systemOnly") boolean systemOnly,
         Pageable pageable
     );
 
