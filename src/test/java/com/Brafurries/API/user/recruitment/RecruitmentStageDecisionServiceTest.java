@@ -63,7 +63,7 @@ class RecruitmentStageDecisionServiceTest {
     private Decision receipt(String outcome) {
         return new Decision(900L,100L,501L,77,outcome,
             outcome.equals("REJECT") ? "Motivo fundamentado" : null,
-            Instant.parse("2026-10-22T14:00:00Z"));
+            Instant.parse("2026-10-22T14:00:00Z"),"MANUAL","HUMAN");
     }
 
     @Test void featureGateRejectsOtherCommunitiesBeforeAuthorization() {
