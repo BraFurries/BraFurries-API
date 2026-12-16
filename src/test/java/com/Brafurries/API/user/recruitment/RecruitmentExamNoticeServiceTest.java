@@ -57,15 +57,18 @@ class RecruitmentExamNoticeServiceTest {
         verifyNoInteractions(repository);
     }
 
-    @Test void candidateCanReadOnlyScopedNotice() {
-        when(authz.resolve(authentication,11)).thenReturn(access(99,true,false));
-        when(decisions.candidateId(11,100L)).thenReturn(99);
-        when(repository.candidateNoticeExists(11,100,200,99)).thenReturn(true);
+    @SuppressWarnings("removal")
+    @Test void candidateAboveIntegerCacheCanReadOnlyScopedNotice() {
+        when(authz.resolve(authentication,11)).thenReturn(access(390,true,false));
+        when(decisions.candidateId(11,100L)).thenReturn(new Integer(390));
+        when(repository.candidateNoticeExists(11,100,200,390)).thenReturn(true);
+        assertTrue(service.candidate(authentication,11,100L).isEmpty());
+        verify(repository).candidate(11,100L,390);
         service.candidateRead(authentication,11,100L,200L);
-        verify(repository).markRead(11,200,99);
+        verify(repository).markRead(11,200,390);
         assertEquals(HttpStatus.NOT_FOUND,assertThrows(ResponseStatusException.class,
             ()->service.candidateRead(authentication,11,100L,201L)).getStatusCode());
-        verify(repository,never()).markRead(11,201,99);
+        verify(repository,never()).markRead(11,201,390);
     }
 
     @Test void staffRequiresActiveManagementCapability() {

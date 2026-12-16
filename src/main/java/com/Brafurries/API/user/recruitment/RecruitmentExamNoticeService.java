@@ -62,7 +62,7 @@ public class RecruitmentExamNoticeService {
         var access=authz.resolve(auth,communityId);
         if(!access.activeMember()) throw missing();
         Integer owner=decisions.candidateId(communityId,applicationId);
-        if(owner==null || owner!=access.user().getId()) throw missing();
+        if(owner==null || !owner.equals(access.user().getId())) throw missing();
         return owner;
     }
 

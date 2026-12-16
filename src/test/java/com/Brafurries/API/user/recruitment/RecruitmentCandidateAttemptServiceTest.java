@@ -320,6 +320,48 @@ class RecruitmentCandidateAttemptServiceTest {
         verify(grades,never()).grades(eq(11),eq(100L),eq(502L));
     }
 
+    // Force a distinct boxed instance regardless of the JVM's Integer cache range.
+    @SuppressWarnings("removal")
+    @Test void candidateAboveIntegerCacheCanDiscoverExamAndOwnScores() {
+        actor(390,true,false);
+        when(decisions.candidateId(11,100L)).thenReturn(new Integer(390));
+        var exam=new AvailableExam(100,501,"Prova",false);
+        when(repository.availableExams(11,100L,390)).thenReturn(List.of(exam));
+        when(repository.dbNow()).thenReturn(NOW);
+        when(grades.stage(11,100L,501L)).thenReturn(
+            new RecruitmentObjectiveGradeRepository.StageRef(80,390,"AUTO_EVALUATION"));
+        when(grades.policy(11,80,501)).thenReturn(
+            new RecruitmentObjectiveGradeRepository.GradePolicy(
+                new java.math.BigDecimal("70.00"),"BEST","AFTER_SUBMISSION"));
+        when(grades.scoreStages(11,100L,390)).thenReturn(List.of(
+            new RecruitmentObjectiveGradeRepository.ScoreStage(501,"Prova","AFTER_SUBMISSION",null)));
+        when(grades.grades(11,100L,501L)).thenReturn(List.of(
+            new RecruitmentObjectiveGradeRepository.Grade(
+                800,7,10,1,2,new java.math.BigDecimal("70.00"),true,NOW)));
+
+        assertEquals(List.of(exam),service.availableExams(auth,11,100L));
+        var numeric=service.ownScores(auth,11,100L,501L);
+        assertEquals(7,numeric.getFirst().earnedPoints());
+        var history=service.releasedScores(auth,11,100L);
+        assertEquals(501L,history.getFirst().stageId());
+        assertEquals(numeric,history.getFirst().scores());
+    }
+
+    @Test void candidateCannotReadForeignOrMissingApplicationAboveIntegerCache() {
+        actor(390,true,false);
+        when(decisions.candidateId(11,100L)).thenReturn(391);
+        when(decisions.candidateId(11,101L)).thenReturn(null);
+        for(long applicationId:List.of(100L,101L)) {
+            assertEquals(HttpStatus.NOT_FOUND,assertThrows(ResponseStatusException.class,
+                ()->service.availableExams(auth,11,applicationId)).getStatusCode());
+            assertEquals(HttpStatus.NOT_FOUND,assertThrows(ResponseStatusException.class,
+                ()->service.ownScores(auth,11,applicationId,501L)).getStatusCode());
+            assertEquals(HttpStatus.NOT_FOUND,assertThrows(ResponseStatusException.class,
+                ()->service.releasedScores(auth,11,applicationId)).getStatusCode());
+        }
+        verifyNoInteractions(repository,grades);
+    }
+
     @Test void foreignUserCannotReadReleasedGradeHistory() {
         actor(101,true,false);
         when(decisions.candidateId(11,100L)).thenReturn(99);

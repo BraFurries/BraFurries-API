@@ -84,7 +84,7 @@ public class RecruitmentExamReviewService {
         var actor=authorization.resolve(auth,communityId);
         if(!actor.activeMember()) throw missing();
         Integer owner=stages.candidateId(communityId,applicationId);
-        if(owner==null || owner!=actor.user().getId()) throw missing();
+        if(owner==null || !owner.equals(actor.user().getId())) throw missing();
         var found=reviews.appeal(communityId,applicationId,stageId,attemptId);
         if(found==null || found.candidateUserId()!=owner) throw missing();
         return new CandidateAppealStatus(attemptId,found.status(),found.requestedAt());
