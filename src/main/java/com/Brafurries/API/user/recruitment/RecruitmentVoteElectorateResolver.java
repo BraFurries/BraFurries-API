@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Internal roster resolution; never authenticates or authorizes the actual caller.
  * Snapshot creation must use a locked application-stage target and persist the
- * resolved roster in the same transaction. No runtime path is enabled here.
+ * resolved roster in the same transaction; see RecruitmentVoteLifecycle.
  */
 @Service
 public class RecruitmentVoteElectorateResolver {

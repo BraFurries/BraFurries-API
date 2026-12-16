@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Immutable snapshot storage only; callers must hold the application lock and
  * resolve eligibility using the canonical Community authorization service.
- * No runtime caller is enabled until the vote/assessment paths enforce this roster.
+ * Runtime access goes through {@link RecruitmentVoteLifecycle}.
  */
 @Repository
 @Transactional(propagation=Propagation.MANDATORY)
@@ -42,6 +42,18 @@ public class RecruitmentVoteElectorateRepository {
         if (headers.size()!=1 || headers.get(0)!=members.size())
             throw new IllegalStateException("Eleitorado persistido incompleto");
         return Optional.of(new Snapshot(Set.copyOf(members)));
+    }
+
+    /** Plain read: a snapshot exists for this stage and does not list the user. */
+    public boolean excludes(Integer communityId,long applicationId,long stageId,int userId) {
+        Integer count=jdbc.queryForObject(
+            "SELECT COUNT(*) FROM recruitment_vote_electorates e "
+                + "WHERE e.community_id=? AND e.application_id=? AND e.stage_id=? "
+                + "AND NOT EXISTS (SELECT 1 FROM recruitment_vote_electorate_members m "
+                + "WHERE m.community_id=e.community_id AND m.application_id=e.application_id "
+                + "AND m.stage_id=e.stage_id AND m.voter_user_id=?)",
+            Integer.class,communityId,applicationId,stageId,userId);
+        return count!=null && count>0;
     }
 
     /**

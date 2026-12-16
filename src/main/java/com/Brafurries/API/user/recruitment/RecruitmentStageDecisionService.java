@@ -25,17 +25,19 @@ public class RecruitmentStageDecisionService {
     private final RecruitmentStageDecisionRepository repository;
     private final CommunityAuditLogRepository audits;
     private final ObjectMapper json;
+    private final RecruitmentVoteLifecycle lifecycle;
 
     public RecruitmentStageDecisionService(
         RecruitmentFeatureGate gate, CommunityAuthorizationService authorization,
         RecruitmentStageDecisionRepository repository, CommunityAuditLogRepository audits,
-        ObjectMapper json
+        ObjectMapper json, RecruitmentVoteLifecycle lifecycle
     ) {
         this.gate = gate;
         this.authorization = authorization;
         this.repository = repository;
         this.audits = audits;
         this.json = json;
+        this.lifecycle = lifecycle;
     }
 
     public record DecisionRequest(String outcome, String reason) {}
@@ -164,6 +166,10 @@ public class RecruitmentStageDecisionService {
         log.setTargetType("RECRUITMENT_APPLICATION_STAGE");
         log.setTargetId(applicationId + ":" + stageId);
         audits.save(log);
+        if ("AWAITING_REVIEW".equals(transition.nextStageStatus())) {
+            lifecycle.stageOpened(communityId,applicationId,transition.nextStageId(),
+                application.versionId());
+        }
 
         // Return only privileged administrative state. Candidate read endpoints
         // intentionally remain RECEIVED until separate manual publication exists.

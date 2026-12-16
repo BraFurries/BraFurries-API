@@ -48,7 +48,7 @@ class RecruitmentStageVotingServiceTest {
 
     @BeforeEach void setup() {
         service=new RecruitmentStageVotingService(new RecruitmentFeatureGate(true,11),
-            authz,assessments,votes,decisions,finalizer,audits,new ObjectMapper());
+            authz,assessments,votes,decisions,finalizer,audits,new ObjectMapper(), org.mockito.Mockito.mock(RecruitmentVoteLifecycle.class));
     }
 
     private void actor(int userId,CommunityCapability cap) {

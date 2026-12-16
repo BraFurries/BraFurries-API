@@ -17,7 +17,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Separate immutable ballot from private technical assessment and final decision.
- * Only an explicit privileged consolidation can transition the application.
+ * The application transitions by privileged consolidation or, when enabled, by
+ * automatic closure of a definitive result over the frozen electorate.
  */
 @Service
 public class RecruitmentStageVotingService {
@@ -29,15 +30,16 @@ public class RecruitmentStageVotingService {
     private final RecruitmentStageDecisionService finalizer;
     private final CommunityAuditLogRepository audits;
     private final ObjectMapper json;
+    private final RecruitmentVoteLifecycle lifecycle;
 
     public RecruitmentStageVotingService(
         RecruitmentFeatureGate gate,CommunityAuthorizationService authz,
         RecruitmentHumanReviewRepository assessments,RecruitmentStageVoteRepository votes,
         RecruitmentStageDecisionRepository decisions,RecruitmentStageDecisionService finalizer,
-        CommunityAuditLogRepository audits,ObjectMapper json
+        CommunityAuditLogRepository audits,ObjectMapper json,RecruitmentVoteLifecycle lifecycle
     ) {
         this.gate=gate;this.authz=authz;this.assessments=assessments;this.votes=votes;
-        this.decisions=decisions;this.finalizer=finalizer;this.audits=audits;this.json=json;
+        this.decisions=decisions;this.finalizer=finalizer;this.audits=audits;this.json=json;this.lifecycle=lifecycle;
     }
 
     public record CastRequest(String choice) {}
@@ -62,6 +64,8 @@ public class RecruitmentStageVotingService {
         var target=requireTarget(communityId,applicationId,stageId,actor.user().getId());
         if (!assessments.assignedToStage(
             communityId,stageId,target.processVersionId(),actor.user().getId()))
+            throw missing();
+        if (lifecycle.hidden(communityId,applicationId,stageId,actor.user().getId()))
             throw missing();
         if (!"AWAITING_REVIEW".equals(target.stageStatus()) ||
             "AUTO_EVALUATION".equals(target.stageType())) {
@@ -116,6 +120,8 @@ public class RecruitmentStageVotingService {
         if (!assessments.assignedToStage(
             communityId,stageId,target.processVersionId(),actor.user().getId()))
             throw missing();
+        if (lifecycle.excluded(communityId,applicationId,stageId,actor.user().getId()))
+            throw missing();
         if (assessments.ownAssessment(
             communityId,applicationId,stageId,actor.user().getId())==null)
             throw conflict("Registre seu parecer antes de votar");
@@ -127,6 +133,7 @@ public class RecruitmentStageVotingService {
             throw conflict("Voto já registrado ou parecer indisponível");
         }
         audit(actor,"RECRUITMENT_BALLOT_CAST",applicationId+":"+stageId);
+        lifecycle.closeIfDefinitive(communityId,applicationId,stageId);
         return votes.own(communityId,applicationId,stageId,actor.user().getId());
     }
 

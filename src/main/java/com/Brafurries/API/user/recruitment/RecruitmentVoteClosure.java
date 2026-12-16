@@ -5,8 +5,8 @@ import java.util.Set;
 
 /**
  * Pure closure rule for a future persisted, immutable electorate per application stage.
- * A live reviewer assignment list is NOT an electorate snapshot. No caller should
- * enable automatic progression until the snapshot is stored and enforced at vote time.
+ * A live reviewer assignment list is NOT an electorate snapshot: callers must pass
+ * the stored one, which is also enforced at assessment and vote time.
  */
 final class RecruitmentVoteClosure {
     private RecruitmentVoteClosure() {}

@@ -41,7 +41,7 @@ class RecruitmentObjectiveStageFinalizationServiceTest {
 
     @BeforeEach void setup() {
         service=new RecruitmentObjectiveStageFinalizationService(
-            new RecruitmentFeatureGate(true,11),authorization,decisions,attempts,grades,audits);
+            new RecruitmentFeatureGate(true,11),authorization,decisions,attempts,grades,audits, org.mockito.Mockito.mock(RecruitmentVoteLifecycle.class));
     }
 
     void manager(int userId,boolean active) {

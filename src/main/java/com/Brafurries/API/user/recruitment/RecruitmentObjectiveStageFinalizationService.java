@@ -28,17 +28,19 @@ public class RecruitmentObjectiveStageFinalizationService {
     private final RecruitmentCandidateAttemptRepository attempts;
     private final RecruitmentObjectiveGradeRepository grades;
     private final CommunityAuditLogRepository audits;
+    private final RecruitmentVoteLifecycle lifecycle;
 
     public RecruitmentObjectiveStageFinalizationService(
         RecruitmentFeatureGate gate,CommunityAuthorizationService authorization,
         RecruitmentStageDecisionRepository decisions,
         RecruitmentCandidateAttemptRepository attempts,
         RecruitmentObjectiveGradeRepository grades,
-        CommunityAuditLogRepository audits
+        CommunityAuditLogRepository audits,
+        RecruitmentVoteLifecycle lifecycle
     ) {
         this.gate=gate;this.authorization=authorization;
         this.decisions=decisions;this.attempts=attempts;this.grades=grades;
-        this.audits=audits;
+        this.audits=audits;this.lifecycle=lifecycle;
     }
 
     public record Finalization(
@@ -174,6 +176,10 @@ public class RecruitmentObjectiveStageFinalizationService {
         event.setTargetType("RECRUITMENT_APPLICATION_STAGE");
         event.setTargetId(applicationId+":"+stageId);audits.save(event);
         }
+
+        if("AWAITING_REVIEW".equals(transition.nextStageStatus()))
+            lifecycle.stageOpened(communityId,applicationId,transition.nextStageId(),
+                application.versionId());
 
         return new Finalization(
             decisions.decision(communityId,applicationId,stageId),

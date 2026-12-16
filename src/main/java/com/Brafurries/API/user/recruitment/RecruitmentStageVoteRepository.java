@@ -73,6 +73,28 @@ public class RecruitmentStageVoteRepository {
         return new Tally(yes,no);
     }
 
+    /** Current reads for closure, keyed by voter; call under the application lock. */
+    public java.util.Map<Integer,String> lockedBallots(
+        Integer communityId,long applicationId,long stageId
+    ) {
+        var result=new java.util.HashMap<Integer,String>();
+        jdbc.query("SELECT voter_user_id,choice FROM recruitment_stage_votes "
+                + "WHERE community_id=? AND application_id=? AND stage_id=? FOR UPDATE",
+            (org.springframework.jdbc.core.RowCallbackHandler)
+                rs->result.put(rs.getInt(1),rs.getString(2)),
+            communityId,applicationId,stageId);
+        return result;
+    }
+
+    public java.util.Set<Integer> lockedAssessors(
+        Integer communityId,long applicationId,long stageId
+    ) {
+        return java.util.Set.copyOf(jdbc.query(
+            "SELECT evaluator_user_id FROM recruitment_stage_assessments "
+                + "WHERE community_id=? AND application_id=? AND stage_id=? FOR UPDATE",
+            (rs,n)->rs.getInt(1),communityId,applicationId,stageId));
+    }
+
     public Tally tally(Integer communityId,long applicationId,long stageId) {
         return jdbc.queryForObject(
             "SELECT COALESCE(SUM(CASE WHEN choice='APPROVE' THEN 1 ELSE 0 END),0), "

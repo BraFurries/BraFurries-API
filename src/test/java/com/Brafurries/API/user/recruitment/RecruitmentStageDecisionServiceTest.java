@@ -36,7 +36,7 @@ class RecruitmentStageDecisionServiceTest {
         service = new RecruitmentStageDecisionService(
             new RecruitmentFeatureGate(true,11),authz,repository,audits,
             new com.fasterxml.jackson.databind.ObjectMapper()
-        );
+        , org.mockito.Mockito.mock(RecruitmentVoteLifecycle.class));
     }
 
     private void manager(int userId, boolean active) {
