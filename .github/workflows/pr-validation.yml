@@ -295,6 +295,14 @@ jobs:
           path: .ci/recruitment-database
           persist-credentials: false
 
+      - name: Checkout pinned recruitment decision authorship migration (read only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: 084d23143ce4389f314152c4fc78d348ac0e4213
+          path: .ci/recruitment-decision-author-database
+          persist-credentials: false
+
       - name: Verify recruitment drafts JDBC with canonical baseline plus additive migration
         env:
           BRF_RECRUITMENT_JDBC_INTEGRATION: "true"
@@ -370,6 +378,10 @@ jobs:
           test "$(git -C .ci/coddy-presence-database rev-parse HEAD)" = "1d4d23b2ac3f02cd80da881b1daa508b5fb9c791"
           test -s "$presence_migration"
           cat "$presence_migration" >> src/test/resources/recruitment_schema.sql
+          test "$(git -C .ci/recruitment-decision-author-database rev-parse HEAD)" = "084d23143ce4389f314152c4fc78d348ac0e4213"
+          decision_author=".ci/recruitment-decision-author-database/flyway/sql/versioned/V20261215_001__recruitment_system_decision_author.sql"
+          test -s "$decision_author"
+          cat "$decision_author" >> src/test/resources/recruitment_schema.sql
           ./mvnw -B -Dtest=RecruitmentDraftJdbcMariaDbIntegrationTest,RecruitmentStageEditorJdbcMariaDbIntegrationTest,RecruitmentPublicationJdbcMariaDbIntegrationTest,RecruitmentCandidateJdbcMariaDbIntegrationTest,RecruitmentTrackingJdbcMariaDbIntegrationTest,RecruitmentHumanReviewJdbcMariaDbIntegrationTest,RecruitmentStageDecisionJdbcMariaDbIntegrationTest,RecruitmentDecisionPolicyJdbcMariaDbIntegrationTest,RecruitmentDecisionDeskJdbcMariaDbIntegrationTest,RecruitmentStageVotingJdbcMariaDbIntegrationTest,RecruitmentCandidateAttemptJdbcMariaDbIntegrationTest,RecruitmentObjectiveGradeJdbcMariaDbIntegrationTest test
 
   # Preserve the protected branch's existing required check name.
