@@ -30,12 +30,13 @@ class RecruitmentTrackingServiceTest {
     @Mock RecruitmentTrackingRepository repository;
     @Mock Authentication auth;
     @Mock CommunityAuditLogRepository audits;
+    @Mock RecruitmentCandidateAttemptRepository attempts;
 
     RecruitmentTrackingService service;
 
     @BeforeEach void setup() {
         service = new RecruitmentTrackingService(
-            new RecruitmentFeatureGate(true, 11), authorization, repository, new ObjectMapper(), audits
+            new RecruitmentFeatureGate(true, 11), authorization, repository, new ObjectMapper(), audits, attempts
         );
     }
 
@@ -175,6 +176,29 @@ class RecruitmentTrackingServiceTest {
             (CommunityAuditLog item) -> item.getAction().equals("RECRUITMENT_APPLICATION_VIEWED")
                 && item.getTargetId().equals("100")
         ));
+    }
+
+    @Test void exhaustedExamIsFlaggedInsteadOfWaitingForTheCandidate() {
+        when(authorization.requireCapability(auth,11,
+            CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS))
+            .thenReturn(actor(77,true,Set.of(CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS)));
+        when(repository.reviewById(11,100L)).thenReturn(
+            new ReviewQueueItem(100L,70L,80L,99,"Staff","IN_PROGRESS",Instant.now())
+        );
+        when(repository.canReview(11,100L,77)).thenReturn(true);
+        when(repository.stageProgress(11,100L,77)).thenReturn(List.of(
+            new StageProgress(503L,3,"Prova","AWAITING_CANDIDATE")
+        ));
+        var now=Instant.parse("2026-12-16T12:00:00Z");
+        when(attempts.policy(11,80L,503L)).thenReturn(
+            new RecruitmentCandidateAttemptRepository.Policy(1,600,null,false,null,false));
+        when(attempts.dbNow()).thenReturn(now);
+        when(attempts.attempts(11,100L,503L)).thenReturn(List.of(
+            new RecruitmentCandidateAttemptRepository.Attempt(
+                1L,100L,503L,1,"SUBMITTED",now.minusSeconds(60),now,now)));
+        assertTrue(service.reviewDetail(auth,11,100L).stageProgress().get(0).examClosed());
+        when(attempts.attempts(11,100L,503L)).thenReturn(List.of());
+        assertFalse(service.reviewDetail(auth,11,100L).stageProgress().get(0).examClosed());
     }
 
     @Test void broadCapabilityWithoutStageAssignmentCannotOpenAnswers() {

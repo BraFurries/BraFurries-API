@@ -44,7 +44,11 @@ public final class RecruitmentTrackingDtos {
 
     /** Read-only progress, not a grant to assess a stage. */
     public record StageProgress(Long stageId, int position, String publicName,
-        String internalStatus) {}
+        String internalStatus, boolean examClosed) {
+        public StageProgress(Long stageId, int position, String publicName, String internalStatus) {
+            this(stageId, position, publicName, internalStatus, false);
+        }
+    }
 
     /** Explicit allowlist: no answer keys, scoring configuration or staff questions. */
     public record AnswerOption(String id, String label) {}
