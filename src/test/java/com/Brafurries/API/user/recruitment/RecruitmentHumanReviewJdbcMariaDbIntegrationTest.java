@@ -104,6 +104,7 @@ class RecruitmentHumanReviewJdbcMariaDbIntegrationTest {
 
     @Test void designationIsRequiredAndCannotCrossCommunity() {
         assertFalse(repository.assignedToStage(981001,984001,983001,981002));
+        assertTrue(repository.assignedUserIds(981001,984001,983001).isEmpty());
         assertTrue(repository.eligiblePerson(981001,981002));
         assertFalse(repository.eligiblePerson(981001,981003));
         assertFalse(repository.eligiblePerson(981002,981002));
@@ -115,6 +116,9 @@ class RecruitmentHumanReviewJdbcMariaDbIntegrationTest {
         assertTrue(repository.assignedToStage(981001,984001,983001,981002));
         assertFalse(repository.assignedToStage(981001,984001,983001,981003));
         assertFalse(repository.assignedToStage(981001,984001,983999,981002));
+        assertEquals(java.util.Set.of(981002),repository.assignedUserIds(981001,984001,983001));
+        assertTrue(repository.assignedUserIds(981002,984001,983001).isEmpty());
+        assertTrue(repository.assignedUserIds(981001,984001,983999).isEmpty());
         assertEquals(1, repository.assignments(981001,984001).size());
         assertTrue(repository.remove(981001,984001,id));
         assertFalse(repository.assignedToStage(981001,984001,983001,981002));
@@ -137,11 +141,16 @@ class RecruitmentHumanReviewJdbcMariaDbIntegrationTest {
                 + "VALUES (981001,991001,981002)"
         );
         assertTrue(repository.assignedToStage(981001,984001,983001,981002));
+        assertEquals(java.util.Set.of(981002),repository.assignedUserIds(981001,984001,983001));
+        var individual = repository.assign(981001,stage,981002,null,981002);
+        assertEquals(java.util.Set.of(981002),repository.assignedUserIds(981001,984001,983001));
+        repository.remove(981001,984001,individual);
         jdbc.update(
             "UPDATE community_team_roles SET active=0 "
                 + "WHERE community_id=981001 AND id=991001"
         );
         assertFalse(repository.assignedToStage(981001,984001,983001,981002));
+        assertTrue(repository.assignedUserIds(981001,984001,983001).isEmpty());
         assertThrows(DataIntegrityViolationException.class, () ->
             repository.assign(981001,stage,null,991002,981002)
         );
