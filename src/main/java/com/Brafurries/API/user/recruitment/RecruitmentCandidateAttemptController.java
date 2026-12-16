@@ -9,8 +9,11 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/user/me/communities/{communityId}/recruitment/applications/{applicationId}/stages/{stageId}/attempts")
 public class RecruitmentCandidateAttemptController {
     private final RecruitmentCandidateAttemptService service;
-    public RecruitmentCandidateAttemptController(RecruitmentCandidateAttemptService service) {
-        this.service=service;
+    private final RecruitmentObjectiveAutoProgression progression;
+    public RecruitmentCandidateAttemptController(
+        RecruitmentCandidateAttemptService service,RecruitmentObjectiveAutoProgression progression
+    ) {
+        this.service=service;this.progression=progression;
     }
     @GetMapping("/scores")
     public java.util.List<PublicScore> scores(
@@ -63,7 +66,11 @@ public class RecruitmentCandidateAttemptController {
         Authentication auth,@PathVariable Integer communityId,
         @PathVariable Long applicationId,@PathVariable Long stageId,
         @PathVariable Long attemptId,@RequestBody SubmitRequest request
-    ) { return service.submit(auth,communityId,applicationId,stageId,attemptId,request); }
+    ) {
+        var receipt=service.submit(auth,communityId,applicationId,stageId,attemptId,request);
+        progression.afterSubmission(communityId,applicationId,stageId);
+        return receipt;
+    }
 }
 
 @RestController

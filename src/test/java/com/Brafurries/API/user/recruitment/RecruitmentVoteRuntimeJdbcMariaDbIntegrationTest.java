@@ -66,7 +66,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
     RecruitmentStageDeciderService.class,RecruitmentDeciderAccess.class,
     RecruitmentDecisionDeskRepository.class,RecruitmentDecisionDeskService.class,
     RecruitmentPendingDecisionRepository.class,RecruitmentPendingDecisionService.class,
-    RecruitmentPendingReviewRepository.class,RecruitmentPendingReviewService.class})
+    RecruitmentPendingReviewRepository.class,RecruitmentPendingReviewService.class,
+    RecruitmentCandidateAttemptRepository.class,RecruitmentObjectiveGradeRepository.class})
 class RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest {
     @Container @ServiceConnection
     static MariaDBContainer<?> database=new MariaDBContainer<>("mariadb:10.6.28")
@@ -391,5 +392,22 @@ class RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest {
         vote(a);
         assertEquals(List.of(),owedBy(a));
         assertEquals(assess,owedBy(b));
+    }
+
+    @Test void closedExamWaitsForAPersonInThePendingQueue() {
+        jdbc.update("UPDATE recruitment_stages SET stage_type='AUTO_EVALUATION' "
+            + "WHERE community_id=? AND id=?",tenant,first);
+        jdbc.update("UPDATE recruitment_application_stages SET status='AWAITING_CANDIDATE' "
+            + "WHERE community_id=? AND application_id=? AND stage_id=?",tenant,application,first);
+        jdbc.update("INSERT INTO recruitment_stage_attempt_policies "
+            + "(community_id,process_version_id,stage_id,max_attempts,time_limit_seconds,deadline_at) "
+            + "VALUES (?,?,?,1,600,UTC_TIMESTAMP(6)+INTERVAL 1 DAY)",tenant,application,first);
+        assertEquals(0,pendingFor(a));
+        jdbc.update("UPDATE recruitment_stage_attempt_policies "
+            + "SET deadline_at=UTC_TIMESTAMP(6)-INTERVAL 1 DAY "
+            + "WHERE community_id=? AND stage_id=?",tenant,first);
+        assertEquals(1,pendingFor(a));
+        assertTrue(pendingQueue.pending(as(a),tenant,null).items().get(0).objective());
+        assertEquals(0,pendingFor(b));
     }
 }

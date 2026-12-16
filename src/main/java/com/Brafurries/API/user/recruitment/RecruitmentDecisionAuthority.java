@@ -30,11 +30,15 @@ public class RecruitmentDecisionAuthority {
         this.deciders=deciders;this.enabled=enabled;
     }
 
+    public boolean designatedOnly(Integer communityId,Long stageId) {
+        return enabled && stageId!=null && deciders.configured(communityId,stageId);
+    }
+
     public CommunityAuthorizationService.CommunityAccessContext require(
         Authentication auth,Integer communityId,Long stageId
     ) {
         gate.requireEnabledFor(communityId);
-        boolean designatedOnly=enabled && stageId!=null && deciders.configured(communityId,stageId);
+        boolean designatedOnly=designatedOnly(communityId,stageId);
         var actor=authorization.requireCapability(auth,communityId,designatedOnly
             ? CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS
             : CommunityCapability.RECRUITMENT_MANAGE_PROCESSES);

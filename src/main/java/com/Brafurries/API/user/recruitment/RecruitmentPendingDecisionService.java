@@ -15,8 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * Exceptions only: stages that are ready and depend on a person. Objective
- * stages awaiting manual consolidation are not listed here yet.
+ * Exceptions only: stages that are ready and depend on a person, including
+ * closed exams that nothing has consolidated.
  */
 @Service
 public class RecruitmentPendingDecisionService {
@@ -28,23 +28,29 @@ public class RecruitmentPendingDecisionService {
     private final ObjectMapper json;
     private final boolean designations;
     private final boolean closure;
+    private final RecruitmentCandidateAttemptRepository attempts;
+    private final RecruitmentObjectiveGradeRepository grades;
 
     public RecruitmentPendingDecisionService(
         RecruitmentFeatureGate gate,CommunityAuthorizationService authorization,
         RecruitmentPendingDecisionRepository repository,CommunityAuditLogRepository audits,
         ObjectMapper json,
+        RecruitmentCandidateAttemptRepository attempts,
+        RecruitmentObjectiveGradeRepository grades,
         @Value("${app.recruitment.final-deciders.enabled:false}") boolean designations,
         @Value("${app.recruitment.vote-electorate.enabled:false}") boolean electorate,
         @Value("${app.recruitment.vote-closure.enabled:false}") boolean closure
     ) {
         this.gate=gate;this.authorization=authorization;this.repository=repository;
         this.audits=audits;this.json=json;this.designations=designations;
+        this.attempts=attempts;this.grades=grades;
         this.closure=electorate && closure;
     }
 
     public record Pending(
         long applicationId,long processId,String processTitle,int candidateUserId,
-        String candidateName,long stageId,String stageName,Instant submittedAt
+        String candidateName,long stageId,String stageName,Instant submittedAt,
+        boolean objective
     ) {}
     /** A page may hold fewer items than scanned; follow nextBeforeId until it is null. */
     public record Page(List<Pending> items,Long nextBeforeId) {}
@@ -64,9 +70,10 @@ public class RecruitmentPendingDecisionService {
                 "Sem permissão para decidir candidaturas");
         var rows=repository.page(communityId,actor.user().getId(),manager,
             designations,closure,beforeId,PAGE);
-        var items=rows.stream().filter(this::ready).map(r->new Pending(
+        var now=attempts.dbNow();
+        var items=rows.stream().filter(r->ready(communityId,r,now)).map(r->new Pending(
             r.applicationId(),r.processId(),r.processTitle(),r.candidateUserId(),
-            r.candidateName(),r.stageId(),r.stageName(),r.submittedAt())).toList();
+            r.candidateName(),r.stageId(),r.stageName(),r.submittedAt(),r.objective())).toList();
         var event=new CommunityAuditLog();
         event.setCommunity(actor.community());event.setActorUser(actor.user());
         event.setAction("RECRUITMENT_PENDING_DECISIONS_VIEWED");
@@ -76,7 +83,17 @@ public class RecruitmentPendingDecisionService {
             rows.size()<PAGE ? null : rows.get(rows.size()-1).applicationId());
     }
 
-    private boolean ready(RecruitmentPendingDecisionRepository.Row row) {
+    private boolean ready(Integer communityId,
+        RecruitmentPendingDecisionRepository.Row row,Instant now) {
+        if (row.objective()) {
+            // Same rule the finalization enforces: no opportunity left and all graded.
+            var window=RecruitmentExamWindow.inspect(
+                attempts.policy(communityId,row.versionId(),row.stageId()),
+                attempts.attempts(communityId,row.applicationId(),row.stageId()),now);
+            return window.closure(grades.grades(
+                communityId,row.applicationId(),row.stageId()).size())
+                ==RecruitmentExamWindow.Closure.READY;
+        }
         var policy=RecruitmentDecisionPolicy.parse(json,row.policyJson());
         if (row.assessments()<policy.minimumAssessments()) return false;
         if (policy.decisionMode()!=RecruitmentDecisionPolicy.DecisionMode.AUTOMATIC_VOTE)
