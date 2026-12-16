@@ -1,5 +1,6 @@
 package com.Brafurries.API.user.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -21,7 +22,13 @@ public final class CommunityActivityDtos {
         ActivityTarget target,
         ActivityDetails details,
         boolean systemGenerated
-    ) {}
+    ) {
+        /** Persisted author, distinct from the legacy automatic-action flag. */
+        @JsonProperty("actorType")
+        public String actorType() {
+            return actor == null || actor.userId() == null ? "SYSTEM" : "HUMAN";
+        }
+    }
 
     public record ActivityActor(
         Integer userId,

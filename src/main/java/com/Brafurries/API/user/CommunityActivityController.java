@@ -33,7 +33,8 @@ public class CommunityActivityController {
         @RequestParam(required = false) String from,
         @RequestParam(required = false) String to,
         @RequestParam(required = false) String cursor,
-        @RequestParam(defaultValue = "30") String limit
+        @RequestParam(defaultValue = "30") String limit,
+        @RequestParam(defaultValue = "false") boolean systemOnly
     ) {
         return service.list(
             authentication,
@@ -43,7 +44,8 @@ public class CommunityActivityController {
             parseDateTime(from, "from"),
             parseDateTime(to, "to"),
             cursor,
-            parseLimit(limit)
+            parseLimit(limit),
+            systemOnly
         );
     }
 

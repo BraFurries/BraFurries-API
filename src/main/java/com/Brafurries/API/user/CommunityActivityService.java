@@ -110,9 +110,21 @@ public class CommunityActivityService {
         String cursor,
         int limit
     ) {
+        return list(authentication, communityId, category, actorUserId, from, to, cursor, limit, false);
+    }
+
+    @Transactional(readOnly = true)
+    public ActivityPage list(
+        Authentication authentication, Integer communityId, String category,
+        Integer actorUserId, LocalDateTime from, LocalDateTime to, String cursor,
+        int limit, boolean systemOnly
+    ) {
         CommunityAuthorizationService.CommunityAccessContext actor =
             requireAuditAccess(authentication, communityId);
         validatePeriod(from, to);
+        if (systemOnly && actorUserId != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Filtros de autoria incompatíveis");
+        }
 
         int normalizedLimit = limit <= 0 ? DEFAULT_LIMIT : Math.min(limit, MAX_LIMIT);
         CursorPosition position = decodeCursor(cursor);
@@ -128,6 +140,7 @@ public class CommunityActivityService {
             categoryFilter.mode(),
             categoryFilter.actions(),
             KNOWN_ACTIONS,
+            systemOnly,
             PageRequest.of(0, normalizedLimit + 1)
         );
 
@@ -267,13 +280,12 @@ public class CommunityActivityService {
         ActivityCategory category = definition == null
             ? ActivityCategory.OTHER
             : definition.category();
-        boolean systemGenerated = definition != null && definition.systemGenerated();
+        User author = row.getActorUser();
+        boolean systemGenerated = author == null || (definition != null && definition.systemGenerated());
 
-        ActivityActor actor = new ActivityActor(
-            row.getActorUser().getId(),
-            displayName(row.getActorUser()),
-            row.getActorUser().getProfileImageUrl()
-        );
+        ActivityActor actor = author == null
+            ? new ActivityActor(null, "Sistema", null)
+            : new ActivityActor(author.getId(), displayName(author), author.getProfileImageUrl());
 
         JsonNode metadata = resolution.metadataByAuditId()
             .getOrDefault(row.getId(), objectMapper.createObjectNode());

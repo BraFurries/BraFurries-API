@@ -74,7 +74,7 @@ class CommunityActivityServiceTest {
         when(authorization.resolve(auth, 10)).thenReturn(context(owner, true, false));
         when(auditLogs.findCommunityActivity(
             eq(10), isNull(), isNull(), isNull(), isNull(), isNull(),
-            eq("ALL"), anyCollection(), anyCollection(), any(Pageable.class)
+            eq("ALL"), anyCollection(), anyCollection(), eq(false), any(Pageable.class)
         )).thenReturn(List.of());
 
         ActivityPage page = service.list(auth, 10, null, null, null, null, null, 30);
@@ -88,7 +88,7 @@ class CommunityActivityServiceTest {
         when(authorization.resolve(auth, 10)).thenReturn(context(admin, false, true));
         when(auditLogs.findCommunityActivity(
             eq(10), isNull(), isNull(), isNull(), isNull(), isNull(),
-            eq("ALL"), anyCollection(), anyCollection(), any(Pageable.class)
+            eq("ALL"), anyCollection(), anyCollection(), eq(false), any(Pageable.class)
         )).thenReturn(List.of());
 
         ActivityPage page = service.list(auth, 10, null, null, null, null, null, 30);
@@ -136,7 +136,7 @@ class CommunityActivityServiceTest {
 
         when(auditLogs.findCommunityActivity(
             eq(10), isNull(), isNull(), isNull(), isNull(), isNull(),
-            eq("ALL"), anyCollection(), anyCollection(), any(Pageable.class)
+            eq("ALL"), anyCollection(), anyCollection(), eq(false), any(Pageable.class)
         )).thenReturn(List.of(third, second, first));
 
         ActivityPage firstPage = service.list(auth, 10, null, null, null, null, null, 2);
@@ -147,7 +147,7 @@ class CommunityActivityServiceTest {
 
         when(auditLogs.findCommunityActivity(
             eq(10), isNull(), isNull(), isNull(), eq(t2), eq(102L),
-            eq("ALL"), anyCollection(), anyCollection(), any(Pageable.class)
+            eq("ALL"), anyCollection(), anyCollection(), eq(false), any(Pageable.class)
         )).thenReturn(List.of(first));
 
         ActivityPage nextPage = service.list(
@@ -166,7 +166,7 @@ class CommunityActivityServiceTest {
 
         when(auditLogs.findCommunityActivity(
             eq(10), eq(2), eq(from), eq(to), isNull(), isNull(),
-            eq("INCLUDE"), anyCollection(), anyCollection(), any(Pageable.class)
+            eq("INCLUDE"), anyCollection(), anyCollection(), eq(false), any(Pageable.class)
         )).thenReturn(List.of());
 
         service.list(auth, 10, "team", 2, from, to, null, 30);
@@ -175,7 +175,7 @@ class CommunityActivityServiceTest {
         ArgumentCaptor<Collection<String>> actions = ArgumentCaptor.forClass(Collection.class);
         verify(auditLogs).findCommunityActivity(
             eq(10), eq(2), eq(from), eq(to), isNull(), isNull(),
-            eq("INCLUDE"), actions.capture(), anyCollection(), any(Pageable.class)
+            eq("INCLUDE"), actions.capture(), anyCollection(), eq(false), any(Pageable.class)
         );
         assertTrue(actions.getValue().contains("TEAM_ROLE_CREATED"));
         assertTrue(actions.getValue().contains("TEAM_MEMBER_ASSIGNED"));
@@ -190,7 +190,7 @@ class CommunityActivityServiceTest {
         );
         when(auditLogs.findCommunityActivity(
             eq(10), isNull(), isNull(), isNull(), isNull(), isNull(),
-            eq("ALL"), anyCollection(), anyCollection(), any(Pageable.class)
+            eq("ALL"), anyCollection(), anyCollection(), eq(false), any(Pageable.class)
         )).thenReturn(List.of(row));
 
         CommunityTeamRole role = new CommunityTeamRole();
@@ -215,7 +215,7 @@ class CommunityActivityServiceTest {
         );
         when(auditLogs.findCommunityActivity(
             eq(10), isNull(), isNull(), isNull(), isNull(), isNull(),
-            eq("ALL"), anyCollection(), anyCollection(), any(Pageable.class)
+            eq("ALL"), anyCollection(), anyCollection(), eq(false), any(Pageable.class)
         )).thenReturn(List.of(row));
         when(roles.findByCommunityAndIdInOrderByNameAsc(eq(community), anyCollection()))
             .thenReturn(List.of());
@@ -238,7 +238,7 @@ class CommunityActivityServiceTest {
         );
         when(auditLogs.findCommunityActivity(
             eq(10), isNull(), isNull(), isNull(), isNull(), isNull(),
-            eq("ALL"), anyCollection(), anyCollection(), any(Pageable.class)
+            eq("ALL"), anyCollection(), anyCollection(), eq(false), any(Pageable.class)
         )).thenReturn(List.of(row));
         when(memberships.findAllByCommunityIdAndUserIdIn(eq(10), anyCollection()))
             .thenReturn(List.of(membership(member)));
@@ -266,7 +266,7 @@ class CommunityActivityServiceTest {
         );
         when(auditLogs.findCommunityActivity(
             eq(10), isNull(), isNull(), isNull(), isNull(), isNull(),
-            eq("ALL"), anyCollection(), anyCollection(), any(Pageable.class)
+            eq("ALL"), anyCollection(), anyCollection(), eq(false), any(Pageable.class)
         )).thenReturn(List.of(row));
 
         ActivityPage page = service.list(auth, 10, null, null, null, null, null, 30);
@@ -319,6 +319,43 @@ class CommunityActivityServiceTest {
         );
         assertEquals(HttpStatus.BAD_REQUEST, cursorError.getStatusCode());
 
+        verifyNoInteractions(auditLogs);
+    }
+
+    @Test
+    void systemAuthorIsVisibleWithoutPretendingToBeAUser() {
+        when(authorization.resolve(auth, 10)).thenReturn(context(owner, true, false));
+        CommunityAuditLog row = audit(301L, "FUTURE_AUTOMATION", null, null, null, LocalDateTime.now());
+        row.setActorUser(null);
+        when(auditLogs.findCommunityActivity(eq(10), isNull(), isNull(), isNull(), isNull(), isNull(),
+            eq("ALL"), anyCollection(), anyCollection(), eq(true), any(Pageable.class)))
+            .thenReturn(List.of(row));
+        var event = service.list(auth, 10, null, null, null, null, null, 30, true).items().getFirst();
+        assertEquals("SYSTEM", event.actorType());
+        assertNull(event.actor().userId());
+        assertEquals("Sistema", event.actor().displayName());
+        assertTrue(event.systemGenerated());
+    }
+
+    @Test
+    void systemActionWithHistoricalHumanAuthorPreservesIdentity() {
+        when(authorization.resolve(auth, 10)).thenReturn(context(owner, true, false));
+        var row = audit(302L, "COMMUNITY_OWNER_SYNCHRONIZED", null, null, null, LocalDateTime.now());
+        when(auditLogs.findCommunityActivity(eq(10), isNull(), isNull(), isNull(), isNull(), isNull(),
+            eq("ALL"), anyCollection(), anyCollection(), eq(false), any(Pageable.class)))
+            .thenReturn(List.of(row));
+        var event = service.list(auth, 10, null, null, null, null, null, 30).items().getFirst();
+        assertEquals("HUMAN", event.actorType());
+        assertEquals(owner.getId(), event.actor().userId());
+        assertTrue(event.systemGenerated());
+    }
+
+    @Test
+    void mutuallyExclusiveAuthorFiltersAreRejected() {
+        when(authorization.resolve(auth, 10)).thenReturn(context(owner, true, false));
+        var error = assertThrows(ResponseStatusException.class,
+            () -> service.list(auth, 10, null, 2, null, null, null, 30, true));
+        assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
         verifyNoInteractions(auditLogs);
     }
 
