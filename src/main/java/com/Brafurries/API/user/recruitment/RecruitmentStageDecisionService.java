@@ -153,30 +153,8 @@ public class RecruitmentStageDecisionService {
             throw conflict("Etapa modificada concorrentemente");
         }
 
-        Long nextId = null;
-        String nextStatus = null;
-        String applicationStatus = "IN_PROGRESS";
-        if ("REJECT".equals(request.outcome())) {
-            repository.blockRemaining(communityId,applicationId);
-            applicationStatus = "AWAITING_PUBLICATION";
-        } else if (selected == stages.size()-1) {
-            applicationStatus = "AWAITING_PUBLICATION";
-        } else {
-            var next = stages.get(selected+1);
-            nextId = next.id();
-            // Candidate-answer and automatic stages MUST NOT silently skip their
-            // candidate work; subsequent endpoints will explicitly unlock those.
-            nextStatus = "AUTO_EVALUATION".equals(next.type()) ||
-                (next.candidateFormJson() != null && !next.candidateFormJson().isBlank())
-                ? "AWAITING_CANDIDATE" : "AWAITING_REVIEW";
-            if (!repository.advance(communityId,applicationId,next.id(),nextStatus)) {
-                throw conflict("Próxima etapa modificada concorrentemente");
-            }
-        }
-        if (!"IN_PROGRESS".equals(applicationStatus) &&
-            !repository.setApplicationStatus(communityId,applicationId,applicationStatus)) {
-            throw conflict("Candidatura modificada concorrentemente");
-        }
+        var transition = RecruitmentStageProgression.afterDecision(
+            repository, communityId, applicationId, stages, selected, request.outcome());
 
         var log = new CommunityAuditLog();
         log.setCommunity(actor.community());
@@ -191,7 +169,7 @@ public class RecruitmentStageDecisionService {
         // intentionally remain RECEIVED until separate manual publication exists.
         return new DecisionReceipt(
             repository.decision(communityId,applicationId,stageId),
-            applicationStatus,nextId,nextStatus
+            transition.applicationStatus(),transition.nextStageId(),transition.nextStageStatus()
         );
     }
 
