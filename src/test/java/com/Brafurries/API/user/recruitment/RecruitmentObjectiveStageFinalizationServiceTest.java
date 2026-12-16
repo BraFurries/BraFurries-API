@@ -103,6 +103,29 @@ class RecruitmentObjectiveStageFinalizationServiceTest {
         verify(audits,never()).save(any());
     }
 
+    @Test void systemDoesNotRejectIntermediateStageBeforeFinalPolicyExists() {
+        ready(1,null,true,List.of(submission(800,1)),List.of(grade(800,50,100,false)),true);
+        assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,
+            ()->service.finalizeSystemStage(11,APPLICATION,STAGE)).getStatusCode());
+        verify(decisions,never()).insertSystemObjectiveDecision(anyInt(),anyLong(),anyLong(),anyString(),anyString(),any());
+        verify(decisions,never()).completeObjective(anyInt(),anyLong(),anyLong());
+        verifyNoInteractions(audits);
+    }
+
+    @Test void systemFailsWhenAuditCannotBePersisted() {
+        ready(1,null,true,List.of(submission(800,1)),List.of(grade(800,90,100,true)),true);
+        when(audits.insertSystemEvent(11,"RECRUITMENT_OBJECTIVE_STAGE_FINALIZED",
+            "RECRUITMENT_APPLICATION_STAGE","100:501")).thenReturn(0);
+        assertThrows(IllegalStateException.class,()->service.finalizeSystemStage(11,APPLICATION,STAGE));
+        verify(audits,never()).save(any());
+    }
+
+    @Test void systemGateRejectsOtherCommunityBeforeReads() {
+        assertEquals(HttpStatus.NOT_FOUND,assertThrows(ResponseStatusException.class,
+            ()->service.finalizeSystemStage(12,APPLICATION,STAGE)).getStatusCode());
+        verifyNoInteractions(authorization,decisions,attempts,grades,audits);
+    }
+
     @Test void systemDoesNotConcludeFinalStage() {
         ready(1,null,true,List.of(submission(800,1)),List.of(grade(800,90,100,true)),false);
         assertThrows(ResponseStatusException.class,()->service.finalizeSystemStage(11,APPLICATION,STAGE));
