@@ -65,7 +65,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
     RecruitmentDecisionAuthority.class,RecruitmentStageDeciderRepository.class,
     RecruitmentStageDeciderService.class,RecruitmentDeciderAccess.class,
     RecruitmentDecisionDeskRepository.class,RecruitmentDecisionDeskService.class,
-    RecruitmentPendingDecisionRepository.class,RecruitmentPendingDecisionService.class})
+    RecruitmentPendingDecisionRepository.class,RecruitmentPendingDecisionService.class,
+    RecruitmentPendingReviewRepository.class,RecruitmentPendingReviewService.class})
 class RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest {
     @Container @ServiceConnection
     static MariaDBContainer<?> database=new MariaDBContainer<>("mariadb:10.6.28")
@@ -92,6 +93,7 @@ class RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest {
     @Autowired RecruitmentStageDeciderService deciderConfig;
     @Autowired RecruitmentDecisionDeskService desk;
     @Autowired RecruitmentPendingDecisionService pendingQueue;
+    @Autowired RecruitmentPendingReviewService reviewQueue;
     @MockitoBean CommunityAuthorizationService authorization;
     @MockitoBean RecruitmentFeatureGate gate;
 
@@ -367,5 +369,27 @@ class RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest {
         assertEquals(1,desk.evidence(as(c),tenant,process,application,first).assessments().size());
         assertThrows(ResponseStatusException.class,()->
             desk.evidence(as(c),tenant,process,application,second));
+    }
+
+    private List<RecruitmentPendingReviewService.Action> owedBy(int user) {
+        return reviewQueue.pending(as(user),tenant,null).items().stream()
+            .map(RecruitmentPendingReviewService.Pending::action).toList();
+    }
+
+    @Test void reviewerQueueFollowsAssessmentThenBallot() {
+        var assess=List.of(RecruitmentPendingReviewService.Action.ASSESS);
+        assertEquals(assess,owedBy(a));
+        assertEquals(List.of(),owedBy(candidate));
+        assertEquals(List.of(),owedBy(outsider));
+        // Designated after the electorate was frozen: not part of this case.
+        jdbc.update("INSERT INTO recruitment_stage_reviewers "
+            + "(community_id,process_version_id,stage_id,user_id,created_by_user_id) "
+            + "VALUES (?,?,?,?,?)",tenant,application,first,outsider,a);
+        assertEquals(List.of(),owedBy(outsider));
+        assess(a);
+        assertEquals(List.of(RecruitmentPendingReviewService.Action.VOTE),owedBy(a));
+        vote(a);
+        assertEquals(List.of(),owedBy(a));
+        assertEquals(assess,owedBy(b));
     }
 }
