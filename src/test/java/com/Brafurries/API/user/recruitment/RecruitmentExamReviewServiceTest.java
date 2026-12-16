@@ -89,6 +89,26 @@ class RecruitmentExamReviewServiceTest {
             "PENDING",now.minusSeconds(30),null,null,null);
     }
 
+    @SuppressWarnings("removal")
+    @Test void candidateAboveIntegerCacheCanRevisitOwnAppealOnly() {
+        var community=new Community();community.setId(11);
+        var user=new User();user.setId(390);
+        when(authz.resolve(auth,11)).thenReturn(
+            new CommunityAuthorizationService.CommunityAccessContext(
+                community,user,false,false,true,Set.of(),List.of(),Map.of(),Set.of()));
+        when(stages.candidateId(11,100L)).thenReturn(new Integer(390));
+        when(stages.candidateId(11,101L)).thenReturn(391);
+        when(reviews.appeal(11,100,501,800)).thenReturn(new Appeal(
+            800,100,501,390,reason,"PENDING",now,null,null,null));
+
+        var result=service.candidateAppeal(auth,11,100L,501L,800L);
+        assertEquals("PENDING",result.status());
+        assertEquals(800L,result.attemptId());
+        assertEquals(HttpStatus.NOT_FOUND,assertThrows(ResponseStatusException.class,
+            ()->service.candidateAppeal(auth,11,101L,501L,800L)).getStatusCode());
+        verify(reviews,never()).appeal(11,101L,501L,800L);
+    }
+
     @Test void candidateCanRequestTechnicalAppealWithoutStaffDecision() {
         var community=new Community();community.setId(11);
         var user=new User();user.setId(99);

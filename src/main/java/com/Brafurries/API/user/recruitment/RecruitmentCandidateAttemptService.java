@@ -282,7 +282,7 @@ public class RecruitmentCandidateAttemptService {
         var actor=candidate(auth,communityId);
         if(applicationId==null||applicationId<=0) throw bad("Candidatura inválida");
         Integer owner=decisions.candidateId(communityId,applicationId);
-        if(owner==null || owner!=actor.user().getId()) throw missing();
+        if(owner==null || !owner.equals(actor.user().getId())) throw missing();
         return repository.availableExams(communityId,applicationId,actor.user().getId());
     }
 
@@ -292,7 +292,7 @@ public class RecruitmentCandidateAttemptService {
         var actor=candidate(auth,communityId);
         validateIds(applicationId,stageId);
         Integer owner=decisions.candidateId(communityId,applicationId);
-        if(owner==null || owner!=actor.user().getId()) throw missing();
+        if(owner==null || !owner.equals(actor.user().getId())) throw missing();
         var stage=grades.stage(communityId,applicationId,stageId);
         if(stage==null || !"AUTO_EVALUATION".equals(stage.type())) throw missing();
         var grading=grades.policy(communityId,stage.versionId(),stageId);
@@ -313,7 +313,7 @@ public class RecruitmentCandidateAttemptService {
         var actor=candidate(auth,communityId);
         if(applicationId==null || applicationId<=0) throw bad("Candidatura inválida");
         Integer owner=decisions.candidateId(communityId,applicationId);
-        if(owner==null || owner!=actor.user().getId()) throw missing();
+        if(owner==null || !owner.equals(actor.user().getId())) throw missing();
         var now=repository.dbNow();
         var visible=grades.scoreStages(communityId,applicationId,actor.user().getId())
             .stream()
