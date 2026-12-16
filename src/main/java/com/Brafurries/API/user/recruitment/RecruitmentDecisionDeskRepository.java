@@ -71,7 +71,7 @@ public class RecruitmentDecisionDeskRepository {
         long stageId,int position,String publicName,String stageType,
         String internalStatus,String policyJson,int assessmentCount,
         String decisionOutcome,String decisionReason,Integer decidedByUserId,
-        Instant decidedAt
+        Instant decidedAt,String decisionSource,String decisionActorType
     ) {}
 
     /** All stage statuses are useful to manager; only current/completed stage evidence is available. */
@@ -82,7 +82,9 @@ public class RecruitmentDecisionDeskRepository {
                 + "(SELECT COUNT(*) FROM recruitment_stage_assessments r "
                 + "WHERE r.community_id=ras.community_id "
                 + "AND r.application_id=ras.application_id AND r.stage_id=ras.stage_id),"
-                + "d.outcome,d.reason,d.decided_by_user_id,d.decided_at "
+                + "d.outcome,d.reason,d.decided_by_user_id,d.decided_at,d.decision_source,"
+                + "CASE WHEN d.id IS NULL THEN NULL WHEN d.decided_by_user_id IS NULL "
+                + "THEN 'SYSTEM' ELSE 'HUMAN' END " // Compatible with the legacy schema
                 + "FROM recruitment_application_stages ras "
                 + "JOIN recruitment_stages s ON s.community_id=ras.community_id "
                 + "AND s.id=ras.stage_id AND s.process_version_id=ras.process_version_id "
@@ -93,8 +95,8 @@ public class RecruitmentDecisionDeskRepository {
                 + "AND ras.process_version_id=? ORDER BY s.position,s.id",
             (rs,n)->new StageRecord(rs.getLong(1),rs.getInt(2),rs.getString(3),
                 rs.getString(4),rs.getString(5),rs.getString(6),rs.getInt(7),
-                rs.getString(8),rs.getString(9),(Integer)rs.getObject(10),
-                utc(rs.getObject(11,LocalDateTime.class))),
+                rs.getString(8),rs.getString(9),rs.getObject(10,Integer.class),
+                utc(rs.getObject(11,LocalDateTime.class)),rs.getString(12),rs.getString(13)),
             communityId,applicationId,versionId
         );
     }
