@@ -42,7 +42,8 @@ public class RecruitmentDecisionDeskService {
     public record StageSummary(
         long stageId,int position,String publicName,String stageType,String internalStatus,
         int assessmentCount,RecruitmentDecisionPolicy policy,
-        String decisionOutcome,String decisionReason,Integer decidedByUserId,Instant decidedAt
+        String decisionOutcome,String decisionReason,Integer decidedByUserId,Instant decidedAt,
+        String decisionSource,String decisionActorType
     ) {}
     public record ApplicationDetail(
         QueueItem application,List<StageSummary> stages,JsonNode candidateAnswers,List<AnswerQuestion> candidateQuestions
@@ -122,7 +123,7 @@ public class RecruitmentDecisionDeskService {
                 ? RecruitmentDecisionPolicy.legacyDefault()
                 : RecruitmentDecisionPolicy.parse(json,stage.policyJson()),
             stage.decisionOutcome(),stage.decisionReason(),stage.decidedByUserId(),
-            stage.decidedAt()
+            stage.decidedAt(),stage.decisionSource(),stage.decisionActorType()
         );
     }
 
