@@ -163,6 +163,49 @@ public class RecruitmentStageDecisionRepository {
         return keys.getKey().longValue();
     }
 
+    /** Prerequisite for automatic progression: only deterministic vote results may be system-authored.
+     * Caller must hold the application lock and validate the frozen policy before writing. */
+    long insertSystemVoteDecision(Integer communityId,long applicationId,long stageId,
+        String outcome,String reason,String source) {
+        if(!"VOTE_MAJORITY".equals(source) && !"VOTE_TIE_REJECT".equals(source))
+            throw new IllegalArgumentException("Origem automática de votação inválida");
+        if("VOTE_TIE_REJECT".equals(source) && !"REJECT".equals(outcome))
+            throw new IllegalArgumentException("Empate com reprovação não pode aprovar");
+        return insertSystemDecision(communityId,applicationId,stageId,outcome,reason,source,null);
+    }
+
+    /** Objective grades may have no selected attempt when all opportunities expire. */
+    long insertSystemObjectiveDecision(Integer communityId,long applicationId,long stageId,
+        String outcome,String reason,Long selectedAttemptId) {
+        if("APPROVE".equals(outcome) && selectedAttemptId==null)
+            throw new IllegalArgumentException("Aprovação objetiva exige tentativa");
+        return insertSystemDecision(communityId,applicationId,stageId,outcome,reason,
+            "OBJECTIVE_GRADE",selectedAttemptId);
+    }
+
+    private long insertSystemDecision(Integer communityId,long applicationId,long stageId,
+        String outcome,String reason,String source,Long selectedAttemptId) {
+        if(!"APPROVE".equals(outcome) && !"REJECT".equals(outcome))
+            throw new IllegalArgumentException("Resultado inválido");
+        if("REJECT".equals(outcome) && (reason==null || reason.strip().length()<10))
+            throw new IllegalArgumentException("Reprovação exige justificativa");
+        var keys=new GeneratedKeyHolder();
+        jdbc.update(conn->{
+            var stmt=conn.prepareStatement(
+                "INSERT INTO recruitment_stage_decisions "
+                    + "(community_id,application_id,stage_id,decided_by_user_id,decision_actor_type,"
+                    + "outcome,reason,decision_source,objective_attempt_id) "
+                    + "VALUES (?,?,?,NULL,'SYSTEM',?,?,?,?)", Statement.RETURN_GENERATED_KEYS);
+            stmt.setInt(1,communityId);stmt.setLong(2,applicationId);stmt.setLong(3,stageId);
+            stmt.setString(4,outcome);stmt.setString(5,reason);stmt.setString(6,source);
+            if(selectedAttemptId==null) stmt.setNull(7,java.sql.Types.BIGINT);
+            else stmt.setLong(7,selectedAttemptId);
+            return stmt;
+        },keys);
+        if(keys.getKey()==null) throw new IllegalStateException("Decisão automática sem ID");
+        return keys.getKey().longValue();
+    }
+
     /** Objective exams end from their candidate-facing status, not human-review status. */
     /** Definitive browser-policy block closes the candidate opportunity automatically.
      *  No human actor or immutable objective-grade decision is forged here.

@@ -104,9 +104,9 @@ class RecruitmentStageDecisionJdbcMariaDbIntegrationTest {
     }
 
     @Test void automaticDecisionHasNoHumanAuthorAndCannotCrossTenant() {
-        jdbc.update("INSERT INTO recruitment_stage_decisions "
-            + "(community_id,application_id,stage_id,decision_actor_type,decision_source,outcome) "
-            + "VALUES (981001,985001,984001,'SYSTEM','VOTE_MAJORITY','APPROVE')");
+        assertNotNull(decisions.lockApplication(981001,985001L));
+        assertTrue(decisions.insertSystemVoteDecision(981001,985001,984001,
+            "APPROVE",null,"VOTE_MAJORITY")>0);
         var decision=decisions.decision(981001,985001,984001);
         assertNotNull(decision);
         assertNull(decision.decidedByUserId());
@@ -114,6 +114,33 @@ class RecruitmentStageDecisionJdbcMariaDbIntegrationTest {
         assertEquals("VOTE_MAJORITY",decision.decisionSource());
         assertNull(decisions.decision(981002,985001,984001));
         assertNull(decisions.decision(981001,985001,984002));
+        assertThrows(DataIntegrityViolationException.class, () ->
+            decisions.insertSystemVoteDecision(981001,985001,984001,"APPROVE",null,"VOTE_MAJORITY"));
+        assertThrows(DataIntegrityViolationException.class, () ->
+            decisions.insertSystemVoteDecision(981002,985001,984001,"APPROVE",null,"VOTE_MAJORITY"));
+    }
+
+    @Test void systemCannotOverrideTieOrApproveWithoutObjectiveEvidence() {
+        assertThrows(IllegalArgumentException.class, () ->
+            decisions.insertSystemVoteDecision(981001,985001,984001,"APPROVE",null,"VOTE_TIE_OVERRIDE"));
+        assertThrows(IllegalArgumentException.class, () ->
+            decisions.insertSystemVoteDecision(981001,985001,984001,"APPROVE",null,"VOTE_TIE_REJECT"));
+        assertThrows(IllegalArgumentException.class, () ->
+            decisions.insertSystemObjectiveDecision(981001,985001,984001,"APPROVE",null,null));
+        assertThrows(IllegalArgumentException.class, () ->
+            decisions.insertSystemVoteDecision(981001,985001,984001,"REJECT",null,"VOTE_MAJORITY"));
+        assertNull(decisions.decision(981001,985001,984001));
+    }
+
+    @Test void objectiveSystemRejectionWithoutAttemptKeepsNullAuthor() {
+        assertNotNull(decisions.lockApplication(981001,985001L));
+        assertTrue(decisions.insertSystemObjectiveDecision(981001,985001,984001,
+            "REJECT","Oportunidades encerradas sem tentativa válida",null)>0);
+        var decision=decisions.decision(981001,985001,984001);
+        assertEquals("SYSTEM",decision.decisionActorType());
+        assertEquals("OBJECTIVE_GRADE",decision.decisionSource());
+        assertEquals("REJECT",decision.outcome());
+        assertNull(decision.decidedByUserId());
     }
 
     @Test void onlyMemberOfCommunityMayDecideAndRejectionNeedsReason() {
