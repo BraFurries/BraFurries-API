@@ -245,7 +245,7 @@ class RecruitmentObjectiveStageFinalizationServiceTest {
             List.of(new Stage(STAGE,1,"AUTO_EVALUATION","AWAITING_CANDIDATE",null)));
         when(decisions.decision(11,APPLICATION,STAGE)).thenReturn(
             new Decision(700,APPLICATION,STAGE,77,"REJECT",
-                "Decisão anterior consolidada",NOW));
+                "Decisão anterior consolidada",NOW,"OBJECTIVE_GRADE","HUMAN"));
         assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,
             ()->service.finalizeStage(auth,11,APPLICATION,STAGE)).getStatusCode());
         verifyNoInteractions(attempts,grades);
