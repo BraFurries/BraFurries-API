@@ -9,6 +9,8 @@ import com.Brafurries.API.repository.user.UserRepository;
 import com.Brafurries.API.repository.user.UserSocialIdentityRepository;
 import com.Brafurries.API.repository.user.UserSocialLoginEventRepository;
 import com.Brafurries.API.repository.user.UserTokenRepository;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
 import org.slf4j.Logger;
@@ -62,7 +64,7 @@ public class SocialLoginControlService {
         this.verifiedIdentities = verifiedIdentities;
     }
 
-    public record ProviderLogin(Long identityId, String provider, boolean loginEnabled) {}
+    public record ProviderLogin(Long identityId, String provider, boolean loginEnabled, boolean canUnlink) {}
     public record ChangeResult(String status) {}
 
     @Transactional(readOnly = true)
@@ -70,7 +72,7 @@ public class SocialLoginControlService {
         User actor = requireActor(authentication);
         return identities.findByUserId(actor.getId()).stream()
             .map(identity -> new ProviderLogin(identity.getId(), identity.getProvider(),
-                Boolean.TRUE.equals(identity.getLoginEnabled())))
+                Boolean.TRUE.equals(identity.getLoginEnabled()), canUnlink(actor, identity)))
             .toList();
     }
 
@@ -78,13 +80,46 @@ public class SocialLoginControlService {
     public ChangeResult disable(Authentication authentication, Long identityId, String password) {
         User actor = requireLockedActor(authentication, password);
         UserSocialIdentity identity = identities.findById(identityId)
-            .filter(item -> item.getUser().getId().equals(actor.getId()))
+            .filter(item -> item.getUser().getId().equals(actor.getId()) && item.getUnlinkedAt() == null)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Método não encontrado"));
         if (!Boolean.TRUE.equals(identity.getLoginEnabled())) {
             return new ChangeResult("ALREADY_DISABLED");
         }
         recordChange(actor, identity, false);
         auditAfterCommit("DISABLED", actor, identity);
+        return new ChangeResult("RELOGIN_REQUIRED");
+    }
+
+    private boolean canUnlink(User actor, UserSocialIdentity identity) {
+        if (!"google".equals(identity.getProvider()) || identity.getUnlinkedAt() != null
+            || actor.getEmail() == null || actor.getEmailVerifiedAt() == null) return false;
+        String address = actor.getEmail().trim().toLowerCase(Locale.ROOT);
+        int at = address.lastIndexOf('@');
+        if (at < 1 || at == address.length() - 1) return false;
+        String domain = address.substring(at + 1);
+        return !"gmail.com".equals(domain) && !"googlemail.com".equals(domain);
+    }
+
+    @Transactional
+    public ChangeResult unlink(Authentication authentication, Long identityId, String password) {
+        User actor = requireLockedActor(authentication, password);
+        UserSocialIdentity identity = identities.findById(identityId)
+            .filter(item -> item.getUser().getId().equals(actor.getId()) && item.getUnlinkedAt() == null)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Método não encontrado"));
+        if (!canUnlink(actor, identity)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "SOCIAL_IDENTITY_UNLINK_NOT_ALLOWED");
+        }
+        // Preserve the audit row/FK and free only the active subject.
+        if (Boolean.TRUE.equals(identity.getLoginEnabled())) {
+            recordChange(actor, identity, false);
+        } else {
+            revokeSessions(actor);
+        }
+        identity.setUnlinkedProviderSubject(identity.getProviderSubject());
+        identity.setProviderSubject(null);
+        identity.setUnlinkedAt(LocalDateTime.now(ZoneOffset.UTC));
+        identities.saveAndFlush(identity);
+        auditAfterCommit("UNLINKED", actor, identity);
         return new ChangeResult("RELOGIN_REQUIRED");
     }
 
@@ -175,6 +210,11 @@ public class SocialLoginControlService {
         User actor = users.findByEmailForUpdate(
                 authentication.getName().trim().toLowerCase(Locale.ROOT))
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão inválida"));
+        if (authentication.getDetails() instanceof com.Brafurries.API.auth.common.TokenService.AccountClaims claims
+            && (actor.getId() == null || actor.getId() != claims.userId()
+                || actor.getAuthVersion() == null || actor.getAuthVersion() != claims.longValue())) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão inválida");
+        }
         if (actor.getMergedIntoUser() != null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "ACCOUNT_CONSOLIDATED");
         }

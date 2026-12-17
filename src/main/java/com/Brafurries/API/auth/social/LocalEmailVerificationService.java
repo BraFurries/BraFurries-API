@@ -38,13 +38,13 @@ public class LocalEmailVerificationService {
         this.localAuth = localAuth;
     }
 
-    public record Status(String email, boolean verified) {}
+    public record Status(String email, boolean verified, boolean credentialChangesAvailable) {}
     public record RequestResult(String status) {}
 
     @Transactional(readOnly = true)
     public Status status(Authentication authentication) {
         User user = currentUser(authentication);
-        return new Status(user.getEmail(), user.getEmailVerifiedAt() != null);
+        return new Status(user.getEmail(), user.getEmailVerifiedAt() != null, user.getPasswordHash() != null && !user.getPasswordHash().isBlank());
     }
 
     @Transactional

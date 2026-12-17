@@ -43,7 +43,7 @@ class BearerTokenAuthenticationFilterTest {
         user.setAuthVersion(2L);
         when(users.findByEmail("owner@example.com")).thenReturn(Optional.of(user));
 
-        String priorToken = tokens.generateAccessToken("owner@example.com", List.of("ADMIN"), List.of(), 1L);
+        String priorToken = tokens.generateAccessToken(10, "owner@example.com", List.of("ADMIN"), List.of(), 1L);
         dispatch(priorToken);
 
         assertNull(SecurityContextHolder.getContext().getAuthentication());
@@ -56,7 +56,7 @@ class BearerTokenAuthenticationFilterTest {
         user.setEmail("owner@example.com");
         user.setAuthVersion(2L);
         when(users.findByEmail("owner@example.com")).thenReturn(Optional.of(user));
-        String current = tokens.generateAccessToken("owner@example.com", List.of(), List.of(), 2L);
+        String current = tokens.generateAccessToken(10, "owner@example.com", List.of(), List.of(), 2L);
 
         dispatch(current);
 
@@ -75,13 +75,13 @@ class BearerTokenAuthenticationFilterTest {
         absorbed.setMergedIntoUser(canonical);
         when(users.findByEmail("absorbed@example.com")).thenReturn(Optional.of(absorbed));
 
-        dispatch(tokens.generateAccessToken("absorbed@example.com", List.of(), List.of(), 0L));
+        dispatch(tokens.generateAccessToken(10, "absorbed@example.com", List.of(), List.of(), 0L));
 
         assertNull(SecurityContextHolder.getContext().getAuthentication());
     }
 
     @Test
-    void legacyJwtWithoutVersionIsOnlyValidBeforeAccountVersionChanges() throws Exception {
+    void legacyEmailOnlyJwtCannotAuthenticateAfterStableAccountBinding() throws Exception {
         User user = new User();
         user.setId(10);
         user.setEmail("owner@example.com");
@@ -91,6 +91,17 @@ class BearerTokenAuthenticationFilterTest {
 
         dispatch(legacy);
 
-        assertNotNull(SecurityContextHolder.getContext().getAuthentication());
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    @Test
+    void oldAddressCannotAuthenticateAsItsNewOwnerEvenWithMatchingVersion() throws Exception {
+        User newOwner = new User();
+        newOwner.setId(20);
+        newOwner.setEmail("owner@example.com");
+        newOwner.setAuthVersion(0L);
+        when(users.findByEmail("owner@example.com")).thenReturn(Optional.of(newOwner));
+        dispatch(tokens.generateAccessToken(10, "owner@example.com", List.of(), List.of(), 0L));
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
     }
 }

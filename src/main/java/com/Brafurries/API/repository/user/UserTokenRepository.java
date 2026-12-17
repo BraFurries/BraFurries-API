@@ -12,6 +12,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface UserTokenRepository extends JpaRepository<UserToken, Long> {
     Optional<UserToken> findByTokenAndType(String token, UserTokenType type);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    Optional<UserToken> findByTokenAndTypeAndUsedAtIsNullAndRevokedAtIsNull(String token, UserTokenType type);
+
     boolean existsByUserAndTypeAndUsedAtIsNullAndRevokedAtIsNull(User user, UserTokenType type);
 
     List<UserToken> findByUserAndTypeAndUsedAtIsNullAndRevokedAtIsNull(User user, UserTokenType type);

@@ -76,6 +76,11 @@ public class VerifiedSocialIdentityService {
             .anyMatch(identity -> !subject.equals(identity.getProviderSubject()));
     }
 
+    @Transactional(readOnly = true)
+    public boolean previouslyUnlinkedGoogle(User owner) {
+        return identities.existsByUserIdAndProviderAndUnlinkedAtIsNotNull(owner.getId(), "google");
+    }
+
     /** A disabled OAuth login never frees the provider subject or Community identity. */
     @Transactional(readOnly = true)
     public Boolean loginAllowed(String provider, String providerSubject) {

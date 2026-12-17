@@ -273,6 +273,7 @@ public class AuthSocialService {
             || owner.getEmailVerifiedAt() == null || needsOnboarding(owner)
             || userTokenRepository.existsByUserAndTypeAndUsedAtIsNullAndRevokedAtIsNull(
                 owner, UserTokenType.EMAIL_VERIFICATION)
+            || verifiedIdentities.previouslyUnlinkedGoogle(owner)
             || verifiedIdentities.hasDifferentSubject(owner, "google", profile.providerUserId())) {
             // Do not send a user into duplicate-account registration when
             // another BraFurries account already owns this e-mail.
@@ -382,7 +383,7 @@ public class AuthSocialService {
         // Security-sensitive account changes revoke sessions separately.
         List<String> roles = apiUserRoleRepository.findRoleNamesByUserId(user.getId());
         List<String> permissions = apiRolePermissionRepository.findPermissionNamesByUserId(user.getId());
-        String accessToken = tokenService.generateAccessToken(user.getEmail(), roles, permissions, user.getAuthVersion());
+        String accessToken = tokenService.generateAccessToken(user.getId(), user.getEmail(), roles, permissions, user.getAuthVersion());
         String refreshToken = tokenService.generateToken(64);
 
         UserRefreshToken refreshEntity = new UserRefreshToken();

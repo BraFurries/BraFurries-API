@@ -41,10 +41,11 @@ public class BearerTokenAuthenticationFilter extends OncePerRequestFilter {
 
     private boolean isAccountAllowed(Authentication authentication) {
         Object claimedVersion = authentication.getDetails();
-        if (!(claimedVersion instanceof Number signedVersion)) return false;
+        if (!(claimedVersion instanceof TokenService.AccountClaims signedVersion)) return false;
 
         return userRepository.findByEmail(authentication.getName())
-            .map(user -> user.getMergedIntoUser() == null
+            .map(user -> user.getId() != null && user.getId() == signedVersion.userId()
+                && user.getMergedIntoUser() == null
                 && user.getAuthVersion() != null
                 && user.getAuthVersion().longValue() == signedVersion.longValue()
                 && !userTokenRepository.existsByUserAndTypeAndUsedAtIsNullAndRevokedAtIsNull(

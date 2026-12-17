@@ -119,7 +119,7 @@ class AuthServiceTest {
         when(userRefreshTokenRepository.revokeActiveToken(
             org.mockito.ArgumentMatchers.eq("old-refresh"), any(Instant.class))).thenReturn(1);
         when(tokenService.generateToken(64)).thenReturn("new-refresh");
-        when(tokenService.generateAccessToken("verified@example.com", List.of(), List.of(), 7L))
+        when(tokenService.generateAccessToken(23, "verified@example.com", List.of(), List.of(), 7L))
             .thenReturn("new-access");
         when(tokenService.accessExpiresAt()).thenReturn(Instant.now().plusSeconds(900));
         when(tokenService.refreshExpiresAt()).thenReturn(Instant.now().plusSeconds(3600));
@@ -160,7 +160,7 @@ class AuthServiceTest {
             org.mockito.ArgumentMatchers.eq("revoked-refresh"), any(Instant.class));
         verify(userRefreshTokenRepository, never()).save(any(UserRefreshToken.class));
         verify(tokenService, never()).generateAccessToken(
-            org.mockito.ArgumentMatchers.anyString(), any(), any(), org.mockito.ArgumentMatchers.anyLong());
+            org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyString(), any(), any(), org.mockito.ArgumentMatchers.anyLong());
     }
 
     @Test
@@ -282,11 +282,11 @@ class AuthServiceTest {
         user.setEmail("user@example.com");
         user.setPasswordHash("hash");
         user.setAuthVersion(0L);
-        when(userRepository.findByEmail("user@example.com")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailForUpdate("user@example.com")).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("secret", "hash")).thenReturn(true);
         when(apiUserRoleRepository.findRoleNamesByUserId(10)).thenReturn(List.of());
         when(apiRolePermissionRepository.findPermissionNamesByUserId(10)).thenReturn(List.of());
-        when(tokenService.generateAccessToken("user@example.com", List.of(), List.of(), 0L))
+        when(tokenService.generateAccessToken(10, "user@example.com", List.of(), List.of(), 0L))
             .thenReturn("access");
         when(tokenService.generateToken(64)).thenReturn("refresh-first", "refresh-second");
         when(tokenService.refreshExpiresAt()).thenReturn(Instant.now().plusSeconds(2592000));
@@ -309,7 +309,7 @@ class AuthServiceTest {
         user.setEmail("user@example.com");
         user.setPasswordHash("hash");
         user.setAuthVersion(0L);
-        when(userRepository.findByEmail("user@example.com")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailForUpdate("user@example.com")).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("secret", "hash")).thenReturn(true);
         when(apiUserRoleRepository.findRoleNamesByUserId(11)).thenReturn(List.of());
         when(apiRolePermissionRepository.findPermissionNamesByUserId(11)).thenReturn(List.of());
@@ -331,7 +331,7 @@ class AuthServiceTest {
         user.setEmail("user@example.com");
         user.setPasswordHash("hash");
 
-        when(userRepository.findByEmail("user@example.com")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailForUpdate("user@example.com")).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("secret", "hash")).thenReturn(true);
         when(userTokenRepository.existsByUserAndTypeAndUsedAtIsNullAndRevokedAtIsNull(
             user,
@@ -351,7 +351,7 @@ class AuthServiceTest {
         originalGoogle.setId(10);
         originalGoogle.setEmail("google@example.com");
         originalGoogle.setPasswordHash(null);
-        when(userRepository.findByEmail("google@example.com")).thenReturn(Optional.of(originalGoogle));
+        when(userRepository.findByEmailForUpdate("google@example.com")).thenReturn(Optional.of(originalGoogle));
         when(tokenService.generateToken(48)).thenReturn("recovery-token");
         when(userTokenRepository.save(any(UserToken.class)))
             .thenAnswer(invocation -> invocation.getArgument(0));
@@ -372,6 +372,9 @@ class AuthServiceTest {
 
         when(userTokenRepository.findByTokenAndType("recovery-token", UserTokenType.PASSWORD_RESET))
             .thenReturn(Optional.of(created.getValue()));
+        when(userRepository.findByIdForUpdate(10)).thenReturn(Optional.of(originalGoogle));
+        when(userTokenRepository.findByTokenAndTypeAndUsedAtIsNullAndRevokedAtIsNull("recovery-token", UserTokenType.PASSWORD_RESET))
+            .thenReturn(Optional.of(created.getValue()));
         when(passwordEncoder.encode("new-secure-password")).thenReturn("new-password-hash");
         authService.resetPassword(
             new com.Brafurries.API.auth.common.dto.AuthDtos.ResetPasswordRequest(
@@ -391,7 +394,7 @@ class AuthServiceTest {
         User canonical = new User();
         canonical.setId(20);
         absorbed.setMergedIntoUser(canonical);
-        when(userRepository.findByEmail("absorbed@example.com"))
+        when(userRepository.findByEmailForUpdate("absorbed@example.com"))
             .thenReturn(Optional.of(absorbed));
         when(passwordEncoder.matches("secret", "legacy-hash")).thenReturn(true);
 
@@ -411,7 +414,10 @@ class AuthServiceTest {
         oldRecovery.setUser(absorbed);
         oldRecovery.setType(UserTokenType.PASSWORD_RESET);
         oldRecovery.setExpiresAt(Instant.now().plusSeconds(60));
+        when(userRepository.findByIdForUpdate(10)).thenReturn(Optional.of(absorbed));
         when(userTokenRepository.findByTokenAndType("old-token", UserTokenType.PASSWORD_RESET))
+            .thenReturn(Optional.of(oldRecovery));
+        when(userTokenRepository.findByTokenAndTypeAndUsedAtIsNullAndRevokedAtIsNull("old-token", UserTokenType.PASSWORD_RESET))
             .thenReturn(Optional.of(oldRecovery));
 
         assertThrows(BadCredentialsException.class, () ->

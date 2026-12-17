@@ -72,6 +72,38 @@ class SocialLoginControlServiceTest {
     }
 
     @Test
+    void nonGmailGoogleCanBeUnlinkedWithoutDeletingAuditIdentity() {
+        confirmedLocalAccount();
+        var linked = identity(11L, "google", owner, true);
+        when(identities.findById(11L)).thenReturn(Optional.of(linked));
+        assertEquals("RELOGIN_REQUIRED", service.unlink(auth, 11L, "local-password").status());
+        assertNull(linked.getProviderSubject());
+        assertEquals("provider-subject", linked.getUnlinkedProviderSubject());
+        assertNotNull(linked.getUnlinkedAt());
+        assertFalse(linked.getLoginEnabled());
+        assertEquals(5L, owner.getAuthVersion());
+        verify(identities).saveAndFlush(linked);
+        verify(refreshTokens).deleteByUser(owner);
+        verify(identities, never()).delete(any());
+    }
+
+    @Test
+    void GmailLocalAddressAndDiscordCannotBeUnlinked() {
+        confirmedLocalAccount();
+        owner.setEmail("site@GMAIL.com");
+        var google = identity(11L, "google", owner, true);
+        var discordIdentity = identity(12L, "discord", owner, true);
+        when(identities.findById(11L)).thenReturn(Optional.of(google));
+        when(identities.findById(12L)).thenReturn(Optional.of(discordIdentity));
+        assertThrows(ResponseStatusException.class, () -> service.unlink(auth, 11L, "local-password"));
+        owner.setEmail("site@example.com");
+        assertThrows(ResponseStatusException.class, () -> service.unlink(auth, 12L, "local-password"));
+        assertEquals("provider-subject", google.getProviderSubject());
+        assertEquals("provider-subject", discordIdentity.getProviderSubject());
+        verifyNoInteractions(refreshTokens, events);
+    }
+
+    @Test
     void disablingRevokesEveryPreviousSessionButPreservesExternalSubject() {
         confirmedLocalAccount();
         var linked = identity(11L, "discord", owner, true);
