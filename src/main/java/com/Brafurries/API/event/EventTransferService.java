@@ -1,5 +1,7 @@
 package com.Brafurries.API.event;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.entity.event.Event;
 import com.Brafurries.API.entity.event.EventStaff;
 import com.Brafurries.API.entity.event.EventTransferLog;
@@ -251,7 +253,7 @@ public class EventTransferService {
         if (authentication == null || !authentication.isAuthenticated()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Não autenticado");
         }
-        return userRepository.findByEmail(authentication.getName())
+        return AccountActor.find(userRepository, authentication)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuário autenticado não encontrado"));
     }
 

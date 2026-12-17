@@ -128,7 +128,7 @@ public interface EventRepository extends JpaRepository<Event, Integer>, EventLis
     @EntityGraph(attributePaths = {"hostUser"})
     List<Event> findByHostUserId(Integer userId);
 
-    boolean existsByIdAndHostUserEmail(Integer id, String email);
+    boolean existsByIdAndHostUserId(Integer id, Integer userId);
 
     @Query("""
             SELECT COUNT(DISTINCT e.id)
@@ -146,10 +146,10 @@ public interface EventRepository extends JpaRepository<Event, Integer>, EventLis
                   )
             WHERE e.approved = true
               AND latestSchedule.endingDatetime >= :now
-              AND LOWER(e.hostUser.email) = LOWER(:userEmail)
+              AND e.hostUser.id = :userId
             """)
     Long countActiveApprovedOwnedEvents(
-            @Param("userEmail") String userEmail,
+            @Param("userId") Integer userId,
             @Param("now") java.time.LocalDateTime now
     );
 
@@ -169,16 +169,16 @@ public interface EventRepository extends JpaRepository<Event, Integer>, EventLis
                   )
             WHERE e.approved = true
               AND latestSchedule.endingDatetime >= :now
-              AND LOWER(e.hostUser.email) <> LOWER(:userEmail)
+              AND e.hostUser.id <> :userId
               AND EXISTS (
                     SELECT 1
                     FROM EventStaff staff
                     WHERE staff.event = e
-                      AND LOWER(staff.user.email) = LOWER(:userEmail)
+                      AND staff.user.id = :userId
               )
             """)
     Long countActiveApprovedStaffEvents(
-            @Param("userEmail") String userEmail,
+            @Param("userId") Integer userId,
             @Param("now") java.time.LocalDateTime now
     );
 
@@ -186,9 +186,9 @@ public interface EventRepository extends JpaRepository<Event, Integer>, EventLis
             SELECT COUNT(e)
             FROM Event e
             WHERE e.approved IS NULL
-              AND LOWER(e.hostUser.email) = LOWER(:userEmail)
+              AND e.hostUser.id = :userId
             """)
-    Long countPendingReviewOwnedEvents(@Param("userEmail") String userEmail);
+    Long countPendingReviewOwnedEvents(@Param("userId") Integer userId);
 
     @Query("""
             SELECT COUNT(DISTINCT e.id)
@@ -305,18 +305,18 @@ public interface EventRepository extends JpaRepository<Event, Integer>, EventLis
             WHERE e.approved = true
               AND latestSchedule.startingDatetime >= :now
               AND (
-                    LOWER(e.hostUser.email) = LOWER(:userEmail)
+                    e.hostUser.id = :userId
                     OR EXISTS (
                         SELECT 1
                         FROM EventStaff staff
                         WHERE staff.event = e
-                          AND LOWER(staff.user.email) = LOWER(:userEmail)
+                          AND staff.user.id = :userId
                     )
               )
             ORDER BY latestSchedule.startingDatetime ASC, e.id ASC
             """)
-    List<DashboardEventProjection> findUpcomingApprovedManagedDashboardCardsByUserEmail(
-            @Param("userEmail") String userEmail,
+    List<DashboardEventProjection> findUpcomingApprovedManagedDashboardCardsByUserId(
+            @Param("userId") Integer userId,
             @Param("now") java.time.LocalDateTime now,
             Pageable pageable
     );

@@ -48,7 +48,7 @@ class BraFurriesApiApplicationTests {
 
 		assertDoesNotThrow(() -> {
 			Page<Event> partner = eventRepository.findUserEventsListing(
-					"integration-user@example.com",
+					1,
 					true,
 					true,
 					null,
@@ -69,7 +69,7 @@ class BraFurriesApiApplicationTests {
 			);
 
 			Page<Event> common = eventRepository.findUserEventsListing(
-					"integration-user@example.com",
+					1,
 					true,
 					true,
 					null,
@@ -90,7 +90,7 @@ class BraFurriesApiApplicationTests {
 			);
 
 			Page<Event> managed = eventRepository.findUserEventsListing(
-					"integration-user@example.com",
+					1,
 					true,
 					true,
 					null,

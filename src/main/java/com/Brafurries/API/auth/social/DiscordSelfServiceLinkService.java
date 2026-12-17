@@ -1,5 +1,7 @@
 package com.Brafurries.API.auth.social;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.admin.IdentityBanPropagationService;
 import com.Brafurries.API.auth.common.TokenService;
 import com.Brafurries.API.entity.user.*;
@@ -330,7 +332,7 @@ public class DiscordSelfServiceLinkService {
         if (authentication == null || !authentication.isAuthenticated() || authentication.getName() == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Faça login antes de conectar o Discord");
         }
-        User user = users.findByEmail(authentication.getName().trim().toLowerCase(Locale.ROOT))
+        User user = AccountActor.find(users, authentication)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão não reconhecida"));
         if (authentication.getDetails() instanceof com.Brafurries.API.auth.common.TokenService.AccountClaims claims
             && (user.getId() == null || user.getId() != claims.userId()

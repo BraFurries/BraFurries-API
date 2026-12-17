@@ -1,5 +1,7 @@
 package com.Brafurries.API.user;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.entity.community.CommunityDiscord;
 import com.Brafurries.API.repository.community.CommunityDiscordRepository;
 import com.Brafurries.API.repository.user.UserRepository;
@@ -110,7 +112,7 @@ public class RoleToolService {
         if (link.getCommunity() == null || link.getCommunity().getId() == null) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Community inválida");
         }
-        int actor = users.findByEmail(auth.getName().trim().toLowerCase(Locale.ROOT))
+        int actor = AccountActor.find(users, auth)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED,
                 "Conta não encontrada")).getId();
         return new Context(id, link.getCommunity().getId(), actor,

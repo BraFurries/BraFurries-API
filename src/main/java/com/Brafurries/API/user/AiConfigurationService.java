@@ -1,5 +1,7 @@
 package com.Brafurries.API.user;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import static com.Brafurries.API.user.dto.AiConfigurationDtos.*;
 
 import com.Brafurries.API.entity.community.CommunityAuditLog;
@@ -306,7 +308,7 @@ public class AiConfigurationService {
         if (authentication == null || authentication.getName() == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuário não autenticado");
         }
-        return users.findByEmail(authentication.getName().trim().toLowerCase())
+        return AccountActor.find(users, authentication)
             .orElseThrow(() -> new ResponseStatusException(
                 HttpStatus.NOT_FOUND,
                 "Usuário autenticado não encontrado"

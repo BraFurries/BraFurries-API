@@ -1,5 +1,7 @@
 package com.Brafurries.API.user;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import static com.Brafurries.API.user.dto.MemberProfileDtos.*;
 
 import com.Brafurries.API.auth.social.DiscordSelfServiceLinkService;
@@ -88,7 +90,7 @@ public class MemberProfileService {
 
     private User findAuthenticatedUser(String principal) {
         String normalizedEmail = principal == null ? "" : principal.trim().toLowerCase(Locale.ROOT);
-        return userRepository.findByEmail(normalizedEmail)
+        return AccountActor.find(userRepository, normalizedEmail)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuário não encontrado"));
     }
 

@@ -1,5 +1,7 @@
 package com.Brafurries.API.platform;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.entity.user.User;
 import com.Brafurries.API.repository.user.UserRepository;
 import java.util.EnumSet;
@@ -65,8 +67,7 @@ public class PlatformAuthorizationService {
                 || authentication.getName() == null || authentication.getName().isBlank()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuário não autenticado");
         }
-        String email = authentication.getName().trim().toLowerCase(Locale.ROOT);
-        return users.findByEmail(email)
+        return AccountActor.find(users, authentication)
             .orElseThrow(() -> new ResponseStatusException(
                 HttpStatus.UNAUTHORIZED, "Usuário autenticado não encontrado"
             ));

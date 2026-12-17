@@ -1,5 +1,7 @@
 package com.Brafurries.API.user;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.entity.community.CommunityDiscord;
 import com.Brafurries.API.entity.event.Event;
 import com.Brafurries.API.entity.event.EventStaff;
@@ -55,8 +57,7 @@ public class UserPermissionService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuário não autenticado");
         }
 
-        String email = authentication.getName().trim().toLowerCase();
-        User user = userRepository.findByEmail(email)
+        User user = AccountActor.find(userRepository, authentication)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuário autenticado não encontrado"));
 
         List<String> systemPermissions = new ArrayList<>();

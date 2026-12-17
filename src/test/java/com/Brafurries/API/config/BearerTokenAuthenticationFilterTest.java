@@ -41,7 +41,7 @@ class BearerTokenAuthenticationFilterTest {
         user.setId(10);
         user.setEmail("owner@example.com");
         user.setAuthVersion(2L);
-        when(users.findByEmail("owner@example.com")).thenReturn(Optional.of(user));
+        when(users.findById(10)).thenReturn(Optional.of(user));
 
         String priorToken = tokens.generateAccessToken(10, "owner@example.com", List.of("ADMIN"), List.of(), 1L);
         dispatch(priorToken);
@@ -55,7 +55,7 @@ class BearerTokenAuthenticationFilterTest {
         user.setId(10);
         user.setEmail("owner@example.com");
         user.setAuthVersion(2L);
-        when(users.findByEmail("owner@example.com")).thenReturn(Optional.of(user));
+        when(users.findById(10)).thenReturn(Optional.of(user));
         String current = tokens.generateAccessToken(10, "owner@example.com", List.of(), List.of(), 2L);
 
         dispatch(current);
@@ -73,7 +73,7 @@ class BearerTokenAuthenticationFilterTest {
         absorbed.setId(10);
         absorbed.setEmail("absorbed@example.com");
         absorbed.setMergedIntoUser(canonical);
-        when(users.findByEmail("absorbed@example.com")).thenReturn(Optional.of(absorbed));
+        when(users.findById(10)).thenReturn(Optional.of(absorbed));
 
         dispatch(tokens.generateAccessToken(10, "absorbed@example.com", List.of(), List.of(), 0L));
 
@@ -86,7 +86,7 @@ class BearerTokenAuthenticationFilterTest {
         user.setId(10);
         user.setEmail("owner@example.com");
         user.setAuthVersion(0L);
-        when(users.findByEmail("owner@example.com")).thenReturn(Optional.of(user));
+        when(users.findById(10)).thenReturn(Optional.of(user));
         String legacy = tokens.generateAccessToken("owner@example.com", List.of(), List.of());
 
         dispatch(legacy);
@@ -100,7 +100,7 @@ class BearerTokenAuthenticationFilterTest {
         newOwner.setId(20);
         newOwner.setEmail("owner@example.com");
         newOwner.setAuthVersion(0L);
-        when(users.findByEmail("owner@example.com")).thenReturn(Optional.of(newOwner));
+        when(users.findById(10)).thenReturn(Optional.of(newOwner));
         dispatch(tokens.generateAccessToken(10, "owner@example.com", List.of(), List.of(), 0L));
         assertNull(SecurityContextHolder.getContext().getAuthentication());
     }

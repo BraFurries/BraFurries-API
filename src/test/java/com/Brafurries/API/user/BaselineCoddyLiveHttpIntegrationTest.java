@@ -56,11 +56,15 @@ class BaselineCoddyLiveHttpIntegrationTest {
     @Test
     void reconcilesTwoGuildsThroughActualCoddyPythonClientAndSpringHttp() throws Exception {
         assertTrue(port > 0);
-        assertEquals(113, jdbc.queryForObject(
+        assertEquals(114, jdbc.queryForObject(
             "SELECT COUNT(*) FROM information_schema.TABLES " +
                 "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE'",
             Integer.class
         ));
+
+        assertEquals(1, jdbc.queryForObject(
+            "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() " +
+            "AND TABLE_NAME='user_account_security_challenges'", Integer.class));
 
         Path checkout = Path.of(".ci", "coddy-runtime").toAbsolutePath().normalize();
         Path script = Path.of("src/test/resources/coddy_live_http_contract.py")

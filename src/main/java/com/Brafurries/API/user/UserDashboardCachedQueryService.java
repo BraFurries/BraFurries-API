@@ -52,9 +52,9 @@ public class UserDashboardCachedQueryService {
         return communityDiscordRepository.fetchGeneralDiscordMetrics();
     }
 
-    @Cacheable(cacheNames = DASHBOARD_MANAGED_EVENT, key = "#userEmail + ':' + #timeBucket")
-    public DashboardEventProjection findNextManagedEvent(String userEmail, long timeBucket) {
-        return eventRepository.findUpcomingApprovedManagedDashboardCardsByUserEmail(userEmail, LocalDateTime.now(), PageRequest.of(0, 1))
+    @Cacheable(cacheNames = DASHBOARD_MANAGED_EVENT, key = "#actorUserId + ':' + #timeBucket")
+    public DashboardEventProjection findNextManagedEvent(Integer actorUserId, long timeBucket) {
+        return eventRepository.findUpcomingApprovedManagedDashboardCardsByUserId(actorUserId, LocalDateTime.now(), PageRequest.of(0, 1))
                 .stream()
                 .findFirst()
                 .orElse(null);

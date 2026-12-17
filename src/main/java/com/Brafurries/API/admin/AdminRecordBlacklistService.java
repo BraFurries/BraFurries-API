@@ -1,5 +1,7 @@
 package com.Brafurries.API.admin;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.repository.user.UserRepository;
 import java.util.List;
 import java.util.Locale;
@@ -37,7 +39,7 @@ public class AdminRecordBlacklistService {
     private int actorId(Authentication auth) {
         if (auth == null || auth.getName() == null || auth.getName().isBlank())
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuário não autenticado");
-        return users.findByEmail(auth.getName().trim().toLowerCase(Locale.ROOT))
+        return AccountActor.find(users, auth)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Conta não encontrada"))
             .getId();
     }

@@ -1,5 +1,7 @@
 package com.Brafurries.API.auth.social;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.entity.user.User;
 import com.Brafurries.API.entity.user.UserSocialIdentity;
 import com.Brafurries.API.entity.user.UserSocialLoginEvent;
@@ -193,7 +195,7 @@ public class SocialLoginControlService {
             || authentication.getName() == null || authentication.getName().isBlank()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão inválida");
         }
-        User user = users.findByEmail(authentication.getName().trim().toLowerCase(Locale.ROOT))
+        User user = AccountActor.find(users, authentication)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão inválida"));
         if (authentication.getDetails() instanceof com.Brafurries.API.auth.common.TokenService.AccountClaims claims
             && (user.getId() == null || user.getId() != claims.userId()
@@ -212,8 +214,7 @@ public class SocialLoginControlService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão inválida");
         }
         // Lock before reading auth_version or modifying any provider identity.
-        User actor = users.findByEmailForUpdate(
-                authentication.getName().trim().toLowerCase(Locale.ROOT))
+        User actor = AccountActor.findLocked(users, authentication)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão inválida"));
         if (authentication.getDetails() instanceof com.Brafurries.API.auth.common.TokenService.AccountClaims claims
             && (actor.getId() == null || actor.getId() != claims.userId()

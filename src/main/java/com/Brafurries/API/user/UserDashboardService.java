@@ -1,5 +1,7 @@
 package com.Brafurries.API.user;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.admin.AdminCoddyReachService;
 import com.Brafurries.API.auth.social.DiscordSelfServiceLinkService;
 import com.Brafurries.API.entity.user.User;
@@ -55,14 +57,13 @@ public class UserDashboardService {
 
     @Transactional(readOnly = true)
     public UserDashboardResponse getLoggedUserDashboard(Authentication authentication) {
-        String normalizedEmail = authentication.getName().trim().toLowerCase();
-        User user = userRepository.findByEmail(normalizedEmail)
+        User user = AccountActor.find(userRepository, authentication)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario autenticado nao encontrado"));
         User historyOwner = selfServiceLinks.legacyProfileFor(user);
         UserDiscord userDiscord = userDiscordRepository.findByUser(historyOwner).orElse(null);
         long timeBucket = Instant.now().getEpochSecond() / 60;
 
-        DashboardEventProjection nextManagedEvent = cachedQueryService.findNextManagedEvent(normalizedEmail, timeBucket);
+        DashboardEventProjection nextManagedEvent = cachedQueryService.findNextManagedEvent(user.getId(), timeBucket);
 
         List<DashboardEventProjection> events = cachedQueryService.findDashboardEventsByType(true, timeBucket);
         List<DashboardEventProjection> meets = cachedQueryService.findDashboardEventsByType(false, timeBucket);

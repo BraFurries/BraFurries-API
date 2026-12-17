@@ -4,11 +4,13 @@ import com.Brafurries.API.auth.social.DiscordSelfServiceLinkService;
 import com.Brafurries.API.entity.community.Community;
 import com.Brafurries.API.entity.community.CommunityDiscord;
 import com.Brafurries.API.entity.community.CommunityStore;
+import com.Brafurries.API.entity.config.ConfigEconomy;
 import com.Brafurries.API.entity.user.User;
 import com.Brafurries.API.entity.user.UserCommunityStatus;
 import com.Brafurries.API.entity.user.UserEconomy;
 import com.Brafurries.API.entity.user.UserInventory;
 import com.Brafurries.API.entity.user.UserLevel;
+import com.Brafurries.API.repository.config.ConfigEconomyRepository;
 import com.Brafurries.API.repository.user.UserBanRepository;
 import com.Brafurries.API.repository.user.UserCommunityStatusRepository;
 import com.Brafurries.API.repository.user.UserEconomyRepository;
@@ -32,6 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class UserCommunityContextServiceTest {
@@ -40,6 +44,7 @@ class UserCommunityContextServiceTest {
     @Mock UserCommunityStatusRepository memberships;
     @Mock UserLevelRepository levels;
     @Mock UserEconomyRepository economies;
+    @Mock ConfigEconomyRepository configEconomy;
     @Mock UserInventoryRepository inventory;
     @Mock UserWarningRepository warnings;
     @Mock UserBanRepository bans;
@@ -54,6 +59,7 @@ class UserCommunityContextServiceTest {
 
         assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
         assertEquals("Contexto comunitário não encontrado", error.getReason());
+        verifyNoInteractions(configEconomy);
     }
 
     @Test
@@ -70,6 +76,10 @@ class UserCommunityContextServiceTest {
         when(memberships.findAllByUserIdAndCommunityIdOrderByMemberSinceAscIdAsc(7, 4)).thenReturn(List.of(first, duplicate));
         when(levels.findAllByUserIdAndCommunityDiscordCommunityIdOrderByIdAsc(7, 4)).thenReturn(List.of(level, new UserLevel()));
         when(economies.findAllByUserIdAndCommunityDiscordCommunityIdOrderByIdAsc(7, 4)).thenReturn(List.of(economy));
+        ConfigEconomy currency = new ConfigEconomy();
+        currency.setCurrencyPrefix(" 🐾 ");
+        currency.setCurrencyName(" Patinhas ");
+        when(configEconomy.findByGuildId(1004L)).thenReturn(Optional.of(currency));
         when(inventory.findTop6ByOwnerUserIdAndCommunityIdOrderByIdDesc(7, 4)).thenReturn(List.of(inventory(12)));
         when(warnings.countByUserIdAndCommunityId(7, 4)).thenReturn(2L);
         when(warnings.countByUserIdAndCommunityIdAndExpiredFalse(7, 4)).thenReturn(1L);
@@ -84,6 +94,9 @@ class UserCommunityContextServiceTest {
         assertNull(response.progression().totalXp());
         assertEquals(MemberDataState.AVAILABLE, response.economy().state());
         assertEquals(900, response.economy().balance());
+        assertEquals("🐾", response.economy().currencyPrefix());
+        assertEquals("Patinhas", response.economy().currencyName());
+        verify(configEconomy).findByGuildId(1004L);
         assertEquals(12, response.inventory().getFirst().inventoryId());
         assertEquals(2, response.moderation().totalWarnings());
     }
@@ -134,6 +147,9 @@ class UserCommunityContextServiceTest {
         assertEquals(4200L, response.progression().totalXp());
         assertEquals(MemberDataState.NOT_FOUND, response.economy().state());
         assertNull(response.economy().balance());
+        assertNull(response.economy().currencyPrefix());
+        assertNull(response.economy().currencyName());
+        verifyNoInteractions(configEconomy);
     }
 
     @Test
@@ -156,10 +172,32 @@ class UserCommunityContextServiceTest {
         assertNull(response.economy().balance());
     }
 
+    @Test
+    void keepsBalanceWithoutInventingCurrencyWhenGuildHasNoConfiguration() {
+        User user = user(7);
+        Community community = community(5);
+        UserEconomy economy = new UserEconomy();
+        economy.setBankBalance(0);
+        when(users.findByEmail("member@example.com")).thenReturn(Optional.of(user));
+        when(memberships.findAllByUserIdAndCommunityIdOrderByMemberSinceAscIdAsc(7, 5))
+            .thenReturn(List.of(membership(1, community)));
+        when(economies.findAllByUserIdAndCommunityDiscordCommunityIdOrderByIdAsc(7, 5))
+            .thenReturn(List.of(economy));
+        when(configEconomy.findByGuildId(1005L)).thenReturn(Optional.empty());
+
+        var response = service().getLoggedUserContext("member@example.com", 5);
+
+        assertEquals(MemberDataState.AVAILABLE, response.economy().state());
+        assertEquals(0, response.economy().balance());
+        assertNull(response.economy().currencyPrefix());
+        assertNull(response.economy().currencyName());
+        verify(configEconomy).findByGuildId(1005L);
+    }
+
     private UserCommunityContextService service() {
         org.mockito.Mockito.lenient().when(links.legacyProfileFor(org.mockito.ArgumentMatchers.any(User.class)))
             .thenAnswer(invocation -> invocation.getArgument(0));
-        return new UserCommunityContextService(users, links, memberships, levels, economies, inventory, warnings, bans);
+        return new UserCommunityContextService(users, links, memberships, levels, economies, configEconomy, inventory, warnings, bans);
     }
 
     private User user(int id) { User user = new User(); user.setId(id); return user; }

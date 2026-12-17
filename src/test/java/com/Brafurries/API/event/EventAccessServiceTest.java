@@ -40,7 +40,7 @@ class EventAccessServiceTest {
 
     @Test
     void hostCanDeleteOwnEvent() {
-        when(eventRepository.existsByIdAndHostUserEmail(10, "user@example.com")).thenReturn(true);
+        when(eventRepository.existsByIdAndHostUserId(10, 7)).thenReturn(true);
 
         assertTrue(service.canDeleteEvent(authentication("events:edit"), 10));
     }
@@ -51,10 +51,12 @@ class EventAccessServiceTest {
     }
 
     private UsernamePasswordAuthenticationToken authentication(String authority) {
-        return new UsernamePasswordAuthenticationToken(
+        var auth = new UsernamePasswordAuthenticationToken(
             "user@example.com",
             "ignored",
             List.of(new SimpleGrantedAuthority(authority))
         );
+        auth.setDetails(new com.Brafurries.API.auth.common.TokenService.AccountClaims(7, 0));
+        return auth;
     }
 }

@@ -63,7 +63,7 @@ class UserDashboardServiceTest {
         when(userRepository.findByEmail("user@example.com")).thenReturn(Optional.of(user));
         when(userDiscordRepository.findByUser(user)).thenReturn(Optional.empty());
         when(cachedQueryService.findUserLevel(10, 1)).thenReturn(null);
-        when(cachedQueryService.findNextManagedEvent(eq("user@example.com"), any(Long.class))).thenReturn(nextManaged);
+        when(cachedQueryService.findNextManagedEvent(eq(10), any(Long.class))).thenReturn(nextManaged);
         when(cachedQueryService.findDashboardEventsByType(eq(true), any(Long.class))).thenReturn(List.of(partnerEvent, commonEvent));
         when(cachedQueryService.findDashboardEventsByType(eq(false), any(Long.class))).thenReturn(List.of(meetOne, meetTwo));
         when(eventPartnershipService.findActivePartnerEventIds(any())).thenReturn(Set.of(2));
@@ -104,7 +104,7 @@ class UserDashboardServiceTest {
         when(userRepository.findByEmail("admin@example.com")).thenReturn(Optional.of(user));
         when(userDiscordRepository.findByUser(user)).thenReturn(Optional.empty());
         when(cachedQueryService.findUserLevel(10, 1)).thenReturn(null);
-        when(cachedQueryService.findNextManagedEvent(eq("admin@example.com"), any(Long.class))).thenReturn(null);
+        when(cachedQueryService.findNextManagedEvent(eq(10), any(Long.class))).thenReturn(null);
         when(cachedQueryService.findDashboardEventsByType(eq(true), any(Long.class))).thenReturn(List.of());
         when(cachedQueryService.findDashboardEventsByType(eq(false), any(Long.class))).thenReturn(List.of());
         when(eventPartnershipService.findActivePartnerEventIds(any())).thenReturn(Set.of());

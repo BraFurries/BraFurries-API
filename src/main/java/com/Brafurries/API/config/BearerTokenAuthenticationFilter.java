@@ -1,6 +1,7 @@
 package com.Brafurries.API.config;
 
 import com.Brafurries.API.auth.common.TokenService;
+import com.Brafurries.API.auth.common.AccountActor;
 import com.Brafurries.API.entity.user.UserTokenType;
 import com.Brafurries.API.repository.user.UserRepository;
 import com.Brafurries.API.repository.user.UserTokenRepository;
@@ -30,9 +31,21 @@ public class BearerTokenAuthenticationFilter extends OncePerRequestFilter {
 
         if (authorizationHeader != null && authorizationHeader.startsWith("Bearer ")) {
             String token = authorizationHeader.substring(7).trim();
+            // Invalid bearer credentials must not reuse a previous session.
+            SecurityContextHolder.clearContext();
             Authentication authentication = tokenService.authenticateAccessToken(token);
             if (authentication != null && isAccountAllowed(authentication)) {
                 SecurityContextHolder.getContext().setAuthentication(authentication);
+            }
+        } else {
+            Authentication existing = SecurityContextHolder.getContext().getAuthentication();
+            boolean accountRoute = request.getServletPath().startsWith("/user/")
+                || request.getServletPath().startsWith("/admin/")
+                || request.getServletPath().startsWith("/events");
+            if ((existing instanceof org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+                && !isAccountAllowed(existing))
+                || (accountRoute && existing instanceof org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken)) {
+                SecurityContextHolder.clearContext();
             }
         }
 
@@ -40,14 +53,11 @@ public class BearerTokenAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private boolean isAccountAllowed(Authentication authentication) {
-        Object claimedVersion = authentication.getDetails();
-        if (!(claimedVersion instanceof TokenService.AccountClaims signedVersion)) return false;
+        TokenService.AccountClaims signedVersion = AccountActor.claims(authentication);
+        if (signedVersion == null) return false;
 
-        return userRepository.findByEmail(authentication.getName())
-            .map(user -> user.getId() != null && user.getId() == signedVersion.userId()
-                && user.getMergedIntoUser() == null
-                && user.getAuthVersion() != null
-                && user.getAuthVersion().longValue() == signedVersion.longValue()
+        return userRepository.findById(signedVersion.userId())
+            .map(user -> AccountActor.matches(user, authentication, signedVersion)
                 && !userTokenRepository.existsByUserAndTypeAndUsedAtIsNullAndRevokedAtIsNull(
                     user, UserTokenType.EMAIL_VERIFICATION))
             .orElse(false);

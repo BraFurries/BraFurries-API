@@ -1,5 +1,7 @@
 package com.Brafurries.API.config;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.auth.social.SocialFrontendOriginPolicy;
 import com.Brafurries.API.auth.social.SocialOAuth2AuthenticationSuccessHandler;
 import com.Brafurries.API.common.dto.ApiErrorResponse;
@@ -222,7 +224,7 @@ public class SecurityConfig {
             var user = userRepository.findByEmail(normalizedUsername)
                 .orElseThrow(() -> new org.springframework.security.core.userdetails.UsernameNotFoundException("Usuário não encontrado"));
 
-            if (user.getMergedIntoUser() != null) {
+            if (user.getMergedIntoUser() != null || user.getAuthVersion() == null) {
                 throw new org.springframework.security.authentication.BadCredentialsException("ACCOUNT_CONSOLIDATED");
             }
 
@@ -245,7 +247,7 @@ public class SecurityConfig {
             roles.forEach(role -> authorities.add(new SimpleGrantedAuthority("ROLE_" + role.toUpperCase(java.util.Locale.ROOT))));
             permissions.forEach(permission -> authorities.add(new SimpleGrantedAuthority(permission)));
 
-            return new org.springframework.security.core.userdetails.User(normalizedUsername, passwordHash, authorities);
+            return new AccountActor.BasicUser(user.getId(), user.getAuthVersion(), normalizedUsername, passwordHash, authorities);
         };
     }
 
