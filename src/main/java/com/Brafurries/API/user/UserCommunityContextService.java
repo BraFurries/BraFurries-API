@@ -4,6 +4,7 @@ import static com.Brafurries.API.user.dto.UserCommunityContextDtos.*;
 import com.Brafurries.API.auth.social.DiscordSelfServiceLinkService;
 
 import com.Brafurries.API.entity.community.Community;
+import com.Brafurries.API.entity.config.ConfigEconomy;
 import com.Brafurries.API.entity.user.User;
 import com.Brafurries.API.entity.user.UserCommunityStatus;
 import com.Brafurries.API.entity.user.UserEconomy;
@@ -122,13 +123,12 @@ public class UserCommunityContextService {
 
     private MemberEconomyData economy(List<UserEconomy> records, Long guildId) {
         if (records.size() != 1) {
-            return new MemberEconomyData(state(records.size()), records.size(), null, null);
+            return new MemberEconomyData(state(records.size()), records.size(), null, null, null);
         }
-        String currencyPrefix = configEconomyRepository.findCurrencyPrefixByGuildId(guildId)
-            .map(String::strip)
-            .filter(prefix -> !prefix.isEmpty())
-            .orElse(null);
-        return new MemberEconomyData(MemberDataState.AVAILABLE, 1, records.getFirst().getBankBalance(), currencyPrefix);
+        var config = configEconomyRepository.findByGuildId(guildId);
+        String currencyPrefix = config.map(ConfigEconomy::getCurrencyPrefix).map(String::strip).filter(value -> !value.isEmpty()).orElse(null);
+        String currencyName = config.map(ConfigEconomy::getCurrencyName).map(String::strip).filter(value -> !value.isEmpty()).orElse(null);
+        return new MemberEconomyData(MemberDataState.AVAILABLE, 1, records.getFirst().getBankBalance(), currencyPrefix, currencyName);
     }
 
     private MemberInventoryItem toInventoryItem(UserInventory inventory) {

@@ -9,6 +9,6 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public interface ConfigEconomyRepository extends JpaRepository<ConfigEconomy, Integer> {
-    @Query("select c.currencyPrefix from ConfigEconomy c where c.communityDiscord.guildId = :guildId")
-    Optional<String> findCurrencyPrefixByGuildId(@Param("guildId") Long guildId);
+    @Query("select c from ConfigEconomy c where c.communityDiscord.guildId = :guildId")
+    Optional<ConfigEconomy> findByGuildId(@Param("guildId") Long guildId);
 }

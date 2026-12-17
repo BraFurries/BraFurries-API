@@ -4,6 +4,7 @@ import com.Brafurries.API.auth.social.DiscordSelfServiceLinkService;
 import com.Brafurries.API.entity.community.Community;
 import com.Brafurries.API.entity.community.CommunityDiscord;
 import com.Brafurries.API.entity.community.CommunityStore;
+import com.Brafurries.API.entity.config.ConfigEconomy;
 import com.Brafurries.API.entity.user.User;
 import com.Brafurries.API.entity.user.UserCommunityStatus;
 import com.Brafurries.API.entity.user.UserEconomy;
@@ -75,7 +76,10 @@ class UserCommunityContextServiceTest {
         when(memberships.findAllByUserIdAndCommunityIdOrderByMemberSinceAscIdAsc(7, 4)).thenReturn(List.of(first, duplicate));
         when(levels.findAllByUserIdAndCommunityDiscordCommunityIdOrderByIdAsc(7, 4)).thenReturn(List.of(level, new UserLevel()));
         when(economies.findAllByUserIdAndCommunityDiscordCommunityIdOrderByIdAsc(7, 4)).thenReturn(List.of(economy));
-        when(configEconomy.findCurrencyPrefixByGuildId(1004L)).thenReturn(Optional.of(" 🐾 "));
+        ConfigEconomy currency = new ConfigEconomy();
+        currency.setCurrencyPrefix(" 🐾 ");
+        currency.setCurrencyName(" Patinhas ");
+        when(configEconomy.findByGuildId(1004L)).thenReturn(Optional.of(currency));
         when(inventory.findTop6ByOwnerUserIdAndCommunityIdOrderByIdDesc(7, 4)).thenReturn(List.of(inventory(12)));
         when(warnings.countByUserIdAndCommunityId(7, 4)).thenReturn(2L);
         when(warnings.countByUserIdAndCommunityIdAndExpiredFalse(7, 4)).thenReturn(1L);
@@ -91,7 +95,8 @@ class UserCommunityContextServiceTest {
         assertEquals(MemberDataState.AVAILABLE, response.economy().state());
         assertEquals(900, response.economy().balance());
         assertEquals("🐾", response.economy().currencyPrefix());
-        verify(configEconomy).findCurrencyPrefixByGuildId(1004L);
+        assertEquals("Patinhas", response.economy().currencyName());
+        verify(configEconomy).findByGuildId(1004L);
         assertEquals(12, response.inventory().getFirst().inventoryId());
         assertEquals(2, response.moderation().totalWarnings());
     }
@@ -143,6 +148,7 @@ class UserCommunityContextServiceTest {
         assertEquals(MemberDataState.NOT_FOUND, response.economy().state());
         assertNull(response.economy().balance());
         assertNull(response.economy().currencyPrefix());
+        assertNull(response.economy().currencyName());
         verifyNoInteractions(configEconomy);
     }
 
@@ -177,14 +183,15 @@ class UserCommunityContextServiceTest {
             .thenReturn(List.of(membership(1, community)));
         when(economies.findAllByUserIdAndCommunityDiscordCommunityIdOrderByIdAsc(7, 5))
             .thenReturn(List.of(economy));
-        when(configEconomy.findCurrencyPrefixByGuildId(1005L)).thenReturn(Optional.empty());
+        when(configEconomy.findByGuildId(1005L)).thenReturn(Optional.empty());
 
         var response = service().getLoggedUserContext("member@example.com", 5);
 
         assertEquals(MemberDataState.AVAILABLE, response.economy().state());
         assertEquals(0, response.economy().balance());
         assertNull(response.economy().currencyPrefix());
-        verify(configEconomy).findCurrencyPrefixByGuildId(1005L);
+        assertNull(response.economy().currencyName());
+        verify(configEconomy).findByGuildId(1005L);
     }
 
     private UserCommunityContextService service() {
