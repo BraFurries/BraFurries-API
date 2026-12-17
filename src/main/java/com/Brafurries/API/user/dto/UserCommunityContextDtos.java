@@ -32,7 +32,7 @@ public final class UserCommunityContextDtos {
 
     public record MemberProgressionData(MemberDataState state, int recordCount, Integer level, Long totalXp) {}
 
-    public record MemberEconomyData(MemberDataState state, int recordCount, Integer balance) {}
+    public record MemberEconomyData(MemberDataState state, int recordCount, Integer balance, String currencyPrefix, String currencyName) {}
 
     public record MemberInventoryItem(
         Integer inventoryId,

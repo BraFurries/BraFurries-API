@@ -4,11 +4,13 @@ import static com.Brafurries.API.user.dto.UserCommunityContextDtos.*;
 import com.Brafurries.API.auth.social.DiscordSelfServiceLinkService;
 
 import com.Brafurries.API.entity.community.Community;
+import com.Brafurries.API.entity.config.ConfigEconomy;
 import com.Brafurries.API.entity.user.User;
 import com.Brafurries.API.entity.user.UserCommunityStatus;
 import com.Brafurries.API.entity.user.UserEconomy;
 import com.Brafurries.API.entity.user.UserInventory;
 import com.Brafurries.API.entity.user.UserLevel;
+import com.Brafurries.API.repository.config.ConfigEconomyRepository;
 import com.Brafurries.API.repository.user.UserBanRepository;
 import com.Brafurries.API.repository.user.UserCommunityStatusRepository;
 import com.Brafurries.API.repository.user.UserEconomyRepository;
@@ -33,6 +35,7 @@ public class UserCommunityContextService {
     private final UserCommunityStatusRepository userCommunityStatusRepository;
     private final UserLevelRepository userLevelRepository;
     private final UserEconomyRepository userEconomyRepository;
+    private final ConfigEconomyRepository configEconomyRepository;
     private final UserInventoryRepository userInventoryRepository;
     private final UserWarningRepository userWarningRepository;
     private final UserBanRepository userBanRepository;
@@ -43,6 +46,7 @@ public class UserCommunityContextService {
         UserCommunityStatusRepository userCommunityStatusRepository,
         UserLevelRepository userLevelRepository,
         UserEconomyRepository userEconomyRepository,
+        ConfigEconomyRepository configEconomyRepository,
         UserInventoryRepository userInventoryRepository,
         UserWarningRepository userWarningRepository,
         UserBanRepository userBanRepository
@@ -52,6 +56,7 @@ public class UserCommunityContextService {
         this.userCommunityStatusRepository = userCommunityStatusRepository;
         this.userLevelRepository = userLevelRepository;
         this.userEconomyRepository = userEconomyRepository;
+        this.configEconomyRepository = configEconomyRepository;
         this.userInventoryRepository = userInventoryRepository;
         this.userWarningRepository = userWarningRepository;
         this.userBanRepository = userBanRepository;
@@ -82,7 +87,7 @@ public class UserCommunityContextService {
             new MemberCommunityRef(community.getId(), community.getName(), community.getDiscord() == null ? null : String.valueOf(community.getDiscord().getGuildId())),
             membership(memberships),
             progression(levels),
-            economy(economies),
+            economy(economies, community.getDiscord().getGuildId()),
             inventory,
             new MemberModerationSummary(
                 userWarningRepository.countByUserIdAndCommunityId(user.getId(), communityId),
@@ -116,10 +121,14 @@ public class UserCommunityContextService {
             : new MemberProgressionData(state(records.size()), records.size(), null, null);
     }
 
-    private MemberEconomyData economy(List<UserEconomy> records) {
-        return records.size() == 1
-            ? new MemberEconomyData(MemberDataState.AVAILABLE, 1, records.getFirst().getBankBalance())
-            : new MemberEconomyData(state(records.size()), records.size(), null);
+    private MemberEconomyData economy(List<UserEconomy> records, Long guildId) {
+        if (records.size() != 1) {
+            return new MemberEconomyData(state(records.size()), records.size(), null, null, null);
+        }
+        var config = configEconomyRepository.findByGuildId(guildId);
+        String currencyPrefix = config.map(ConfigEconomy::getCurrencyPrefix).map(String::strip).filter(value -> !value.isEmpty()).orElse(null);
+        String currencyName = config.map(ConfigEconomy::getCurrencyName).map(String::strip).filter(value -> !value.isEmpty()).orElse(null);
+        return new MemberEconomyData(MemberDataState.AVAILABLE, 1, records.getFirst().getBankBalance(), currencyPrefix, currencyName);
     }
 
     private MemberInventoryItem toInventoryItem(UserInventory inventory) {
