@@ -220,7 +220,7 @@ public class DiscordSelfServiceLinkService {
 
         if (own != null && !own.getDiscordUserId().equals(challenge.getDiscordUserId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "Sua conta já tem outro Discord conectado. Desconecte-o antes de tentar novamente.");
+                "Sua conta já tem um Discord vinculado permanentemente. Não é possível substituí-lo por outro.");
         }
         // Until a complete per-Community consolidation plan exists, a proven
         // Discord account owned by another User cannot be silently linked.
@@ -330,8 +330,14 @@ public class DiscordSelfServiceLinkService {
         if (authentication == null || !authentication.isAuthenticated() || authentication.getName() == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Faça login antes de conectar o Discord");
         }
-        return users.findByEmail(authentication.getName().trim().toLowerCase(Locale.ROOT))
+        User user = users.findByEmail(authentication.getName().trim().toLowerCase(Locale.ROOT))
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão não reconhecida"));
+        if (authentication.getDetails() instanceof com.Brafurries.API.auth.common.TokenService.AccountClaims claims
+            && (user.getId() == null || user.getId() != claims.userId()
+                || user.getAuthVersion() == null || user.getAuthVersion() != claims.longValue())) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão inválida");
+        }
+        return user;
     }
 
     private UserDiscordLinkChallenge requireChallenge(String ticket) {

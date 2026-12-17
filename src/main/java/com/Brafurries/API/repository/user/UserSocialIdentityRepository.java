@@ -40,6 +40,11 @@ public interface UserSocialIdentityRepository extends JpaRepository<UserSocialId
     List<UserSocialIdentity> findByUserId(@Param("userId") Integer userId);
     @Query("SELECT s FROM UserSocialIdentity s WHERE s.user.id = :userId AND s.provider = :provider AND s.unlinkedAt IS NULL")
     List<UserSocialIdentity> findByUserIdAndProvider(@Param("userId") Integer userId, @Param("provider") String provider);
-    boolean existsByUserIdAndProviderAndUnlinkedAtIsNotNull(Integer userId, String provider);
+    @Query(value = """
+        SELECT id FROM user_social_identities
+         WHERE user_id = :userId AND provider = 'google' AND unlinked_at IS NOT NULL
+         FOR UPDATE
+        """, nativeQuery = true)
+    List<Long> archivedGoogleIdentitiesForUpdate(@Param("userId") Integer userId);
     boolean existsByUser(User user);
 }

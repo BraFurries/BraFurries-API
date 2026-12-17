@@ -56,6 +56,11 @@ public class LocalEmailVerificationService {
         User user = users.findByEmailForUpdate(
                 authentication.getName().trim().toLowerCase(Locale.ROOT))
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão inválida"));
+        if (authentication.getDetails() instanceof com.Brafurries.API.auth.common.TokenService.AccountClaims claims
+            && (user.getId() == null || user.getId() != claims.userId()
+                || user.getAuthVersion() == null || user.getAuthVersion() != claims.longValue())) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão inválida");
+        }
         if (user.getMergedIntoUser() != null || user.getPasswordHash() == null
             || user.getPasswordHash().isBlank() || password == null
             || !passwords.matches(password, user.getPasswordHash())) {
@@ -104,6 +109,11 @@ public class LocalEmailVerificationService {
         }
         User user = users.findByEmail(authentication.getName().trim().toLowerCase(Locale.ROOT))
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão inválida"));
+        if (authentication.getDetails() instanceof com.Brafurries.API.auth.common.TokenService.AccountClaims claims
+            && (user.getId() == null || user.getId() != claims.userId()
+                || user.getAuthVersion() == null || user.getAuthVersion() != claims.longValue())) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão inválida");
+        }
         if (user.getMergedIntoUser() != null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "ACCOUNT_CONSOLIDATED");
         }

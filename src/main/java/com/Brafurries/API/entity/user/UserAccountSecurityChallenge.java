@@ -17,7 +17,8 @@ public class UserAccountSecurityChallenge {
     private User user;
     @Column(nullable = false, length = 24)
     private String purpose;
-    @Column(name = "token_hash", nullable = false, length = 64)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.CHAR)
+    @Column(name = "token_hash", nullable = false, unique = true, length = 64, columnDefinition = "char(64)")
     private String tokenHash;
     @Column(name = "auth_version", nullable = false)
     private Long authVersion;

@@ -83,9 +83,9 @@ public class VerifiedSocialIdentityService {
             .anyMatch(identity -> !subject.equals(identity.getProviderSubject()));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public boolean previouslyUnlinkedGoogle(User owner) {
-        return identities.existsByUserIdAndProviderAndUnlinkedAtIsNotNull(owner.getId(), "google");
+        return !identities.archivedGoogleIdentitiesForUpdate(owner.getId()).isEmpty();
     }
 
     /** A disabled OAuth login never frees the provider subject or Community identity. */
