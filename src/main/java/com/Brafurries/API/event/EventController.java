@@ -1,5 +1,7 @@
 package com.Brafurries.API.event;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.common.dto.ApiMessageResponse;
 import com.Brafurries.API.common.dto.PagedResponseDto;
 import com.Brafurries.API.entity.event.Event;
@@ -228,11 +230,11 @@ public class EventController {
     @GetMapping("/minidash")
     public EventDtos.MemberEventMinidashDto getMemberEventMinidash(Authentication authentication) {
         LocalDateTime now = LocalDateTime.now();
-        String userEmail = authentication.getName();
+        Integer actorUserId = requireAccountId(authentication);
         return new EventDtos.MemberEventMinidashDto(
-                eventRepository.countActiveApprovedOwnedEvents(userEmail, now),
-                eventStaffRepository.countActiveApprovedOrPendingReviewEventsByUserEmail(userEmail, now),
-                eventRepository.countPendingReviewOwnedEvents(userEmail)
+                eventRepository.countActiveApprovedOwnedEvents(actorUserId, now),
+                eventStaffRepository.countActiveApprovedOrPendingReviewEventsByUserId(actorUserId, now),
+                eventRepository.countPendingReviewOwnedEvents(actorUserId)
         );
     }
 
@@ -266,14 +268,14 @@ public class EventController {
         Page<Event> eventsPage = findUserEventsPageByScope(authentication, page, size, state, location, name, month, weekStart, type, approved, scope, null, upcoming, staffOnlyManaged);
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 50);
-        String userEmail = authentication.getName();
+        Integer actorUserId = requireAccountId(authentication);
         Map<Integer, EventSchedulingRepository.LatestEventScheduleProjection> latestSchedulesByEventId = resolveLatestSchedules(eventsPage.getContent());
         Set<Integer> partnerEventIds = eventPartnershipService.findActivePartnerEventIds(eventsPage.getContent().stream().map(Event::getId).toList());
         List<EventDtos.UserEventItemDto> pageItems = eventsPage.getContent().stream()
                 .map(event -> toUserEventItemDto(
                         event,
                         latestSchedulesByEventId.get(event.getId()),
-                        userEmail,
+                        actorUserId,
                         partnerEventIds.contains(event.getId())
                 ))
                 .toList();
@@ -350,7 +352,7 @@ public class EventController {
             Boolean upcoming,
             boolean staffOnlyManaged
     ) {
-        String userEmail = authentication.getName();
+        Integer actorUserId = requireAccountId(authentication);
         LocalDateTime now = LocalDateTime.now();
         boolean canSeeAllEvents = hasAdminAccess(authentication);
         int safePage = Math.max(page, 0);
@@ -370,7 +372,7 @@ public class EventController {
         Pageable pageable = PageRequest.of(safePage, safeSize);
 
         return eventRepository.findUserEventsListing(
-                userEmail,
+                actorUserId,
                 canSeeAllEvents,
                 canManageAllEvents,
                 approved,
@@ -568,7 +570,7 @@ public class EventController {
                 .distinct()
                 .toList();
 
-        Integer userId = userRepository.findByEmail(authentication.getName())
+        Integer userId = AccountActor.find(userRepository, authentication)
                 .map(user -> user.getId())
                 .orElse(null);
         Map<Integer, com.Brafurries.API.entity.event.EventStaff> staffByEventId = userId == null
@@ -607,7 +609,7 @@ public class EventController {
             return;
         }
 
-        Integer loggedUserId = userRepository.findByEmail(authentication.getName())
+        Integer loggedUserId = AccountActor.find(userRepository, authentication)
                 .map(user -> user.getId())
                 .orElse(null);
 
@@ -620,10 +622,16 @@ public class EventController {
         }
     }
 
+    private Integer requireAccountId(Authentication auth) {
+        return AccountActor.find(userRepository, auth).map(user -> user.getId())
+            .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.UNAUTHORIZED, "Sessão inválida"));
+    }
+
     private String blankAsNull(String value) { return (value == null || value.isBlank()) ? null : value; }
 
-    private EventDtos.UserEventItemDto toUserEventItemDto(Event event, EventSchedulingRepository.LatestEventScheduleProjection latestSchedule, String userEmail, boolean partnerEvent) {
-        EventDtos.StaffStatusDto staffStatus = resolveStaffStatus(event, userEmail);
+    private EventDtos.UserEventItemDto toUserEventItemDto(Event event, EventSchedulingRepository.LatestEventScheduleProjection latestSchedule, Integer actorUserId, boolean partnerEvent) {
+        EventDtos.StaffStatusDto staffStatus = resolveStaffStatus(event, actorUserId);
         return new EventDtos.UserEventItemDto(
                 event.getId(),
                 event.getEventName(),
@@ -637,11 +645,11 @@ public class EventController {
         );
     }
 
-    private EventDtos.StaffStatusDto resolveStaffStatus(Event event, String userEmail) {
-        boolean isStaff = eventStaffRepository.existsByEventIdAndUserEmail(event.getId(), userEmail);
+    private EventDtos.StaffStatusDto resolveStaffStatus(Event event, Integer actorUserId) {
+        boolean isStaff = eventStaffRepository.existsByEventIdAndUserId(event.getId(), actorUserId);
         if (!isStaff) return new EventDtos.StaffStatusDto(false, false);
 
-        boolean canEdit = eventStaffRepository.existsByEventIdAndUserEmailAndEditEventTrue(event.getId(), userEmail);
+        boolean canEdit = eventStaffRepository.existsByEventIdAndUserIdAndEditEventTrue(event.getId(), actorUserId);
         return new EventDtos.StaffStatusDto(true, canEdit);
     }
 

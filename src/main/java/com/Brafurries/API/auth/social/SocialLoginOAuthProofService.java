@@ -1,5 +1,7 @@
 package com.Brafurries.API.auth.social;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.auth.common.TokenService;
 import com.Brafurries.API.entity.user.User;
 import com.Brafurries.API.entity.user.UserSocialLoginProof;
@@ -114,7 +116,7 @@ public class SocialLoginOAuthProofService {
             || authentication.getName() == null || authentication.getName().isBlank()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão BraFurries necessária");
         }
-        User user = users.findByEmail(authentication.getName().trim().toLowerCase(Locale.ROOT))
+        User user = AccountActor.find(users, authentication)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão não reconhecida"));
         if (user.getMergedIntoUser() != null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "ACCOUNT_CONSOLIDATED");

@@ -1,5 +1,7 @@
 package com.Brafurries.API.user;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import static com.Brafurries.API.user.dto.ThemeDtos.*;
 
 import com.Brafurries.API.entity.community.CommunityAuditLog;
@@ -1044,7 +1046,7 @@ public class ThemeControlPlaneService {
         if (authentication == null || authentication.getName() == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuário não autenticado");
         }
-        return users.findByEmail(authentication.getName().trim().toLowerCase())
+        return AccountActor.find(users, authentication)
             .orElseThrow(() -> notFound("Usuário autenticado não encontrado"));
     }
 

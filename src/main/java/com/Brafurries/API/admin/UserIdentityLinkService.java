@@ -1,5 +1,7 @@
 package com.Brafurries.API.admin;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.admin.dto.UserIdentityDtos.DiscordAccount;
 import com.Brafurries.API.admin.dto.UserIdentityDtos.IdentityLinkView;
 import com.Brafurries.API.admin.dto.UserIdentityDtos.UserIdentityResponse;
@@ -217,7 +219,7 @@ public class UserIdentityLinkService {
         if (email == null || email.isBlank()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Administrador não autenticado");
         }
-        return userRepository.findByEmail(email.trim().toLowerCase())
+        return AccountActor.find(userRepository, email.trim().toLowerCase())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Administrador não encontrado"));
     }
 

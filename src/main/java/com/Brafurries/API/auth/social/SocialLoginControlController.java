@@ -42,6 +42,14 @@ public class SocialLoginControlController {
         return controls.disable(auth, identityId, request.password());
     }
 
+    @PostMapping("/{identityId}/unlink")
+    public SocialLoginControlService.ChangeResult unlink(
+        Authentication auth, @PathVariable Long identityId,
+        @Valid @RequestBody PasswordConfirmation request
+    ) {
+        return controls.unlink(auth, identityId, request.password());
+    }
+
     @PostMapping("/google/start")
     public SocialLoginOAuthProofService.Start beginGoogle(Authentication authentication) {
         return oauthProofs.beginGoogle(authentication);

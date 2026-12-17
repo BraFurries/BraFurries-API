@@ -1,5 +1,7 @@
 package com.Brafurries.API.auth.social;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.auth.common.AccessTokenService;
 import com.Brafurries.API.auth.common.AuthService;
 import com.Brafurries.API.auth.common.TokenService;
@@ -137,10 +139,14 @@ public class AuthSocialService {
 
         // Verify OAuth first; never treat a supplied e-mail or subject as proof.
         ProviderProfile verifiedGoogle = validateGoogleToken(googleIdToken, null, null);
-        User actor = userRepository.findByEmail(authentication.getName().trim().toLowerCase(Locale.ROOT))
+        User actor = AccountActor.find(userRepository, authentication)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão não reconhecida"));
         User canonical = userRepository.findByIdForUpdate(actor.getId())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Conta alterada"));
+        var claims = AccountActor.claims(authentication);
+        if (claims != null && !AccountActor.matches(canonical, authentication, claims)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão inválida");
+        }
 
         verifiedIdentities.bindProvenSubject(canonical, "google",
             verifiedGoogle.providerUserId(), verifiedGoogle.email());
@@ -273,6 +279,7 @@ public class AuthSocialService {
             || owner.getEmailVerifiedAt() == null || needsOnboarding(owner)
             || userTokenRepository.existsByUserAndTypeAndUsedAtIsNullAndRevokedAtIsNull(
                 owner, UserTokenType.EMAIL_VERIFICATION)
+            || verifiedIdentities.previouslyUnlinkedGoogle(owner)
             || verifiedIdentities.hasDifferentSubject(owner, "google", profile.providerUserId())) {
             // Do not send a user into duplicate-account registration when
             // another BraFurries account already owns this e-mail.
@@ -319,8 +326,10 @@ public class AuthSocialService {
             if (actor.getMergedIntoUser() != null) {
                 throw new BadCredentialsException("ACCOUNT_CONSOLIDATED");
             }
-            if (!verifiedIdentities.loginAllowedAfterUserLock(
-                    profile.provider(), profile.providerUserId())) {
+            boolean loginAllowed = "google".equals(profile.provider())
+                ? verifiedIdentities.googleLoginAllowedAfterUserLock(profile.providerUserId(), actor.getId())
+                : verifiedIdentities.loginAllowedAfterUserLock(profile.provider(), profile.providerUserId());
+            if (!loginAllowed) {
                 throw new BadCredentialsException("PROVIDER_LOGIN_DISABLED");
             }
             return Optional.of(actor);
@@ -382,7 +391,7 @@ public class AuthSocialService {
         // Security-sensitive account changes revoke sessions separately.
         List<String> roles = apiUserRoleRepository.findRoleNamesByUserId(user.getId());
         List<String> permissions = apiRolePermissionRepository.findPermissionNamesByUserId(user.getId());
-        String accessToken = tokenService.generateAccessToken(user.getEmail(), roles, permissions, user.getAuthVersion());
+        String accessToken = tokenService.generateAccessToken(user.getId(), user.getEmail(), roles, permissions, user.getAuthVersion());
         String refreshToken = tokenService.generateToken(64);
 
         UserRefreshToken refreshEntity = new UserRefreshToken();

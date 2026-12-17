@@ -1,5 +1,7 @@
 package com.Brafurries.API.user;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.entity.community.Community;
 import com.Brafurries.API.entity.community.CommunityDiscord;
 import com.Brafurries.API.entity.user.User;
@@ -44,7 +46,7 @@ public class UserProfileService {
 
     @Transactional(readOnly = true)
     public UserProfileResponse getLoggedUserProfile(String email, Long guildId) {
-        User user = userRepository.findByEmail(email.trim().toLowerCase())
+        User user = AccountActor.find(userRepository, email.trim().toLowerCase())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuário autenticado não encontrado"));
 
         List<UserCommunityStatus> allMemberships = userCommunityStatusRepository.findByUser(user);

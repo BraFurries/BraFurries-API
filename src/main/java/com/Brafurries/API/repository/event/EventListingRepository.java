@@ -8,7 +8,7 @@ import org.springframework.data.domain.Pageable;
 /** Listing fragment: the existing controller remains responsible for access checks. */
 public interface EventListingRepository {
     Page<Event> findUserEventsListing(
-            String userEmail,
+            Integer actorUserId,
             boolean canSeeAllEvents,
             boolean canManageAllEvents,
             Boolean approved,

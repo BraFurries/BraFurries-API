@@ -1,5 +1,7 @@
 package com.Brafurries.API.user;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import static com.Brafurries.API.user.dto.CommunityCoreDtos.*;
 
 import com.Brafurries.API.entity.community.Community;
@@ -129,8 +131,7 @@ public class CommunityCoreService {
         if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuário não autenticado");
         }
-        String email = authentication.getName().trim().toLowerCase(Locale.ROOT);
-        return userRepository.findByEmail(email)
+        return AccountActor.find(userRepository, authentication)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuário autenticado não encontrado"));
     }
 

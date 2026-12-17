@@ -97,7 +97,7 @@ public class AuthService {
     @Transactional
     public LoginResponse loginCommon(LoginRequest request) {
         String normalizedEmail = request.email().trim().toLowerCase();
-        User user = userRepository.findByEmail(normalizedEmail)
+        User user = userRepository.findByEmailForUpdate(normalizedEmail)
             .orElseThrow(() -> new BadCredentialsException("Credenciais inválidas"));
 
         if (user.getPasswordHash() == null || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
@@ -109,7 +109,7 @@ public class AuthService {
         // revoke all refresh credentials explicitly in their own flows.
         List<String> roles = apiUserRoleRepository.findRoleNamesByUserId(user.getId());
         List<String> permissions = apiRolePermissionRepository.findPermissionNamesByUserId(user.getId());
-        String accessToken = tokenService.generateAccessToken(user.getEmail(), roles, permissions, user.getAuthVersion());
+        String accessToken = tokenService.generateAccessToken(user.getId(), user.getEmail(), roles, permissions, user.getAuthVersion());
 
         String refreshToken = null;
         if (request.rememberMe() == null || request.rememberMe()) {
@@ -247,10 +247,11 @@ public class AuthService {
         return new ConfirmEmailResponse(response);
     }
 
+    @Transactional
     public ForgotPasswordResponse forgotPassword(ForgotPasswordRequest request) {
         String normalizedEmail = request.email().trim().toLowerCase();
 
-        userRepository.findByEmail(normalizedEmail).ifPresent(user -> {
+        userRepository.findByEmailForUpdate(normalizedEmail).ifPresent(user -> {
             if (user.getMergedIntoUser() != null || isEmailVerificationPending(user)) {
                 return;
             }
@@ -281,13 +282,27 @@ public class AuthService {
             throw new IllegalArgumentException("Token expirado ou já utilizado");
         }
 
-        User user = resetToken.getUser();
+        User user = userRepository.findByIdForUpdate(resetToken.getUser().getId())
+            .orElseThrow(() -> new BadCredentialsException("Token inválido"));
+        // All credential mutations serialize on the account row. Re-read after
+        // acquiring it: another password/e-mail change may have removed this token.
+        resetToken = userTokenRepository.findByTokenAndTypeAndUsedAtIsNullAndRevokedAtIsNull(request.token(), UserTokenType.PASSWORD_RESET)
+            .orElseThrow(() -> new BadCredentialsException("Token inválido"));
+        if (resetToken.getUsedAt() != null || resetToken.getRevokedAt() != null
+            || !resetToken.getExpiresAt().isAfter(Instant.now())) {
+            throw new BadCredentialsException("Token inválido");
+        }
         ensureNotMerged(user);
+        if (user.getAuthVersion() == null || user.getAuthVersion() == Long.MAX_VALUE) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "ACCOUNT_CHANGED");
+        }
+        user.setAuthVersion(user.getAuthVersion() + 1);
+        userRefreshTokenRepository.deleteByUser(user);
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         userRepository.save(user);
 
         resetToken.setUsedAt(Instant.now());
-        userTokenRepository.save(resetToken);
+        userTokenRepository.deleteByUserAndType(user, UserTokenType.PASSWORD_RESET);
 
         return new ResetPasswordResponse("Senha alterada com sucesso");
     }
@@ -314,7 +329,7 @@ public class AuthService {
         String newRefreshToken = tokenService.generateToken(64);
         List<String> roles = apiUserRoleRepository.findRoleNamesByUserId(lockedOwner.getId());
         List<String> permissions = apiRolePermissionRepository.findPermissionNamesByUserId(lockedOwner.getId());
-        String newAccessToken = tokenService.generateAccessToken(lockedOwner.getEmail(), roles,
+        String newAccessToken = tokenService.generateAccessToken(lockedOwner.getId(), lockedOwner.getEmail(), roles,
             permissions, lockedOwner.getAuthVersion());
 
         UserRefreshToken rotatedToken = new UserRefreshToken();

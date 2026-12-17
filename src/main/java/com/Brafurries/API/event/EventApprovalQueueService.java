@@ -1,5 +1,7 @@
 package com.Brafurries.API.event;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.entity.event.Event;
 import com.Brafurries.API.repository.event.EventSchedulingRepository;
 import com.Brafurries.API.repository.event.EventRepository;
@@ -101,7 +103,7 @@ public class EventApprovalQueueService {
             return List.of();
         }
 
-        return userRepository.findByEmail(authentication.getName())
+        return AccountActor.find(userRepository, authentication)
                 .map(user -> eventRepository.findPendingApprovalEventsByRelatedUserId(user.getId()))
                 .orElse(List.of());
     }

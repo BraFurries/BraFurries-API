@@ -12,9 +12,9 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public interface EventStaffRepository extends JpaRepository<EventStaff, EventStaffId> {
-    boolean existsByEventIdAndUserEmail(Integer eventId, String email);
-    boolean existsByEventIdAndUserEmailAndEditEventTrue(Integer eventId, String email);
-    boolean existsByEventIdAndUserEmailAndMngAgendaTrue(Integer eventId, String email);
+    boolean existsByEventIdAndUserId(Integer eventId, Integer userId);
+    boolean existsByEventIdAndUserIdAndEditEventTrue(Integer eventId, Integer userId);
+    boolean existsByEventIdAndUserIdAndMngAgendaTrue(Integer eventId, Integer userId);
     Optional<EventStaff> findByEventIdAndUserId(Integer eventId, Integer userId);
 
     @EntityGraph(attributePaths = {"user"})
@@ -41,7 +41,7 @@ public interface EventStaffRepository extends JpaRepository<EventStaff, EventSta
                                 OR (newer.endingDatetime = latestSchedule.endingDatetime AND newer.id > latestSchedule.id)
                           )
                   )
-            WHERE LOWER(staff.user.email) = LOWER(:email)
+            WHERE staff.user.id = :userId
               AND (
                     e.approved IS NULL
                     OR (
@@ -50,8 +50,8 @@ public interface EventStaffRepository extends JpaRepository<EventStaff, EventSta
                     )
               )
             """)
-    Long countActiveApprovedOrPendingReviewEventsByUserEmail(
-            @Param("email") String email,
+    Long countActiveApprovedOrPendingReviewEventsByUserId(
+            @Param("userId") Integer userId,
             @Param("now") java.time.LocalDateTime now
     );
 }

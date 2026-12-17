@@ -200,6 +200,14 @@ jobs:
           path: .ci/coddy-presence-database
           persist-credentials: false
 
+      - name: Checkout pinned account security migration (read only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: 6edbbf57680ecc306152e27f5a8d41186f14d0fc
+          path: .ci/account-security-database
+          persist-credentials: false
+
       - name: Verify baseline source and run opt-in MariaDB Testcontainers compatibility
         env:
           BRF_BASELINE_JPA_INTEGRATION: "true"
@@ -230,6 +238,9 @@ jobs:
           presence_migration=".ci/coddy-presence-database/flyway/sql/versioned/V20261110_002__track_discord_bot_guild_presence.sql"
           test "$(git -C .ci/coddy-presence-database rev-parse HEAD)" = "1d4d23b2ac3f02cd80da881b1daa508b5fb9c791"
           test -s "$presence_migration"
+          account_security_migration=".ci/account-security-database/flyway/sql/versioned/V20261217_001__account_access_security.sql"
+          test "$(git -C .ci/account-security-database rev-parse HEAD)" = "6edbbf57680ecc306152e27f5a8d41186f14d0fc"
+          test -s "$account_security_migration"
           moderation_dir=".ci/moderation-database/flyway/sql/versioned"
           for migration in \
             V20261029_002__expand_user_ban_reasons.sql \
@@ -248,6 +259,7 @@ jobs:
             "$local_proof_migration" \
             "$oauth_reenable_migration" \
             "$presence_migration" \
+            "$account_security_migration" \
             > src/test/resources/brafurries_schema_baseline.sql
           ./mvnw -B -Dtest=BaselineSchemaJpaMariaDbIntegrationTest,BaselineSchemaFullContextMariaDbIntegrationTest test
 
@@ -418,6 +430,10 @@ jobs:
           deciders=".ci/recruitment-decider-database/flyway/sql/versioned/V20261216_001__create_recruitment_stage_deciders.sql"
           test -s "$deciders"
           cat "$deciders" >> src/test/resources/recruitment_schema.sql
+          account_security_migration=".ci/account-security-database/flyway/sql/versioned/V20261217_001__account_access_security.sql"
+          test "$(git -C .ci/account-security-database rev-parse HEAD)" = "6edbbf57680ecc306152e27f5a8d41186f14d0fc"
+          test -s "$account_security_migration"
+          cat "$account_security_migration" >> src/test/resources/recruitment_schema.sql
           ./mvnw -B -Dtest=CommunitySystemAuditJdbcMariaDbIntegrationTest,RecruitmentDraftJdbcMariaDbIntegrationTest,RecruitmentStageEditorJdbcMariaDbIntegrationTest,RecruitmentPublicationJdbcMariaDbIntegrationTest,RecruitmentCandidateJdbcMariaDbIntegrationTest,RecruitmentTrackingJdbcMariaDbIntegrationTest,RecruitmentHumanReviewJdbcMariaDbIntegrationTest,RecruitmentStageDecisionJdbcMariaDbIntegrationTest,RecruitmentDecisionPolicyJdbcMariaDbIntegrationTest,RecruitmentDecisionDeskJdbcMariaDbIntegrationTest,RecruitmentStageVotingJdbcMariaDbIntegrationTest,RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest,RecruitmentCandidateAttemptJdbcMariaDbIntegrationTest,RecruitmentObjectiveGradeJdbcMariaDbIntegrationTest test
 
   # Preserve the protected branch's existing required check name.

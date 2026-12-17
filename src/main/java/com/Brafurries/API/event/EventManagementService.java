@@ -1,5 +1,7 @@
 package com.Brafurries.API.event;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import static com.Brafurries.API.config.CacheConfig.DASHBOARD_EVENT_CARDS;
 import static com.Brafurries.API.config.CacheConfig.DASHBOARD_MANAGED_EVENT;
 import static com.Brafurries.API.config.CacheConfig.EVENT_AVAILABILITY;
@@ -111,7 +113,7 @@ public class EventManagementService {
     public Event createEvent(String userEmail, EventDtos.CreateEventRequestDto body) {
         if (body == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Corpo da requisição é obrigatório");
 
-        User hostUser = userRepository.findByEmail(userEmail)
+        User hostUser = AccountActor.find(userRepository, userEmail)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuário autenticado não encontrado"));
 
         if (body.localeId() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "localeId é obrigatório");

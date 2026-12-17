@@ -169,8 +169,14 @@ class RecruitmentDraftJdbcMariaDbIntegrationTest {
                 + "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE'",
             Integer.class
         );
-        // Previous pinned schema plus the two frozen electorate tables (Database #100), plus stage deciders.
-        assertEquals(134, count);
+        // Prior pinned schema plus the account-security challenge table (Database #104).
+        assertEquals(135, count);
+        assertEquals(1, jdbc.queryForObject(
+            "SELECT COUNT(*) FROM information_schema.TABLES "
+                + "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE' "
+                + "AND TABLE_NAME='user_account_security_challenges'",
+            Integer.class
+        ));
         assertEquals(2, jdbc.queryForObject(
             "SELECT COUNT(*) FROM information_schema.TABLES "
                 + "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE' "

@@ -1,5 +1,7 @@
 package com.Brafurries.API.user;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.entity.community.CommunityAuditLog;
 import com.Brafurries.API.entity.community.CommunityDiscord;
 import com.Brafurries.API.entity.user.User;
@@ -110,7 +112,7 @@ public class PortariaClarificationConfigurationService {
                 "Configure a Portaria deste servidor antes de habilitar tickets");
         }
 
-        User actor = users.findByEmail(auth.getName().trim().toLowerCase())
+        User actor = AccountActor.find(users, auth)
             .orElseThrow(() -> new ResponseStatusException(
                 HttpStatus.UNAUTHORIZED, "Usuário não encontrado"));
 

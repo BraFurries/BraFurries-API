@@ -1,5 +1,7 @@
 package com.Brafurries.API.user;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.entity.user.User;
 import com.Brafurries.API.repository.user.UserRepository;
 import com.Brafurries.API.user.ProfileImageStorageService.StoredProfileImage;
@@ -70,7 +72,7 @@ public class UserProfileImageService {
     }
 
     private User findUser(String email) {
-        return userRepository.findByEmail(email.trim().toLowerCase())
+        return AccountActor.find(userRepository, email.trim().toLowerCase())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuário autenticado não encontrado"));
     }
 }

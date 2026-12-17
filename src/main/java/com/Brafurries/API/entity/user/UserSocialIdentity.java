@@ -35,8 +35,14 @@ public class UserSocialIdentity {
     @Column(name = "provider", nullable = false, length = 16)
     private String provider;
 
-    @Column(name = "provider_subject", nullable = false, length = 128)
+    @Column(name = "provider_subject", length = 128)
     private String providerSubject;
+
+    @Column(name = "unlinked_provider_subject", length = 128)
+    private String unlinkedProviderSubject;
+
+    @Column(name = "unlinked_at")
+    private LocalDateTime unlinkedAt;
 
     @Column(name = "verified_email", length = 255)
     private String verifiedEmail;

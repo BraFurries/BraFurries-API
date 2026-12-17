@@ -21,13 +21,30 @@ public interface UserSocialIdentityRepository extends JpaRepository<UserSocialId
      */
     @Query(value = """
         SELECT login_enabled FROM user_social_identities
-         WHERE provider = :provider AND provider_subject = :subject
+         WHERE provider = :provider AND provider_subject = :subject AND unlinked_at IS NULL
          FOR UPDATE
         """, nativeQuery = true)
     Optional<Boolean> currentLoginEnabledForUpdate(
         @Param("provider") String provider, @Param("subject") String subject);
 
-    List<UserSocialIdentity> findByUserId(Integer userId);
-    List<UserSocialIdentity> findByUserIdAndProvider(Integer userId, String provider);
+    @Query(value = """
+        SELECT login_enabled FROM user_social_identities
+         WHERE provider = 'google' AND provider_subject = :subject
+           AND user_id = :userId AND unlinked_at IS NULL
+         FOR UPDATE
+        """, nativeQuery = true)
+    Optional<Boolean> currentGoogleLoginEnabledForOwner(
+        @Param("subject") String subject, @Param("userId") Integer userId);
+
+    @Query("SELECT s FROM UserSocialIdentity s WHERE s.user.id = :userId AND s.unlinkedAt IS NULL")
+    List<UserSocialIdentity> findByUserId(@Param("userId") Integer userId);
+    @Query("SELECT s FROM UserSocialIdentity s WHERE s.user.id = :userId AND s.provider = :provider AND s.unlinkedAt IS NULL")
+    List<UserSocialIdentity> findByUserIdAndProvider(@Param("userId") Integer userId, @Param("provider") String provider);
+    @Query(value = """
+        SELECT id FROM user_social_identities
+         WHERE user_id = :userId AND provider = 'google' AND unlinked_at IS NOT NULL
+         FOR UPDATE
+        """, nativeQuery = true)
+    List<Long> archivedGoogleIdentitiesForUpdate(@Param("userId") Integer userId);
     boolean existsByUser(User user);
 }

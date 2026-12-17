@@ -1,5 +1,7 @@
 package com.Brafurries.API.admin;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import static com.Brafurries.API.config.CacheConfig.ADMIN_METRICS;
 import static com.Brafurries.API.config.CacheConfig.ADMIN_OVERVIEW;
 import static com.Brafurries.API.config.CacheConfig.ADMIN_SESSION;
@@ -77,7 +79,7 @@ public class AdminDashboardService {
         if (authentication == null || authentication.getName() == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Nao autenticado");
         }
-        var user = userRepository.findByEmail(authentication.getName())
+        var user = AccountActor.find(userRepository, authentication)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario autenticado nao encontrado"));
         List<String> permissions = apiRolePermissionRepository.findPermissionNamesByUserId(user.getId());
         List<String> roles = apiUserRoleRepository.findRoleNamesByUserId(user.getId())

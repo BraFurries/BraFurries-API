@@ -1,5 +1,7 @@
 package com.Brafurries.API.event;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.repository.event.EventRepository;
 import com.Brafurries.API.repository.event.EventStaffRepository;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -25,49 +27,46 @@ public class EventAccessService {
     }
 
     public boolean canManageEvent(Authentication authentication, Integer eventId) {
-        if (authentication == null || !authentication.isAuthenticated()) {
-            return false;
-        }
+        var identity = AccountActor.claims(authentication);
+        if (identity == null) return false;
 
         if (hasAnyPermission(authentication, EVENT_EDIT_PERMISSIONS)) {
             return true;
         }
 
-        String email = authentication.getName();
-        boolean isHost = eventRepository.existsByIdAndHostUserEmail(eventId, email);
+        int actorId = identity.userId();
+        boolean isHost = eventRepository.existsByIdAndHostUserId(eventId, actorId);
         if (isHost) {
             return true;
         }
 
-        return eventStaffRepository.existsByEventIdAndUserEmailAndEditEventTrue(eventId, email);
+        return eventStaffRepository.existsByEventIdAndUserIdAndEditEventTrue(eventId, actorId);
     }
 
     public boolean canManageSchedule(Authentication authentication, Integer eventId) {
-        if (authentication == null || !authentication.isAuthenticated()) {
-            return false;
-        }
+        var identity = AccountActor.claims(authentication);
+        if (identity == null) return false;
 
         if (hasAnyPermission(authentication, EVENT_EDIT_PERMISSIONS)) {
             return true;
         }
 
-        String email = authentication.getName();
-        boolean isHost = eventRepository.existsByIdAndHostUserEmail(eventId, email);
+        int actorId = identity.userId();
+        boolean isHost = eventRepository.existsByIdAndHostUserId(eventId, actorId);
         if (isHost) {
             return true;
         }
 
-        return eventStaffRepository.existsByEventIdAndUserEmailAndMngAgendaTrue(eventId, email);
+        return eventStaffRepository.existsByEventIdAndUserIdAndMngAgendaTrue(eventId, actorId);
     }
 
     public boolean canDeleteEvent(Authentication authentication, Integer eventId) {
-        if (authentication == null || !authentication.isAuthenticated()) {
-            return false;
-        }
+        var identity = AccountActor.claims(authentication);
+        if (identity == null) return false;
         if (hasAnyPermission(authentication, "ROLE_ADMIN", "admin:full", "events:delete")) {
             return true;
         }
-        return eventRepository.existsByIdAndHostUserEmail(eventId, authentication.getName());
+        return eventRepository.existsByIdAndHostUserId(eventId, identity.userId());
     }
 
     public boolean canEditEvent(Authentication authentication, Integer eventId, JsonNode body) {

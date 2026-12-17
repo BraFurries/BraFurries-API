@@ -1,5 +1,7 @@
 package com.Brafurries.API.user;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.entity.user.User;
 import com.Brafurries.API.entity.user.UserDiscord;
 import com.Brafurries.API.repository.user.UserDiscordRepository;
@@ -25,7 +27,7 @@ public class ManagedServersDiscordIdentityService {
 
     @Transactional(readOnly = true)
     public Long findDiscordUserId(String email) {
-        User user = userRepository.findByEmail(email)
+        User user = AccountActor.find(userRepository, email)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuário autenticado não encontrado"));
         UserDiscord discord = userDiscordRepository.findByUser(user).orElse(null);
         return discord == null ? null : discord.getDiscordUserId();

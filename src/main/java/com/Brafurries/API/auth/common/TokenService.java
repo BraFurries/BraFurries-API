@@ -44,19 +44,28 @@ public class TokenService {
         return generateAccessToken(principal, roles, permissions, 0L);
     }
 
+    /** Legacy issuer retained only for compatibility with non-account callers/tests.
+     * The account bearer filter rejects tokens without an immutable account ID. */
     public String generateAccessToken(String principal, Collection<String> roles,
+                                      Collection<String> permissions, long authVersion) {
+        return generateAccessToken(null, principal, roles, permissions, authVersion);
+    }
+
+    public String generateAccessToken(Integer accountId, String principal, Collection<String> roles,
                                       Collection<String> permissions, long authVersion) {
         if (authVersion < 0) throw new IllegalArgumentException("authVersion cannot be negative");
         try {
             String headerJson = objectMapper.writeValueAsString(java.util.Map.of("alg", "HS256", "typ", "JWT"));
             Instant expiresAt = accessExpiresAt();
-            String payloadJson = objectMapper.writeValueAsString(java.util.Map.of(
+            var claims = new java.util.HashMap<String, Object>(java.util.Map.of(
                 "sub", principal,
                 "roles", roles,
                 "permissions", permissions,
                 "auth_version", authVersion,
                 "exp", expiresAt.getEpochSecond()
             ));
+            if (accountId != null) claims.put("account_id", accountId);
+            String payloadJson = objectMapper.writeValueAsString(claims);
 
             String header = Base64.getUrlEncoder().withoutPadding().encodeToString(headerJson.getBytes(StandardCharsets.UTF_8));
             String payload = Base64.getUrlEncoder().withoutPadding().encodeToString(payloadJson.getBytes(StandardCharsets.UTF_8));
@@ -96,11 +105,28 @@ public class TokenService {
             }
             UsernamePasswordAuthenticationToken authenticated =
                 new UsernamePasswordAuthenticationToken(principal, token, toAuthorities(roles, permissions));
-            authenticated.setDetails(version.longValue());
+            Object rawAccount = payload.get("account_id");
+            if (rawAccount instanceof Number account && account.longValue() > 0 && account.longValue() <= Integer.MAX_VALUE) {
+                authenticated.setDetails(new AccountClaims(account.intValue(), version.longValue()));
+            } else {
+                authenticated.setDetails(version.longValue());
+            }
             return authenticated;
         } catch (Exception ex) {
             return null;
         }
+    }
+
+    /** Preserve the numeric auth-version contract while carrying the immutable account ID. */
+    public static final class AccountClaims extends Number {
+        private final int userId;
+        private final long version;
+        public AccountClaims(int userId, long version) { this.userId = userId; this.version = version; }
+        public int userId() { return userId; }
+        @Override public int intValue() { return (int) version; }
+        @Override public long longValue() { return version; }
+        @Override public float floatValue() { return version; }
+        @Override public double doubleValue() { return version; }
     }
 
     private Collection<GrantedAuthority> toAuthorities(Collection<String> roles, Collection<String> permissions) {

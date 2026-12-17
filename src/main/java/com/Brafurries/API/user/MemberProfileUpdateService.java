@@ -1,5 +1,7 @@
 package com.Brafurries.API.user;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.entity.user.User;
 import com.Brafurries.API.repository.user.UserRepository;
 import com.Brafurries.API.user.dto.MemberProfileUpdateDtos.UpdateMemberProfileRequest;
@@ -27,7 +29,7 @@ public class MemberProfileUpdateService {
         String normalizedEmail = normalizeAuthenticationPrincipal(authenticationPrincipal);
         String normalizedDisplayName = normalizeDisplayName(request.displayName());
 
-        User user = userRepository.findByEmail(normalizedEmail)
+        User user = AccountActor.find(userRepository, normalizedEmail)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuário autenticado não encontrado"));
 
         int updatedRows = userRepository.updateDisplayNameById(user.getId(), normalizedDisplayName);

@@ -1,5 +1,7 @@
 package com.Brafurries.API.admin;
 
+import com.Brafurries.API.auth.common.AccountActor;
+
 import com.Brafurries.API.admin.dto.AdminCoddyWebDtos.*;
 import com.Brafurries.API.entity.community.CommunityDiscord;
 import com.Brafurries.API.repository.community.CommunityDiscordRepository;
@@ -42,7 +44,7 @@ public class AdminCoddyWebService {
         if (auth == null || auth.getName() == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Nao autenticado");
         }
-        return users.findByEmail(auth.getName())
+        return AccountActor.find(users, auth)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Conta nao encontrada"))
             .getId();
     }

@@ -32,13 +32,13 @@ public class EventListingRepositoryImpl implements EventListingRepository {
 
     @Override
     @Transactional(readOnly = true)
-    public Page<Event> findUserEventsListing(String userEmail, boolean canSeeAllEvents,
+    public Page<Event> findUserEventsListing(Integer actorUserId, boolean canSeeAllEvents,
         boolean canManageAllEvents, Boolean approved, String state, String location, String name,
         LocalDateTime monthStart, LocalDateTime monthEnd, LocalDateTime weekStart, LocalDateTime weekEnd,
         String type, String scope, Integer relatedUserId, boolean staffOnlyManaged,
         Boolean upcoming, LocalDateTime now, Pageable pageable) {
 
-        var filter = new Filters(userEmail, canSeeAllEvents, canManageAllEvents, approved,
+        var filter = new Filters(actorUserId, canSeeAllEvents, canManageAllEvents, approved,
             state, location, name, monthStart, monthEnd, weekStart, weekEnd, type, scope,
             relatedUserId, staffOnlyManaged, upcoming, now);
         var cb = em.getCriteriaBuilder();
@@ -65,7 +65,7 @@ public class EventListingRepositoryImpl implements EventListingRepository {
         });
     }
 
-    private record Filters(String email, boolean seeAll, boolean manageAll, Boolean approved,
+    private record Filters(Integer actorId, boolean seeAll, boolean manageAll, Boolean approved,
         String state, String location, String name, LocalDateTime monthStart, LocalDateTime monthEnd,
         LocalDateTime weekStart, LocalDateTime weekEnd, String type, String scope,
         Integer relatedUserId, boolean staffOnly, Boolean upcoming, LocalDateTime now) {}
@@ -73,7 +73,7 @@ public class EventListingRepositoryImpl implements EventListingRepository {
     private static void apply(CriteriaBuilder cb, CriteriaQuery<?> query, Root<Event> event,
         Filters f, boolean ordered, Pageable pageable) {
         var locale = event.join("locale");
-        // The previous JPQL implicitly inner-joined the host through hostUser.email.
+        // The previous JPQL implicitly inner-joined the host through hostUser.
         var host = event.join("hostUser");
         // Hibernate 6.6 supports an entity join without modifying the Event mapping.
         var schedule = ((JpaRoot<Event>) event).join(EventScheduling.class, SqmJoinType.LEFT);
@@ -123,12 +123,12 @@ public class EventListingRepositoryImpl implements EventListingRepository {
             if (related != null) {
                 managed = related;
             } else if (f.staffOnly()) {
-                managed = emailStaff(cb, query, event, f.email(), false);
+                managed = actorStaff(cb, query, event, f.actorId(), false);
             } else if (f.manageAll()) {
                 managed = cb.conjunction();
             } else {
-                managed = cb.or(emailEquals(cb, host.get("email"), f.email()),
-                    emailStaff(cb, query, event, f.email(), true));
+                managed = cb.or(actorEquals(cb, host.get("id"), f.actorId()),
+                    actorStaff(cb, query, event, f.actorId(), true));
             }
             predicates.add(cb.or(
                 cb.and(cb.equal(cb.literal("partner"), f.scope()), partner),
@@ -175,16 +175,16 @@ public class EventListingRepositoryImpl implements EventListingRepository {
         return cb.exists(subquery);
     }
 
-    private static Predicate emailEquals(CriteriaBuilder cb, Expression<String> email, String value) {
-        return value == null ? cb.disjunction() : cb.equal(cb.lower(email), cb.lower(cb.literal(value)));
+    private static Predicate actorEquals(CriteriaBuilder cb, Expression<Integer> id, Integer value) {
+        return value == null ? cb.disjunction() : cb.equal(id, value);
     }
 
-    private static Predicate emailStaff(CriteriaBuilder cb, CriteriaQuery<?> query, Root<Event> event,
-        String email, boolean requiresEdit) {
+    private static Predicate actorStaff(CriteriaBuilder cb, CriteriaQuery<?> query, Root<Event> event,
+        Integer actorId, boolean requiresEdit) {
         var subquery = query.subquery(Integer.class);
         var staff = subquery.from(EventStaff.class);
         var owned = cb.equal(staff.get("event"), event);
-        var matches = emailEquals(cb, staff.get("user").get("email"), email);
+        var matches = actorEquals(cb, staff.get("user").get("id"), actorId);
         subquery.select(cb.literal(1)).where(owned, matches,
             requiresEdit ? cb.isTrue(staff.get("editEvent")) : cb.conjunction());
         return cb.exists(subquery);

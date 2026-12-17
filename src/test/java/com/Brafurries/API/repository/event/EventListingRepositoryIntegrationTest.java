@@ -100,7 +100,7 @@ class EventListingRepositoryIntegrationTest {
                 assertEquals(expected.size(), count, "Legacy fixture count: " + f);
                 for (int page = 0; page <= 4; page++) {
                     em.clear();
-                    var actual = events.findUserEventsListing(email, f.seeAll(), f.manageAll(), f.approved(),
+                    var actual = events.findUserEventsListing(email == null ? null : viewer.getId(), f.seeAll(), f.manageAll(), f.approved(),
                         f.state(), f.location(), f.name(), f.monthStart(), f.monthEnd(), f.weekStart(), f.weekEnd(),
                         f.type(), f.scope(), f.related(), f.staffOnly(), f.upcoming(), NOW, PageRequest.of(page, 2));
                     var persistence = em.getEntityManagerFactory().getPersistenceUnitUtil();
@@ -114,6 +114,31 @@ class EventListingRepositoryIntegrationTest {
                 }
             }
         }
+    }
+
+    @Test
+    void recycledEmailCannotTransferEventManagementToAnotherAccount() {
+        User original = user("old@example.test");
+        User newOwner = user("other@example.test");
+        Locale sp = locale("SP", "Sao Paulo");
+        Event originalEvent = event(original, sp, "Original", "Sao Paulo", true, true);
+        Event newOwnerEvent = event(newOwner, sp, "Another owner", "Sao Paulo", true, true);
+        original.setEmail("new@example.test");
+        em.flush();
+        newOwner.setEmail("old@example.test");
+        em.flush();
+        Integer originalId = original.getId();
+        Integer newOwnerId = newOwner.getId();
+        em.clear();
+
+        var originalEvents = events.findUserEventsListing(originalId, false, false, null,
+            null, null, null, null, null, null, null, null, "managed", null,
+            false, null, NOW, PageRequest.of(0, 10));
+        var otherEvents = events.findUserEventsListing(newOwnerId, false, false, null,
+            null, null, null, null, null, null, null, null, "managed", null,
+            false, null, NOW, PageRequest.of(0, 10));
+        assertEquals(List.of(originalEvent.getId()), originalEvents.map(Event::getId).getContent());
+        assertEquals(List.of(newOwnerEvent.getId()), otherEvents.map(Event::getId).getContent());
     }
 
     private record Filter(boolean seeAll, boolean manageAll, Boolean approved, String state,

@@ -306,7 +306,7 @@ class AuthSocialServiceConflictTest {
             "sub", "g-sub", "email", "provider@example.com", "email_verified", true));
         when(verifiedIdentities.ownerOf("google", "g-sub")).thenReturn(Optional.of(oldOwner));
         when(users.findByIdForUpdate(20)).thenReturn(Optional.of(oldOwner));
-        when(verifiedIdentities.loginAllowedAfterUserLock("google", "g-sub"))
+        when(verifiedIdentities.googleLoginAllowedAfterUserLock("g-sub", 20))
             .thenReturn(true);
         when(onboarding.create(eq("google"), eq("g-sub"), eq("provider@example.com"), anyString()))
             .thenReturn(new SocialOnboardingChallengeService.Created("secure-ticket", "google"));
