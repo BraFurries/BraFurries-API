@@ -51,6 +51,13 @@ public class VerifiedSocialIdentityService {
             .orElse("discord".equals(p));
     }
 
+    /** Confirm the current Google owner under lock; a detached or re-bound subject fails closed. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public boolean googleLoginAllowedAfterUserLock(String providerSubject, Integer userId) {
+        return identities.currentGoogleLoginEnabledForOwner(normalizeSubject(providerSubject), userId)
+            .orElse(false);
+    }
+
     /**
      * A login disabled in a concurrent callback must not be bypassed by the
      * e-mail auto-link fallback. Called after locking the site's User row.

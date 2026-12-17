@@ -313,7 +313,7 @@ class AuthServiceTest {
         when(passwordEncoder.matches("secret", "hash")).thenReturn(true);
         when(apiUserRoleRepository.findRoleNamesByUserId(11)).thenReturn(List.of());
         when(apiRolePermissionRepository.findPermissionNamesByUserId(11)).thenReturn(List.of());
-        when(tokenService.generateAccessToken("user@example.com", List.of(), List.of(), 0L))
+        when(tokenService.generateAccessToken(11, "user@example.com", List.of(), List.of(), 0L))
             .thenReturn("access");
         when(tokenService.accessExpiresAt()).thenReturn(Instant.now().plusSeconds(900));
 

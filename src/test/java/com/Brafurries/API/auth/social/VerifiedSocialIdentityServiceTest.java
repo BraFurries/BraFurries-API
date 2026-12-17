@@ -32,6 +32,16 @@ class VerifiedSocialIdentityServiceTest {
     }
 
     @Test
+    void googleLoginRequiresCurrentOwnerEvenAfterEarlierLookup() {
+        when(repository.currentGoogleLoginEnabledForOwner("g-sub", 20)).thenReturn(Optional.of(true));
+        when(repository.currentGoogleLoginEnabledForOwner("g-sub", 10)).thenReturn(Optional.empty());
+        when(repository.currentGoogleLoginEnabledForOwner("g-sub", 30)).thenReturn(Optional.of(false));
+        assertTrue(service().googleLoginAllowedAfterUserLock("g-sub", 20));
+        assertFalse(service().googleLoginAllowedAfterUserLock("g-sub", 10));
+        assertFalse(service().googleLoginAllowedAfterUserLock("g-sub", 30));
+    }
+
+    @Test
     void canBindIndependentProviderSubjectsToOneVerifiedUser() {
         User owner = user(10);
         service().bindProvenSubject(owner, "google", "g-sub-1", "Owner@Example.com");

@@ -320,8 +320,10 @@ public class AuthSocialService {
             if (actor.getMergedIntoUser() != null) {
                 throw new BadCredentialsException("ACCOUNT_CONSOLIDATED");
             }
-            if (!verifiedIdentities.loginAllowedAfterUserLock(
-                    profile.provider(), profile.providerUserId())) {
+            boolean loginAllowed = "google".equals(profile.provider())
+                ? verifiedIdentities.googleLoginAllowedAfterUserLock(profile.providerUserId(), actor.getId())
+                : verifiedIdentities.loginAllowedAfterUserLock(profile.provider(), profile.providerUserId());
+            if (!loginAllowed) {
                 throw new BadCredentialsException("PROVIDER_LOGIN_DISABLED");
             }
             return Optional.of(actor);

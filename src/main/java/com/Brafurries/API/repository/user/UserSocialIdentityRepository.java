@@ -27,6 +27,15 @@ public interface UserSocialIdentityRepository extends JpaRepository<UserSocialId
     Optional<Boolean> currentLoginEnabledForUpdate(
         @Param("provider") String provider, @Param("subject") String subject);
 
+    @Query(value = """
+        SELECT login_enabled FROM user_social_identities
+         WHERE provider = 'google' AND provider_subject = :subject
+           AND user_id = :userId AND unlinked_at IS NULL
+         FOR UPDATE
+        """, nativeQuery = true)
+    Optional<Boolean> currentGoogleLoginEnabledForOwner(
+        @Param("subject") String subject, @Param("userId") Integer userId);
+
     @Query("SELECT s FROM UserSocialIdentity s WHERE s.user.id = :userId AND s.unlinkedAt IS NULL")
     List<UserSocialIdentity> findByUserId(@Param("userId") Integer userId);
     @Query("SELECT s FROM UserSocialIdentity s WHERE s.user.id = :userId AND s.provider = :provider AND s.unlinkedAt IS NULL")
