@@ -14,3 +14,7 @@ b594ea3f1dadd9e22f7700cebc582a507199edb6:src/test/java/com/Brafurries/API/commer
 # These are not access tokens; scope suppressions to exact historical lines.
 ea57b2ca0c58915b29950112af93cb1c3c99d4ff:src/test/java/com/Brafurries/API/commerce/CommerceSettlementServiceTest.java:generic-api-key:33
 ea57b2ca0c58915b29950112af93cb1c3c99d4ff:src/test/java/com/Brafurries/API/commerce/CommerceSalesServiceTest.java:generic-api-key:67
+
+# Reviewed synthetic Discord snowflake in the disposable HTTP credential test, not an OAuth client ID.
+# Historical commit only; the fixture now constructs its synthetic value at runtime.
+ebe3e04b23d4cf9f09d66ecc634a58b2b4e18705:src/test/java/com/Brafurries/API/user/BaselineSchemaFullContextMariaDbIntegrationTest.java:discord-client-id:99

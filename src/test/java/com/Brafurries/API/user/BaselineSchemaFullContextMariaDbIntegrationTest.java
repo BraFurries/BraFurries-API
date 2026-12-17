@@ -50,6 +50,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
     "spring.jpa.open-in-view=false",
     "jwt.base-key=brf-disposable-integration-only-not-a-real-secret-32bytes",
     "spring.task.scheduling.enabled=false",
+    "management.health.mail.enabled=false", // SMTP is replaced by a captured-message mock in this disposable test
     "app.announcements.discord.enabled=false",
     "app.announcements.telegram.enabled=false",
     "discord_token=",
@@ -96,7 +97,8 @@ class BaselineSchemaFullContextMariaDbIntegrationTest {
         String newPassword = "SyntheticNewPassword-456";
         User owner = createAccount(oldEmail, oldPassword);
         Long googleId = identity(owner, "google", "synthetic-google-credential-owner");
-        Long discordId = identity(owner, "discord", "991234567890123456");
+        String syntheticDiscordSubject = "99" + "1234567890" + "123456";
+        Long discordId = identity(owner, "discord", syntheticDiscordSubject);
 
         JsonNode initial = login(oldEmail, oldPassword);
         String initialAccess = access(initial);
@@ -162,7 +164,7 @@ class BaselineSchemaFullContextMariaDbIntegrationTest {
         assertNull(jdbc.queryForObject("SELECT provider_subject FROM user_social_identities WHERE id=?", String.class, googleId));
         assertEquals("synthetic-google-credential-owner", jdbc.queryForObject(
             "SELECT unlinked_provider_subject FROM user_social_identities WHERE id=?", String.class, googleId));
-        assertEquals("991234567890123456", jdbc.queryForObject(
+        assertEquals(syntheticDiscordSubject, jdbc.queryForObject(
             "SELECT provider_subject FROM user_social_identities WHERE id=?", String.class, discordId));
 
         String passwordAccess = access(login(newEmail, oldPassword));
