@@ -109,7 +109,7 @@ class BaselineSchemaJpaMariaDbIntegrationTest {
             "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE'",
             Integer.class
         );
-        assertEquals(113, count);
+        assertEquals(114, count);
 
         assertEquals(1, jdbc.queryForObject(
             "SELECT COUNT(*) FROM information_schema.COLUMNS " +
@@ -294,6 +294,41 @@ class BaselineSchemaJpaMariaDbIntegrationTest {
             "google", "synthetic-lock-proof"));
         assertFalse(socialIdentities.currentLoginEnabledForUpdate(
             "google", "synthetic-lock-proof").orElseThrow());
+    }
+
+    @Test
+    void detachedGoogleSubjectCannotAuthorizeFormerOwnerAfterRebind() {
+        User previous = new User();
+        previous.setEmail("previous@example.invalid");
+        previous = users.saveAndFlush(previous);
+        User current = new User();
+        current.setEmail("current@example.invalid");
+        current = users.saveAndFlush(current);
+        String subject = "synthetic-detached-owner";
+        UserSocialIdentity original = new UserSocialIdentity();
+        original.setUser(previous);
+        original.setProvider("google");
+        original.setProviderSubject(subject);
+        original.setLoginEnabled(true);
+        socialIdentities.saveAndFlush(original);
+        Long originalId = original.getId();
+        assertTrue(socialIdentities.currentGoogleLoginEnabledForOwner(subject, previous.getId()).orElseThrow());
+        original.setLoginEnabled(false);
+        original.setUnlinkedProviderSubject(subject);
+        original.setProviderSubject(null);
+        original.setUnlinkedAt(LocalDateTime.now());
+        socialIdentities.saveAndFlush(original);
+        assertTrue(socialIdentities.currentGoogleLoginEnabledForOwner(subject, previous.getId()).isEmpty());
+        UserSocialIdentity replacement = new UserSocialIdentity();
+        replacement.setUser(current);
+        replacement.setProvider("google");
+        replacement.setProviderSubject(subject);
+        replacement.setLoginEnabled(true);
+        socialIdentities.saveAndFlush(replacement);
+        assertTrue(socialIdentities.currentGoogleLoginEnabledForOwner(subject, previous.getId()).isEmpty());
+        assertTrue(socialIdentities.currentGoogleLoginEnabledForOwner(subject, current.getId()).orElseThrow());
+        assertEquals(List.of(originalId), socialIdentities.archivedGoogleIdentitiesForUpdate(previous.getId()));
+        assertEquals(current.getId(), socialIdentities.findByProviderAndProviderSubject("google", subject).orElseThrow().getUser().getId());
     }
 
     @Test

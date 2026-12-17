@@ -58,7 +58,7 @@ class BaselineSchemaFullContextMariaDbIntegrationTest {
             "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE'",
             Integer.class
         );
-        assertEquals(113, tables);
+        assertEquals(114, tables);
         assertEquals(2, jdbc.queryForObject(
             "SELECT COUNT(*) FROM information_schema.TABLES " +
             "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN " +
