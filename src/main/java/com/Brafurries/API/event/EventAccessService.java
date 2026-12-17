@@ -27,16 +27,13 @@ public class EventAccessService {
     }
 
     public boolean canManageEvent(Authentication authentication, Integer eventId) {
-        if (AccountActor.claims(authentication) == null) {
-            return false;
-        }
+        var identity = AccountActor.claims(authentication);
+        if (identity == null) return false;
 
         if (hasAnyPermission(authentication, EVENT_EDIT_PERMISSIONS)) {
             return true;
         }
 
-        var identity = AccountActor.claims(authentication);
-        if (identity == null) return false;
         int actorId = identity.userId();
         boolean isHost = eventRepository.existsByIdAndHostUserId(eventId, actorId);
         if (isHost) {
@@ -47,15 +44,14 @@ public class EventAccessService {
     }
 
     public boolean canManageSchedule(Authentication authentication, Integer eventId) {
-        if (AccountActor.claims(authentication) == null) {
-            return false;
-        }
+        var identity = AccountActor.claims(authentication);
+        if (identity == null) return false;
 
         if (hasAnyPermission(authentication, EVENT_EDIT_PERMISSIONS)) {
             return true;
         }
 
-        String email = authentication.getName();
+        int actorId = identity.userId();
         boolean isHost = eventRepository.existsByIdAndHostUserId(eventId, actorId);
         if (isHost) {
             return true;
@@ -65,14 +61,12 @@ public class EventAccessService {
     }
 
     public boolean canDeleteEvent(Authentication authentication, Integer eventId) {
-        if (AccountActor.claims(authentication) == null) {
-            return false;
-        }
+        var identity = AccountActor.claims(authentication);
+        if (identity == null) return false;
         if (hasAnyPermission(authentication, "ROLE_ADMIN", "admin:full", "events:delete")) {
             return true;
         }
-        var identity = AccountActor.claims(authentication);
-        return identity != null && eventRepository.existsByIdAndHostUserId(eventId, identity.userId());
+        return eventRepository.existsByIdAndHostUserId(eventId, identity.userId());
     }
 
     public boolean canEditEvent(Authentication authentication, Integer eventId, JsonNode body) {
