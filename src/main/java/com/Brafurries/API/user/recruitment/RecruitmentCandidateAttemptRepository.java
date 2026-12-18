@@ -150,12 +150,12 @@ public class RecruitmentCandidateAttemptRepository {
     }
 
     public record AvailableExam(long applicationId,long stageId,String publicName,
-        boolean blocked) {}
+        boolean blocked,String processTitle) {}
 
     /** Candidate-safe: do not disclose future stage order, internal decisions or grades. */
     public List<AvailableExam> availableExams(Integer communityId,long applicationId,int userId) {
         return jdbc.query(
-            "SELECT a.id,s.id,s.public_name,"
+            "SELECT a.id,s.id,s.public_name,p.title,"
                 + "EXISTS(SELECT 1 FROM recruitment_candidate_attempts blocked "
                 + "WHERE blocked.community_id=a.community_id "
                 + "AND blocked.application_id=a.id AND blocked.stage_id=s.id "
@@ -176,7 +176,7 @@ public class RecruitmentCandidateAttemptRepository {
                 + "AND v.status='PUBLISHED' AND p.status='ACTIVE' "
                 + "ORDER BY s.position,s.id LIMIT 1",
             (rs,n)->new AvailableExam(rs.getLong(1),rs.getLong(2),rs.getString(3),
-                rs.getBoolean(4)),
+                rs.getBoolean(5),rs.getString(4)),
             communityId,applicationId,userId
         );
     }

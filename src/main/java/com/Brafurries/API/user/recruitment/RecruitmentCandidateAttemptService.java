@@ -277,8 +277,11 @@ public class RecruitmentCandidateAttemptService {
     }
 
     /** Candidate-safe status; no grade or selection outcome is inferred from availability. */
+    /** Candidate-safe rules shown before the attempt starts; null rule fields mean "not configured". */
     public record CandidateExam(long applicationId,long stageId,String publicName,boolean blocked,
-                                String availability,int attemptsUsed,Integer maxAttempts) {}
+                                String availability,int attemptsUsed,Integer maxAttempts,
+                                String processTitle,Integer timeLimitSeconds,Instant deadlineAt,
+                                Boolean hardDeadline,Integer maxFocusLosses,Boolean blockCopy) {}
 
     @Transactional(readOnly=true)
     public List<CandidateExam> availableExams(Authentication auth,Integer communityId,
@@ -298,7 +301,12 @@ public class RecruitmentCandidateAttemptService {
                 var window=RecruitmentExamWindow.inspect(policy,history,repository.dbNow());
                 return new CandidateExam(exam.applicationId(),exam.stageId(),exam.publicName(),
                     exam.blocked() || window.integrityBlocked(),window.availability().name(),
-                    window.attemptsUsed(),window.maxAttempts());
+                    window.attemptsUsed(),window.maxAttempts(),exam.processTitle(),
+                    policy==null?null:policy.timeLimitSeconds(),
+                    policy==null?null:policy.deadlineAt(),
+                    policy==null?null:policy.hardDeadline(),
+                    policy==null?null:policy.maxFocusLosses(),
+                    policy==null?null:policy.blockCopy());
             }).toList();
     }
 
