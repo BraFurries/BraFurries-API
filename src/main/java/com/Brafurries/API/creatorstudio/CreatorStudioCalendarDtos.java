@@ -8,6 +8,8 @@ public final class CreatorStudioCalendarDtos {
     private CreatorStudioCalendarDtos() {}
 
     public enum Kind { STEP, PRODUCTION, DELIVERY }
+    /** Finished = commission COMPLETED, or the step itself DONE. */
+    public enum StatusFilter { ACTIVE, DONE, ALL }
     public record Item(Kind kind, long commissionId, Long stepId, String title,
                        String clientName, String stepName, String commissionStatus,
                        String stepStatus, LocalDate date) {}

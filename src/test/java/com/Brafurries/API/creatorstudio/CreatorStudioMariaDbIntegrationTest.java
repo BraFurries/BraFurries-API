@@ -492,6 +492,18 @@ class CreatorStudioMariaDbIntegrationTest {
         transactions.executeWithoutResult(t->calendar.plan(auth,a,draft,new CreatorStudioCalendarDtos.Plan(null)));
         assertEquals(1,calendar.unplanned(auth,1,100).items().size());
         jdbc.update("UPDATE creator_studio_commission_steps SET status='DONE' WHERE id=?",color);
+        var first=date.withDayOfMonth(1);var last=date.withDayOfMonth(30);
+        var all=CreatorStudioCalendarDtos.StatusFilter.ALL;
+        var active=CreatorStudioCalendarDtos.StatusFilter.ACTIVE;
+        var done=CreatorStudioCalendarDtos.StatusFilter.DONE;
+        // A finished step is history; its open commission's delivery and other plans stay active.
+        assertEquals(3,calendar.calendar(auth,first,last,1,100,all).items().size());
+        assertEquals(3,calendar.calendar(auth,first,last,1,100).items().size());
+        assertTrue(calendar.calendar(auth,first,last,1,100,active).items().stream()
+            .noneMatch(item->java.util.Objects.equals(item.stepId(),color)));
+        assertEquals(2,calendar.calendar(auth,first,last,1,100,active).items().size());
+        assertEquals(java.util.List.of(color),calendar.calendar(auth,first,last,1,100,done).items().stream()
+            .map(CreatorStudioCalendarDtos.Item::stepId).toList());
         assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,()->
             transactions.executeWithoutResult(t->calendar.plan(auth,a,color,plan))).getStatusCode());
         assertEquals(date.plusDays(1),calendar.commission(auth,a).stream()
@@ -502,6 +514,12 @@ class CreatorStudioMariaDbIntegrationTest {
         transactions.executeWithoutResult(t->calendar.plan(auth,simple,null,new CreatorStudioCalendarDtos.Plan(null)));
         assertEquals(1,calendar.commission(auth,simple).size());
         jdbc.update("UPDATE creator_studio_commissions SET status='COMPLETED' WHERE id=?",a);
+        // A completed commission moves its delivery and every step out of ACTIVE.
+        assertEquals(0,calendar.calendar(auth,first,last,1,100,active).items().size());
+        var finished=calendar.calendar(auth,first,last,1,100,done).items();
+        assertEquals(2,finished.size());
+        assertTrue(finished.stream().allMatch(item->item.commissionId()==a));
+        assertEquals(1,finished.stream().filter(item->item.kind()==CreatorStudioCalendarDtos.Kind.DELIVERY).count());
         assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,()->
             transactions.executeWithoutResult(t->calendar.plan(auth,a,draft,plan))).getStatusCode());
         // Missing date fails deserialization instead of silently clearing.

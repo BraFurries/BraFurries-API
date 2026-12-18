@@ -23,9 +23,11 @@ public class CreatorStudioCalendarController {
             @RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate start,
             @RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate end,
             @RequestParam(defaultValue="1") int page,
-            @RequestParam(defaultValue="100") int pageSize) {
+            @RequestParam(defaultValue="100") int pageSize,
+            // Defaults to ALL so clients that don't send it keep the previous behaviour.
+            @RequestParam(defaultValue="ALL") StatusFilter status) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-            .body(calendar.calendar(auth,start,end,page,pageSize));
+            .body(calendar.calendar(auth,start,end,page,pageSize,status));
     }
 
     @GetMapping("/calendar/unplanned")
