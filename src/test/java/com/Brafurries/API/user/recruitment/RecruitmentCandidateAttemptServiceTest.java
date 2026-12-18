@@ -325,7 +325,7 @@ class RecruitmentCandidateAttemptServiceTest {
     @Test void candidateAboveIntegerCacheCanDiscoverExamAndOwnScores() {
         actor(390,true,false);
         when(decisions.candidateId(11,100L)).thenReturn(new Integer(390));
-        var exam=new AvailableExam(100,501,"Prova",false);
+        var exam=new AvailableExam(100,501,"Prova",false,"Processo seletivo");
         when(repository.availableExams(11,100L,390)).thenReturn(List.of(exam));
         when(repository.stage(11,100L,501L)).thenReturn(
             new Stage(100,80,390,"IN_PROGRESS","AWAITING_CANDIDATE","AUTO_EVALUATION",
@@ -349,6 +349,10 @@ class RecruitmentCandidateAttemptServiceTest {
         assertEquals("EXHAUSTED",offered.availability());
         assertEquals(1,offered.attemptsUsed());
         assertEquals(1,offered.maxAttempts());
+        assertEquals("Processo seletivo",offered.processTitle());
+        assertEquals(120,offered.timeLimitSeconds());
+        assertEquals(false,offered.blockCopy());
+        assertNull(offered.maxFocusLosses());
         var numeric=service.ownScores(auth,11,100L,501L);
         assertEquals(7,numeric.getFirst().earnedPoints());
         var history=service.releasedScores(auth,11,100L);
