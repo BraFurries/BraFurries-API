@@ -76,16 +76,39 @@ public class CreatorStudioCalendarService {
         return new Page(items.size()>size ? List.copyOf(items.subList(0,size)) : items,items.size()>size);
     }
 
+    // Fixed SQL fragments only; the filter never carries user text into the query.
+    private static String stepStatus(StatusFilter status) {
+        return switch (status) {
+            case ACTIVE -> " AND s.status<>'DONE' AND c.status<>'COMPLETED'";
+            case DONE -> " AND (s.status='DONE' OR c.status='COMPLETED')";
+            case ALL -> "";
+        };
+    }
+
+    private static String commissionStatus(StatusFilter status) {
+        return switch (status) {
+            case ACTIVE -> " AND c.status<>'COMPLETED'";
+            case DONE -> " AND c.status='COMPLETED'";
+            case ALL -> "";
+        };
+    }
+
     @Transactional(readOnly = true)
     public Page calendar(Authentication auth,LocalDate start,LocalDate end,int page,int size) {
+        return calendar(auth,start,end,page,size,StatusFilter.ALL);
+    }
+
+    @Transactional(readOnly = true)
+    public Page calendar(Authentication auth,LocalDate start,LocalDate end,int page,int size,StatusFilter status) {
         int owner = access.requirePro(auth);
         validateDate(start); validateDate(end);
         if (start == null || end == null || end.isBefore(start) || ChronoUnit.DAYS.between(start,end)>41)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Intervalo de até 42 dias");
+        StatusFilter filter = status == null ? StatusFilter.ALL : status;
         long skip = offset(page,size);
-        return page(jdbc.query(STEP+" AND s.planned_on BETWEEN ? AND ? UNION ALL "+
-            PRODUCTION+" AND c.planned_on BETWEEN ? AND ? UNION ALL "+
-            DELIVERY+" AND c.due_on BETWEEN ? AND ? "+
+        return page(jdbc.query(STEP+" AND s.planned_on BETWEEN ? AND ?"+stepStatus(filter)+" UNION ALL "+
+            PRODUCTION+" AND c.planned_on BETWEEN ? AND ?"+commissionStatus(filter)+" UNION ALL "+
+            DELIVERY+" AND c.due_on BETWEEN ? AND ?"+commissionStatus(filter)+" "+
             " ORDER BY event_on,commission_id,step_position,kind,step_id LIMIT ? OFFSET ?",
             MAPPER,owner,Date.valueOf(start),Date.valueOf(end),owner,Date.valueOf(start),Date.valueOf(end),
             owner,Date.valueOf(start),Date.valueOf(end),size+1,skip),size);
