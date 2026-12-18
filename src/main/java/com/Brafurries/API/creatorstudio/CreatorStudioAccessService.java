@@ -114,6 +114,37 @@ public class CreatorStudioAccessService {
         if (issuer.getId() == null || issuer.getMergedIntoUser() != null) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
+        return grantAs(issuer.getId(), targetUserId, source, tier);
+    }
+
+    public enum InviteGrantOutcome { GRANTED, KEPT_EXISTING }
+
+    /**
+     * Applies a Creator Studio preset from an owner-issued access invite.
+     * The caller has already verified the issuer is still the owner. Never
+     * overrides billing access or downgrades a lifetime pilot; an equivalent
+     * active grant is kept as is.
+     */
+    @Transactional
+    public InviteGrantOutcome grantFromInvite(int issuerUserId, int targetUserId, boolean pilotPro) {
+        String source = pilotPro ? "PILOT" : "INVITE";
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+            SELECT source_kind FROM creator_studio_subscriptions
+             WHERE user_id=? FOR UPDATE
+            """, targetUserId);
+        if (!rows.isEmpty()) {
+            String previousSource = String.valueOf(rows.get(0).get("source_kind"));
+            if ("BILLING".equals(previousSource)
+                || ("PILOT".equals(previousSource) && !pilotPro)
+                || (source.equals(previousSource) && accessOf(targetUserId).allowed())) {
+                return InviteGrantOutcome.KEPT_EXISTING;
+            }
+        }
+        grantAs(issuerUserId, targetUserId, source, pilotPro ? "PRO" : "FREE");
+        return InviteGrantOutcome.GRANTED;
+    }
+
+    private AccessStatus grantAs(int issuerUserId, int targetUserId, String source, String tier) {
         if (targetUserId <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Usuário inválido");
         }
@@ -138,7 +169,7 @@ public class CreatorStudioAccessService {
                 INSERT INTO creator_studio_subscriptions
                     (user_id,tier,source_kind,status,starts_at,expires_at,issued_by_user_id)
                 VALUES (?,?,?,'ACTIVE',UTC_TIMESTAMP(6),NULL,?)
-                """, targetUserId, tier, source, issuer.getId());
+                """, targetUserId, tier, source, issuerUserId);
         } else {
             Map<String, Object> old = oldRows.get(0);
             String previousSource = String.valueOf(old.get("source_kind"));
@@ -165,7 +196,7 @@ public class CreatorStudioAccessService {
                    SET tier=?,source_kind=?,status='ACTIVE',starts_at=UTC_TIMESTAMP(6),
                        expires_at=NULL,issued_by_user_id=?,external_reference=NULL
                  WHERE user_id=?
-                """, tier, source, issuer.getId(), targetUserId);
+                """, tier, source, issuerUserId, targetUserId);
         }
         jdbc.update("""
             INSERT INTO creator_studio_subscription_events
@@ -173,7 +204,7 @@ public class CreatorStudioAccessService {
                  new_status,starts_at,expires_at)
             SELECT ?,?,?,tier,source_kind,?,'ACTIVE',starts_at,expires_at
               FROM creator_studio_subscriptions WHERE user_id=?
-            """, targetUserId, issuer.getId(), action, oldStatus, targetUserId);
+            """, targetUserId, issuerUserId, action, oldStatus, targetUserId);
         return accessOf(targetUserId);
     }
 
