@@ -518,3 +518,68 @@ jobs:
         run: |
           chmod +x mvnw
           ./mvnw -B -Dtest=CreatorStudioMariaDbIntegrationTest test
+
+  # Independent job: invite SQL against the full reviewed Database migration chain.
+  platform-access-invites-disposable-integration:
+    name: Platform access invites on disposable MariaDB
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout API candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Checkout exact reviewed Database access-invite schema
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: f31eb95a8d93d9d0a16c1b5d3e5f7e35dbcdbdf4 # Database access-invite migration reviewed SHA
+          path: .ci/access-invite-db
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Assemble synthetic fixture using exact Database migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .ci/access-invite-db rev-parse HEAD)" = "f31eb95a8d93d9d0a16c1b5d3e5f7e35dbcdbdf4"
+          db=".ci/access-invite-db/flyway/sql"
+          base="$db/baseline/B20261020_001__adopt_production_schema.sql"
+          test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
+          src="$db/versioned"
+          # Only what the invite tables and their grants touch; no trigger DDL,
+          # which the Testcontainers script splitter cannot parse.
+          files=(
+            V20261103_001__create_commerce_access_foundation.sql
+            V20261104_002__permit_partner_area_access.sql
+            V20261104_003__migrate_commerce_access_to_platform.sql
+            V20261105_002__create_self_service_social_account_reconciliation.sql
+            V20261107_001__social_onboarding_independent_account_email.sql
+            V20261107_002__local_email_proof_and_social_login_audit.sql
+            V20261107_003__social_login_fresh_oauth_proofs.sql
+            V20261117_001__creator_studio_subscription_and_commissions.sql
+            V20261215_002__community_audit_system_author.sql
+            V20261218_001__create_platform_access_invites.sql
+          )
+          test "$(grep -c '^CREATE TABLE ' "$src/V20261218_001__create_platform_access_invites.sql")" -eq 3
+          mkdir -p src/test/resources
+          {
+            cat "$base"
+            for filename in "${files[@]}"; do
+              test -s "$src/$filename"
+              printf '\n'
+              cat "$src/$filename"
+            done
+          } > src/test/resources/platform_access_invite_schema.sql
+
+      - name: Verify invite creation, single use, grants and refusal paths
+        env:
+          BRF_PLATFORM_ACCESS_INVITE_JDBC_INTEGRATION: "true"
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -Dtest=PlatformAccessInviteMariaDbIntegrationTest test
