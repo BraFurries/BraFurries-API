@@ -183,6 +183,16 @@ public class RecruitmentCandidateService {
         audit(actor, "RECRUITMENT_ENROLLMENT_OPENED", processId);
     }
 
+    /** Manual stop of intake; in-flight candidacies are untouched and the process can be reopened. */
+    @Transactional
+    public void close(Authentication auth, Integer communityId, Long processId) {
+        var actor = requirePublisher(auth, communityId);
+        if (!candidates.closeEnrollment(communityId, processId)) {
+            throw conflict("As inscrições deste processo não estão abertas");
+        }
+        audit(actor, "RECRUITMENT_ENROLLMENT_CLOSED", processId);
+    }
+
     private ApplicationForm toPublicForm(
         RecruitmentCandidateRepository.CandidateSelection selection,
         UserCommunityStatus membership, Integer communityId, Integer userId

@@ -50,6 +50,28 @@ public class RecruitmentDraftController {
         return service.update(auth, communityId, processId, request);
     }
 
+    @PostMapping("/{processId}/cancel")
+    public ProcessResponse cancel(
+        Authentication auth, @PathVariable Integer communityId, @PathVariable Long processId
+    ) {
+        return service.cancel(auth, communityId, processId);
+    }
+
+    @PostMapping("/{processId}/archive")
+    public ProcessResponse archive(
+        Authentication auth, @PathVariable Integer communityId, @PathVariable Long processId
+    ) {
+        return service.archive(auth, communityId, processId);
+    }
+
+    @DeleteMapping("/{processId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(
+        Authentication auth, @PathVariable Integer communityId, @PathVariable Long processId
+    ) {
+        service.delete(auth, communityId, processId);
+    }
+
     @PostMapping("/{processId}/stages")
     @ResponseStatus(HttpStatus.CREATED)
     public StageResponse appendStage(

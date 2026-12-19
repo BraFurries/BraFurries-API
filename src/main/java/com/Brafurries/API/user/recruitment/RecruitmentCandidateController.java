@@ -63,4 +63,12 @@ class RecruitmentIntakeAdminController {
     ) {
         service.open(auth,communityId,processId,request.expectedRevision(),request.endsAt());
     }
+
+    @PostMapping("/close")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void close(
+        Authentication auth,@PathVariable Integer communityId,@PathVariable Long processId
+    ) {
+        service.close(auth,communityId,processId);
+    }
 }

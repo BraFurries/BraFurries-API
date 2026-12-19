@@ -129,6 +129,84 @@ class RecruitmentDraftJdbcMariaDbIntegrationTest {
     }
 
     @Test
+    void lifecycleHardDeletesOnlyNeverPublishedDraftsAndArchivesSafely() {
+        long draft = drafts.create(981001, 981001, "Rascunho", null);
+        var stage = drafts.appendDraftStage(981001, draft, "Prova", "Prova", StageType.AUTO_EVALUATION, 0L);
+        long version = stage.processVersionId();
+        jdbc.update("INSERT INTO recruitment_stage_reviewers "
+            + "(community_id,process_version_id,stage_id,user_id,created_by_user_id) VALUES (981001,?,?,981001,981001)",
+            version, stage.id());
+        jdbc.update("INSERT INTO recruitment_stage_deciders "
+            + "(community_id,process_version_id,stage_id,user_id,created_by_user_id) VALUES (981001,?,?,981001,981001)",
+            version, stage.id());
+        jdbc.update("INSERT INTO recruitment_stage_attempt_policies "
+            + "(community_id,process_version_id,stage_id,max_attempts,time_limit_seconds) VALUES (981001,?,?,1,600)",
+            version, stage.id());
+
+        assertFalse(drafts.deleteNeverPublished(981002, draft), "other tenant must not delete");
+        assertNotNull(drafts.find(981001, draft));
+        assertTrue(drafts.deleteNeverPublished(981001, draft));
+        assertNull(drafts.find(981001, draft));
+        for (String table : List.of("recruitment_stages", "recruitment_process_versions",
+            "recruitment_stage_reviewers", "recruitment_stage_deciders", "recruitment_stage_attempt_policies")) {
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE community_id=981001",
+                Integer.class), table);
+        }
+
+        long published = drafts.create(981001, 981001, "Publicado", null);
+        jdbc.update("UPDATE recruitment_process_versions SET status='PUBLISHED',published_at=UTC_TIMESTAMP(6) "
+            + "WHERE community_id=981001 AND process_id=?", published);
+        assertFalse(drafts.deleteNeverPublished(981001, published));
+        assertNotNull(drafts.find(981001, published));
+
+        jdbc.update("UPDATE recruitment_processes SET status='ACTIVE',enrollment_status='OPEN' "
+            + "WHERE community_id=981001 AND id=?", published);
+        assertTrue(drafts.updateMetadata(981001, published, "Novo nome", "Nova descrição"));
+        assertFalse(drafts.updateMetadata(981002, published, "Intruso", null));
+        assertEquals("Novo nome", drafts.find(981001, published).title());
+        assertEquals(0L, drafts.find(981001, published).draftRevision());
+
+        long versionId = jdbc.queryForObject("SELECT id FROM recruitment_process_versions "
+            + "WHERE community_id=981001 AND process_id=?", Long.class, published);
+        jdbc.update("INSERT INTO recruitment_applications "
+            + "(community_id,process_id,process_version_id,candidate_user_id) VALUES (981001,?,?,981001)",
+            published, versionId);
+        assertEquals(1, drafts.pendingApplications(981001, published));
+        assertFalse(drafts.archive(981001, published), "open enrollment and pending application");
+        jdbc.update("UPDATE recruitment_processes SET enrollment_ends_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 1 DAY),"
+            + "enrollment_starts_at=UTC_TIMESTAMP(6) WHERE community_id=981001 AND id=?", published);
+        assertTrue(drafts.enrollmentRunning(981001, published));
+        jdbc.update("UPDATE recruitment_processes SET enrollment_starts_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 2 DAY),"
+            + "enrollment_ends_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 DAY) WHERE community_id=981001 AND id=?",
+            published);
+        assertFalse(drafts.enrollmentRunning(981001, published), "expired deadline counts as closed");
+        assertFalse(drafts.archive(981001, published), "pending application");
+        jdbc.update("UPDATE recruitment_applications SET status='APPROVED' WHERE community_id=981001 AND process_id=?",
+            published);
+        assertEquals(0, drafts.pendingApplications(981001, published));
+        assertFalse(drafts.archive(981002, published));
+        assertTrue(drafts.archive(981001, published));
+        assertEquals("ARCHIVED", drafts.find(981001, published).status());
+        assertFalse(drafts.updateMetadata(981001, published, "Depois de arquivar", null));
+        assertFalse(drafts.cancel(981001, published));
+    }
+
+    @Test
+    void cancelClosesEnrollmentButOnlyForPublishedProcesses() {
+        long draft = drafts.create(981001, 981001, "Rascunho", null);
+        assertFalse(drafts.cancel(981001, draft));
+        long active = drafts.create(981001, 981001, "Ativo", null);
+        jdbc.update("UPDATE recruitment_processes SET status='ACTIVE',enrollment_status='OPEN',visibility='PUBLIC' "
+            + "WHERE community_id=981001 AND id=?", active);
+        assertFalse(drafts.cancel(981002, active));
+        assertTrue(drafts.cancel(981001, active));
+        var cancelled = drafts.find(981001, active);
+        assertEquals("CANCELLED", cancelled.status());
+        assertEquals("CLOSED", cancelled.enrollmentStatus());
+        assertFalse(drafts.cancel(981001, active));
+    }
+
+    @Test
     void staleEditorCannotOverwriteProcessOrAppendStage() {
         long process = drafts.create(981001, 981001, "Seleção", null);
         assertEquals(0L, drafts.find(981001, process).draftRevision());

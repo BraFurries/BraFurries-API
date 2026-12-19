@@ -133,15 +133,18 @@ public class RecruitmentCandidateRepository {
                 + "draft_revision=draft_revision+1, "
                 + "enrollment_status='OPEN',enrollment_starts_at=UTC_TIMESTAMP(6), "
                 + "enrollment_ends_at=? WHERE community_id=? AND id=? "
-                + "AND status='ACTIVE' AND visibility='PRIVATE' AND enrollment_status='CLOSED' "
+                + "AND status='ACTIVE' AND ((visibility='PRIVATE' AND enrollment_status='CLOSED') "
+                + "OR (enrollment_status='OPEN' AND enrollment_ends_at<=UTC_TIMESTAMP(6))) "
                 + "AND draft_revision=?",
             closesAtUtc,communityId,processId,expectedRevision
         )==1;
     }
 
+    /** Back to PRIVATE so the same process can be reopened with a new deadline. */
     public boolean closeEnrollment(Integer communityId, long processId) {
         return jdbc.update(
-            "UPDATE recruitment_processes SET enrollment_status='CLOSED' "
+            "UPDATE recruitment_processes SET enrollment_status='CLOSED',visibility='PRIVATE',"
+                + "draft_revision=draft_revision+1 "
                 + "WHERE community_id=? AND id=? AND status='ACTIVE' "
                 + "AND enrollment_status='OPEN'",
             communityId,processId
