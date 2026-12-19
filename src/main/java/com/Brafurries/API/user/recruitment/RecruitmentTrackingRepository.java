@@ -208,4 +208,56 @@ public class RecruitmentTrackingRepository {
         );
         return rows.isEmpty() ? null : rows.get(0);
     }
+
+    public record HistoryStageRow(long stageId, int position, String publicName, String stageType,
+        String status, String staffFormJson, boolean ownPending) {}
+
+    /** Same access guard as the stage progress; ownPending = assigned to the stage with no own assessment yet. */
+    public List<HistoryStageRow> historyStages(Integer communityId, Long applicationId, Integer reviewerId) {
+        return jdbc.query(
+            "SELECT s.id,s.position,s.public_name,s.stage_type,ras.status,s.staff_form_json,"
+                + "(EXISTS (SELECT 1 FROM recruitment_stage_reviewers sr "
+                + "WHERE sr.community_id=a.community_id AND sr.process_version_id=a.process_version_id "
+                + "AND sr.stage_id=s.id AND (sr.user_id=? OR EXISTS "
+                + "(SELECT 1 FROM community_team_role_assignments x "
+                + "JOIN community_team_roles r ON r.id=x.role_id "
+                + "AND r.community_id=x.community_id AND r.active=1 "
+                + "WHERE x.community_id=sr.community_id AND x.role_id=sr.role_id AND x.user_id=?))) "
+                + "AND NOT EXISTS (SELECT 1 FROM recruitment_stage_assessments own "
+                + "WHERE own.community_id=a.community_id AND own.application_id=a.id "
+                + "AND own.stage_id=s.id AND own.evaluator_user_id=?)) "
+                + "FROM recruitment_applications a "
+                + "JOIN recruitment_stages s ON s.community_id=a.community_id "
+                + "AND s.process_id=a.process_id AND s.process_version_id=a.process_version_id "
+                + "LEFT JOIN recruitment_application_stages ras ON ras.community_id=a.community_id "
+                + "AND ras.application_id=a.id AND ras.process_version_id=a.process_version_id "
+                + "AND ras.stage_id=s.id "
+                + "WHERE a.community_id=? AND a.id=? AND a.candidate_user_id<>? AND "
+                + ASSIGNED_APPLICATION + " ORDER BY s.position,s.id",
+            (rs,row) -> new HistoryStageRow(rs.getLong(1),rs.getInt(2),rs.getString(3),rs.getString(4),
+                rs.getString(5),rs.getString(6),rs.getBoolean(7)),
+            reviewerId, reviewerId, reviewerId, communityId, applicationId, reviewerId, reviewerId, reviewerId
+        );
+    }
+
+    public record HistoryAssessmentRow(java.math.BigDecimal score, String opinion,
+        String staffAnswersJson, Instant submittedAt) {}
+
+    /** Closed stages only; the evaluator identity is deliberately not selected. */
+    public List<HistoryAssessmentRow> closedAssessments(
+        Integer communityId, Long applicationId, long versionId, long stageId
+    ) {
+        return jdbc.query(
+            "SELECT x.score,x.opinion,x.staff_answers_json,x.submitted_at "
+                + "FROM recruitment_stage_assessments x "
+                + "JOIN recruitment_application_stages ras ON ras.community_id=x.community_id "
+                + "AND ras.application_id=x.application_id AND ras.stage_id=x.stage_id "
+                + "AND ras.process_version_id=? AND ras.status IN ('COMPLETED','AWAITING_PUBLICATION') "
+                + "WHERE x.community_id=? AND x.application_id=? AND x.stage_id=? "
+                + "ORDER BY x.submitted_at,x.id LIMIT 20",
+            (rs,row) -> new HistoryAssessmentRow(rs.getBigDecimal(1),rs.getString(2),rs.getString(3),
+                utc(rs.getObject(4, LocalDateTime.class))),
+            versionId, communityId, applicationId, stageId
+        );
+    }
 }

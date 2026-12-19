@@ -29,6 +29,7 @@ public class RecruitmentTrackingService {
     private final ObjectMapper json;
     private final CommunityAuditLogRepository audits;
     private final RecruitmentCandidateAttemptRepository attempts;
+    private final RecruitmentObjectiveGradeRepository grades;
 
     public RecruitmentTrackingService(
         RecruitmentFeatureGate gate,
@@ -36,13 +37,15 @@ public class RecruitmentTrackingService {
         RecruitmentTrackingRepository repository,
         ObjectMapper json,
         CommunityAuditLogRepository audits,
-        RecruitmentCandidateAttemptRepository attempts
+        RecruitmentCandidateAttemptRepository attempts,
+        RecruitmentObjectiveGradeRepository grades
     ) {
         this.gate = gate;
         this.authorization = authorization;
         this.repository = repository;
         this.json = json;
         this.audits = audits;
+        this.grades = grades;
         this.attempts = attempts;
     }
 
@@ -125,6 +128,83 @@ public class RecruitmentTrackingService {
         log.setTargetId(applicationId.toString());
         audits.save(log);
         return result;
+    }
+
+    private static final java.util.Set<String> CLOSED = java.util.Set.of("COMPLETED","AWAITING_PUBLICATION");
+
+    /**
+     * Read-only history of closed stages for the reviewer. Anti-bias rules: only closed stages,
+     * nothing while the viewer owes their own assessment, anonymous evaluators, no decision
+     * reason or decider, and never exam answers.
+     */
+    @Transactional
+    public List<HistoryStage> history(Authentication auth, Integer communityId, Long applicationId) {
+        var reviewer = reviewer(auth, communityId);
+        if (applicationId == null || applicationId <= 0) throw invalid("Candidatura inválida");
+        var item = repository.reviewById(communityId, applicationId);
+        if (item == null) throw missing();
+        if (item.candidateUserId().equals(reviewer.user().getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Não é possível revisar a própria candidatura");
+        }
+        if (!repository.canReview(communityId, applicationId, reviewer.user().getId())) throw missing();
+        var result = new ArrayList<HistoryStage>();
+        for (var stage : repository.historyStages(communityId, applicationId, reviewer.user().getId())) {
+            if ("APPLICATION".equals(stage.stageType())) continue; // already shown as candidate answers
+            if (stage.status() == null) continue; // not reached
+            String content;
+            List<HistoryAssessment> assessments = List.of();
+            List<AnswerQuestion> questions = List.of();
+            HistoryExamResult examResult = null;
+            if (!CLOSED.contains(stage.status())) {
+                content = "NOT_CLOSED";
+            } else if ("AUTO_EVALUATION".equals(stage.stageType())) {
+                // Objective score only; the questions and answers stay out of the staff view.
+                content = "EXAM_RESULT";
+                examResult = examResult(communityId, item.processVersionId(), applicationId, stage.stageId());
+            } else if (stage.ownPending()) {
+                content = "WITHHELD_OWN_PENDING";
+            } else {
+                content = "ASSESSMENTS";
+                var rows = repository.closedAssessments(communityId, applicationId,
+                    item.processVersionId(), stage.stageId());
+                var numbered = new ArrayList<HistoryAssessment>();
+                for (int i = 0; i < rows.size(); i++) {
+                    var row = rows.get(i);
+                    numbered.add(new HistoryAssessment(i + 1, row.score(), row.opinion(),
+                        parseNode(row.staffAnswersJson()), row.submittedAt()));
+                }
+                assessments = List.copyOf(numbered);
+                if (!assessments.isEmpty()) questions = answerQuestions(json, stage.staffFormJson());
+            }
+            result.add(new HistoryStage(stage.stageId(), stage.position(), stage.publicName(),
+                stage.stageType(), stage.status(), content, assessments, questions, examResult));
+        }
+        var log = new CommunityAuditLog();
+        log.setCommunity(reviewer.community());
+        log.setActorUser(reviewer.user());
+        log.setAction("RECRUITMENT_APPLICATION_HISTORY_VIEWED");
+        log.setTargetType("RECRUITMENT_APPLICATION");
+        log.setTargetId(applicationId.toString());
+        audits.save(log);
+        return List.copyOf(result);
+    }
+
+    private HistoryExamResult examResult(
+        Integer communityId, long versionId, Long applicationId, Long stageId
+    ) {
+        var policy = grades.policy(communityId, versionId, stageId);
+        if (policy == null) return null;
+        var selected = RecruitmentObjectiveGradeSelector.select(
+            grades.grades(communityId, applicationId, stageId), policy.resultStrategy());
+        if (selected == null) return null;
+        return new HistoryExamResult(selected.earnedPoints(), selected.possiblePoints(),
+            selected.correctQuestions(), selected.totalQuestions(), selected.passed());
+    }
+
+    private JsonNode parseNode(String source) {
+        if (source == null) return null;
+        try { return json.readTree(source); }
+        catch (JsonProcessingException exception) { return null; }
     }
 
     /**
