@@ -143,6 +143,60 @@ class RecruitmentTrackingServiceTest {
         verifyNoInteractions(audits);
     }
 
+    @Test void historyIsRefusedForTheReviewersOwnApplication() {
+        when(authorization.requireCapability(auth,11,
+            CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS))
+            .thenReturn(actor(99,true,Set.of(CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS)));
+        when(repository.reviewById(11,100L)).thenReturn(
+            new ReviewQueueItem(100L,70L,80L,99,"Staff","IN_PROGRESS",Instant.now()));
+        assertEquals(HttpStatus.FORBIDDEN,
+            assertThrows(ResponseStatusException.class, () -> service.history(auth,11,100L)).getStatusCode());
+        verify(repository,never()).historyStages(org.mockito.ArgumentMatchers.anyInt(),
+            org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyInt());
+        verifyNoInteractions(audits);
+    }
+
+    @Test void historyAppliesAntiBiasRulesPerStage() {
+        when(authorization.requireCapability(auth,11,
+            CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS))
+            .thenReturn(actor(77,true,Set.of(CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS)));
+        when(repository.reviewById(11,100L)).thenReturn(
+            new ReviewQueueItem(100L,70L,80L,390,"Staff","IN_PROGRESS",Instant.now()));
+        when(repository.canReview(11,100L,77)).thenReturn(true);
+        var form = "{\"questions\":[{\"id\":\"q1\",\"label\":\"Postura\",\"type\":\"TEXT\"}]}";
+        when(repository.historyStages(11,100L,77)).thenReturn(List.of(
+            new RecruitmentTrackingRepository.HistoryStageRow(1,1,"Inscrição","APPLICATION","COMPLETED",null,false),
+            new RecruitmentTrackingRepository.HistoryStageRow(2,2,"Prova","AUTO_EVALUATION","COMPLETED",null,false),
+            new RecruitmentTrackingRepository.HistoryStageRow(3,3,"Análise","HUMAN_EVALUATION","IN_PROGRESS",form,false),
+            new RecruitmentTrackingRepository.HistoryStageRow(4,4,"Meu parecer","HUMAN_EVALUATION","COMPLETED",form,true),
+            new RecruitmentTrackingRepository.HistoryStageRow(5,5,"Entrevista","INTERVIEW","COMPLETED",form,false),
+            new RecruitmentTrackingRepository.HistoryStageRow(6,6,"Futura","DECISION",null,null,false)));
+        when(repository.closedAssessments(11,100L,80L,5L)).thenReturn(List.of(
+            new RecruitmentTrackingRepository.HistoryAssessmentRow(new java.math.BigDecimal("8.0"),"Boa conversa",
+                "{\"q1\":\"Calmo\"}",Instant.parse("2026-11-01T10:00:00Z")),
+            new RecruitmentTrackingRepository.HistoryAssessmentRow(null,"Ok",null,Instant.parse("2026-11-01T11:00:00Z"))));
+
+        var history = service.history(auth,11,100L);
+
+        assertEquals(List.of(2L,3L,4L,5L),history.stream().map(HistoryStage::stageId).toList());
+        assertEquals("RESTRICTED",history.get(0).content());
+        assertEquals("NOT_CLOSED",history.get(1).content());
+        assertEquals("WITHHELD_OWN_PENDING",history.get(2).content());
+        var interview = history.get(3);
+        assertEquals("ASSESSMENTS",interview.content());
+        assertEquals(List.of(1,2),interview.assessments().stream().map(HistoryAssessment::number).toList());
+        assertEquals("Calmo",interview.assessments().get(0).staffAnswers().path("q1").asText());
+        assertEquals("Postura",interview.staffQuestions().get(0).label());
+        for (int i = 0; i < 3; i++) {
+            assertTrue(history.get(i).assessments().isEmpty());
+            assertTrue(history.get(i).staffQuestions().isEmpty());
+        }
+        verify(repository,never()).closedAssessments(11,100L,80L,2L);
+        verify(repository,never()).closedAssessments(11,100L,80L,3L);
+        verify(repository,never()).closedAssessments(11,100L,80L,4L);
+        verify(audits).save(any(CommunityAuditLog.class));
+    }
+
     @Test void reviewerCanReadCandidateAnswersWithoutGabaritoOrStaffForm() {
         when(authorization.requireCapability(auth,11,
             CommunityCapability.RECRUITMENT_REVIEW_APPLICATIONS))

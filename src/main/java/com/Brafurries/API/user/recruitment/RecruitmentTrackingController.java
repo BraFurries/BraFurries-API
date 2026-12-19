@@ -59,4 +59,13 @@ public class RecruitmentTrackingController {
     ) {
         return tracking.reviewDetail(auth, communityId, applicationId);
     }
+
+    @GetMapping("/review/{applicationId}/history")
+    public java.util.List<RecruitmentTrackingDtos.HistoryStage> reviewHistory(
+        Authentication auth,
+        @PathVariable Integer communityId,
+        @PathVariable Long applicationId
+    ) {
+        return tracking.history(auth, communityId, applicationId);
+    }
 }

@@ -196,6 +196,18 @@ class RecruitmentTrackingJdbcMariaDbIntegrationTest {
         assertTrue(tracking.candidateAnswers(981001,applicationId,981002).candidateFormJson().contains("Por quê?"));
         assertTrue(tracking.stageProgress(981002,applicationId,981002).isEmpty());
         assertTrue(tracking.stageProgress(981001,applicationId,981001).isEmpty());
+
+        var history = tracking.historyStages(981001,applicationId,981002);
+        assertEquals(2,history.size());
+        assertEquals("INTERVIEW",history.get(1).stageType());
+        assertFalse(history.get(1).ownPending());
+        jdbc.update("INSERT INTO recruitment_stage_reviewers "
+            + "(community_id,process_version_id,stage_id,user_id,created_by_user_id) VALUES (?,?,?,?,?)",
+            981001,version,second.id(),981002,981002);
+        assertTrue(tracking.historyStages(981001,applicationId,981002).get(1).ownPending());
+        assertTrue(tracking.closedAssessments(981001,applicationId,version,second.id()).isEmpty());
+        assertTrue(tracking.historyStages(981002,applicationId,981002).isEmpty());
+        assertTrue(tracking.historyStages(981001,applicationId,981001).isEmpty());
     }
 
     @Test void paginatedQueueUsesStableIdsAndCannotEnumerateCrossProcess() {

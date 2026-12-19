@@ -127,6 +127,68 @@ public class RecruitmentTrackingService {
         return result;
     }
 
+    private static final java.util.Set<String> CLOSED = java.util.Set.of("COMPLETED","AWAITING_PUBLICATION");
+
+    /**
+     * Read-only history of closed stages for the reviewer. Anti-bias rules: only closed stages,
+     * nothing while the viewer owes their own assessment, anonymous evaluators, no decision
+     * reason or decider, and never exam answers.
+     */
+    @Transactional
+    public List<HistoryStage> history(Authentication auth, Integer communityId, Long applicationId) {
+        var reviewer = reviewer(auth, communityId);
+        if (applicationId == null || applicationId <= 0) throw invalid("Candidatura inválida");
+        var item = repository.reviewById(communityId, applicationId);
+        if (item == null) throw missing();
+        if (item.candidateUserId().equals(reviewer.user().getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Não é possível revisar a própria candidatura");
+        }
+        if (!repository.canReview(communityId, applicationId, reviewer.user().getId())) throw missing();
+        var result = new ArrayList<HistoryStage>();
+        for (var stage : repository.historyStages(communityId, applicationId, reviewer.user().getId())) {
+            if ("APPLICATION".equals(stage.stageType())) continue; // already shown as candidate answers
+            if (stage.status() == null) continue; // not reached
+            String content;
+            List<HistoryAssessment> assessments = List.of();
+            List<AnswerQuestion> questions = List.of();
+            if ("AUTO_EVALUATION".equals(stage.stageType())) {
+                content = "RESTRICTED";
+            } else if (!CLOSED.contains(stage.status())) {
+                content = "NOT_CLOSED";
+            } else if (stage.ownPending()) {
+                content = "WITHHELD_OWN_PENDING";
+            } else {
+                content = "ASSESSMENTS";
+                var rows = repository.closedAssessments(communityId, applicationId,
+                    item.processVersionId(), stage.stageId());
+                var numbered = new ArrayList<HistoryAssessment>();
+                for (int i = 0; i < rows.size(); i++) {
+                    var row = rows.get(i);
+                    numbered.add(new HistoryAssessment(i + 1, row.score(), row.opinion(),
+                        parseNode(row.staffAnswersJson()), row.submittedAt()));
+                }
+                assessments = List.copyOf(numbered);
+                if (!assessments.isEmpty()) questions = answerQuestions(json, stage.staffFormJson());
+            }
+            result.add(new HistoryStage(stage.stageId(), stage.position(), stage.publicName(),
+                stage.stageType(), stage.status(), content, assessments, questions));
+        }
+        var log = new CommunityAuditLog();
+        log.setCommunity(reviewer.community());
+        log.setActorUser(reviewer.user());
+        log.setAction("RECRUITMENT_APPLICATION_HISTORY_VIEWED");
+        log.setTargetType("RECRUITMENT_APPLICATION");
+        log.setTargetId(applicationId.toString());
+        audits.save(log);
+        return List.copyOf(result);
+    }
+
+    private JsonNode parseNode(String source) {
+        if (source == null) return null;
+        try { return json.readTree(source); }
+        catch (JsonProcessingException exception) { return null; }
+    }
+
     /**
      * The stored stage stays AWAITING_CANDIDATE until a finalization, so flag the
      * exams where the candidate has nothing left to do.
