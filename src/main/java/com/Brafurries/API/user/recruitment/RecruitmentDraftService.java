@@ -69,19 +69,82 @@ public class RecruitmentDraftService {
         var actor = requireManager(auth, communityId);
         String title = normalizedTitle(request.title());
         String description = normalizedDescription(request.description());
-        if (!drafts.updateDraft(
-            communityId, processId, title, description, requireRevision(request.expectedRevision())
-        )) {
-            ProcessResponse existing = drafts.find(communityId, processId);
-            if (existing == null) {
-                throw missing();
-            }
-            throw new ResponseStatusException(
-                HttpStatus.CONFLICT, "Rascunho desatualizado ou processo não editável"
-            );
+        ProcessResponse current = requireProcess(communityId, processId);
+        if ("ARCHIVED".equals(current.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Processo arquivado não pode ser editado");
         }
-        audit(actor, "RECRUITMENT_DRAFT_UPDATED", processId);
+        if ("DRAFT".equals(current.status())) {
+            if (!drafts.updateDraft(
+                communityId, processId, title, description, requireRevision(request.expectedRevision())
+            )) {
+                throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Rascunho desatualizado ou processo não editável"
+                );
+            }
+            audit(actor, "RECRUITMENT_DRAFT_UPDATED", processId);
+        } else {
+            if (!drafts.updateMetadata(communityId, processId, title, description)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Processo não editável");
+            }
+            audit(actor, "RECRUITMENT_PROCESS_RENAMED", processId);
+        }
         return requireProcess(communityId, processId);
+    }
+
+    @Transactional
+    public ProcessResponse cancel(Authentication auth, Integer communityId, Long processId) {
+        var actor = requireManager(auth, communityId);
+        requireProcess(communityId, processId);
+        if (!drafts.cancel(communityId, processId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Só é possível cancelar um processo publicado e em andamento");
+        }
+        audit(actor, "RECRUITMENT_PROCESS_CANCELLED", processId);
+        return requireProcess(communityId, processId);
+    }
+
+    @Transactional
+    public ProcessResponse archive(Authentication auth, Integer communityId, Long processId) {
+        var actor = requireManager(auth, communityId);
+        ProcessResponse current = requireProcess(communityId, processId);
+        if ("ARCHIVED".equals(current.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Processo já arquivado");
+        }
+        if ("OPEN".equals(current.enrollmentStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Encerre as inscrições antes de arquivar o processo");
+        }
+        if (drafts.pendingApplications(communityId, processId) > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Há candidaturas aguardando decisão ou publicação");
+        }
+        if (!drafts.archive(communityId, processId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "O processo mudou. Recarregue e tente de novo");
+        }
+        audit(actor, "RECRUITMENT_PROCESS_ARCHIVED", processId);
+        return requireProcess(communityId, processId);
+    }
+
+    @Transactional
+    public void delete(Authentication auth, Integer communityId, Long processId) {
+        var actor = requireManager(auth, communityId);
+        ProcessResponse current = requireProcess(communityId, processId);
+        if (!"DRAFT".equals(current.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Só é possível excluir rascunhos nunca publicados. Arquive o processo");
+        }
+        boolean deleted;
+        try {
+            deleted = drafts.deleteNeverPublished(communityId, processId);
+        } catch (DataIntegrityViolationException exception) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "O rascunho possui dados vinculados. Arquive o processo", exception);
+        }
+        if (!deleted) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Este processo já foi publicado ou recebeu candidaturas. Arquive o processo");
+        }
+        audit(actor, "RECRUITMENT_DRAFT_DELETED", processId);
     }
 
     @Transactional
