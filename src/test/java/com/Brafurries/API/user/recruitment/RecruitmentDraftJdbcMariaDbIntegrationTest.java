@@ -173,8 +173,13 @@ class RecruitmentDraftJdbcMariaDbIntegrationTest {
             published, versionId);
         assertEquals(1, drafts.pendingApplications(981001, published));
         assertFalse(drafts.archive(981001, published), "open enrollment and pending application");
-        jdbc.update("UPDATE recruitment_processes SET enrollment_status='CLOSED' WHERE community_id=981001 AND id=?",
+        jdbc.update("UPDATE recruitment_processes SET enrollment_ends_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 1 DAY),"
+            + "enrollment_starts_at=UTC_TIMESTAMP(6) WHERE community_id=981001 AND id=?", published);
+        assertTrue(drafts.enrollmentRunning(981001, published));
+        jdbc.update("UPDATE recruitment_processes SET enrollment_starts_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 2 DAY),"
+            + "enrollment_ends_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 DAY) WHERE community_id=981001 AND id=?",
             published);
+        assertFalse(drafts.enrollmentRunning(981001, published), "expired deadline counts as closed");
         assertFalse(drafts.archive(981001, published), "pending application");
         jdbc.update("UPDATE recruitment_applications SET status='APPROVED' WHERE community_id=981001 AND process_id=?",
             published);

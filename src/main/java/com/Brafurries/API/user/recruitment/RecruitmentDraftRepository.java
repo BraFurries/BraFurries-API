@@ -122,11 +122,22 @@ public class RecruitmentDraftRepository {
     /** Stops intake for good; running candidacies are left untouched. */
     public boolean cancel(Integer communityId, Long processId) {
         return jdbc.update(
-            "UPDATE recruitment_processes SET status='CANCELLED',enrollment_status='CLOSED',"
+            "UPDATE recruitment_processes SET status='CANCELLED',enrollment_status='CLOSED',visibility='PRIVATE',"
                 + "draft_revision=draft_revision+1 "
                 + "WHERE community_id=? AND id=? AND status IN ('ACTIVE','PAUSED','SCHEDULED')",
             communityId, processId
         ) == 1;
+    }
+
+    /** True while intake is really running: flagged OPEN and the deadline has not passed. */
+    public boolean enrollmentRunning(Integer communityId, Long processId) {
+        Integer count = jdbc.queryForObject(
+            "SELECT COUNT(*) FROM recruitment_processes WHERE community_id=? AND id=? "
+                + "AND enrollment_status='OPEN' "
+                + "AND (enrollment_ends_at IS NULL OR enrollment_ends_at>UTC_TIMESTAMP(6))",
+            Integer.class, communityId, processId
+        );
+        return count != null && count > 0;
     }
 
     /** Candidacies still waiting for a decision or publication. */
@@ -142,10 +153,11 @@ public class RecruitmentDraftRepository {
     /** The guard repeats the preconditions so a concurrent change cannot slip past the service. */
     public boolean archive(Integer communityId, Long processId) {
         return jdbc.update(
-            "UPDATE recruitment_processes p SET p.status='ARCHIVED',p.enrollment_status='CLOSED',"
+            "UPDATE recruitment_processes p SET p.status='ARCHIVED',p.enrollment_status='CLOSED',p.visibility='PRIVATE',"
                 + "p.draft_revision=p.draft_revision+1 "
                 + "WHERE p.community_id=? AND p.id=? AND p.status<>'ARCHIVED' "
-                + "AND p.enrollment_status<>'OPEN' "
+                + "AND NOT (p.enrollment_status='OPEN' "
+                + "AND (p.enrollment_ends_at IS NULL OR p.enrollment_ends_at>UTC_TIMESTAMP(6))) "
                 + "AND NOT EXISTS (SELECT 1 FROM recruitment_applications a "
                 + "WHERE a.community_id=p.community_id AND a.process_id=p.id "
                 + "AND a.status IN ('IN_PROGRESS','ON_HOLD','AWAITING_PUBLICATION'))",

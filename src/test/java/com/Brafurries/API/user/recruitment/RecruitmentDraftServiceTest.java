@@ -271,10 +271,12 @@ class RecruitmentDraftServiceTest {
     void archiveRequiresClosedEnrollmentAndNoPendingDecisions() {
         authorized();
         when(drafts.find(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(stored("ACTIVE", "OPEN"));
+        when(drafts.enrollmentRunning(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(true);
         assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class, () ->
             service.archive(auth, BRAFURRIES_COMMUNITY_ID, 7L)).getStatusCode());
 
-        when(drafts.find(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(stored("ACTIVE", "CLOSED"));
+        when(drafts.find(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(stored("ACTIVE", "OPEN"));
+        when(drafts.enrollmentRunning(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(false);
         when(drafts.pendingApplications(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(2);
         assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class, () ->
             service.archive(auth, BRAFURRIES_COMMUNITY_ID, 7L)).getStatusCode());

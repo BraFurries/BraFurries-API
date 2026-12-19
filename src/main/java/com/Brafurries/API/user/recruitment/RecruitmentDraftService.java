@@ -110,7 +110,7 @@ public class RecruitmentDraftService {
         if ("ARCHIVED".equals(current.status())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Processo já arquivado");
         }
-        if ("OPEN".equals(current.enrollmentStatus())) {
+        if (drafts.enrollmentRunning(communityId, processId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "Encerre as inscrições antes de arquivar o processo");
         }
