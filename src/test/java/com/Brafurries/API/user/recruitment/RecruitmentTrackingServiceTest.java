@@ -31,12 +31,13 @@ class RecruitmentTrackingServiceTest {
     @Mock Authentication auth;
     @Mock CommunityAuditLogRepository audits;
     @Mock RecruitmentCandidateAttemptRepository attempts;
+    @Mock RecruitmentObjectiveGradeRepository grades;
 
     RecruitmentTrackingService service;
 
     @BeforeEach void setup() {
         service = new RecruitmentTrackingService(
-            new RecruitmentFeatureGate(true, 11), authorization, repository, new ObjectMapper(), audits, attempts
+            new RecruitmentFeatureGate(true, 11), authorization, repository, new ObjectMapper(), audits, attempts, grades
         );
     }
 
@@ -176,10 +177,20 @@ class RecruitmentTrackingServiceTest {
                 "{\"q1\":\"Calmo\"}",Instant.parse("2026-11-01T10:00:00Z")),
             new RecruitmentTrackingRepository.HistoryAssessmentRow(null,"Ok",null,Instant.parse("2026-11-01T11:00:00Z"))));
 
+        when(grades.policy(11,80L,2L)).thenReturn(
+            new RecruitmentObjectiveGradeRepository.GradePolicy(new java.math.BigDecimal("60"),"BEST"));
+        when(grades.grades(11,100L,2L)).thenReturn(List.of(
+            new RecruitmentObjectiveGradeRepository.Grade(1L,5,10,5,10,new java.math.BigDecimal("60"),false,Instant.now()),
+            new RecruitmentObjectiveGradeRepository.Grade(2L,8,10,8,10,new java.math.BigDecimal("60"),true,Instant.now())));
+
         var history = service.history(auth,11,100L);
 
         assertEquals(List.of(2L,3L,4L,5L),history.stream().map(HistoryStage::stageId).toList());
-        assertEquals("RESTRICTED",history.get(0).content());
+        assertEquals("EXAM_RESULT",history.get(0).content());
+        var exam = history.get(0).examResult();
+        assertEquals(8,exam.earnedPoints());
+        assertEquals(10,exam.possiblePoints());
+        assertTrue(exam.passed());
         assertEquals("NOT_CLOSED",history.get(1).content());
         assertEquals("WITHHELD_OWN_PENDING",history.get(2).content());
         var interview = history.get(3);
@@ -192,6 +203,7 @@ class RecruitmentTrackingServiceTest {
             assertTrue(history.get(i).staffQuestions().isEmpty());
         }
         verify(repository,never()).closedAssessments(11,100L,80L,2L);
+        assertNull(history.get(1).examResult());
         verify(repository,never()).closedAssessments(11,100L,80L,3L);
         verify(repository,never()).closedAssessments(11,100L,80L,4L);
         verify(audits).save(any(CommunityAuditLog.class));

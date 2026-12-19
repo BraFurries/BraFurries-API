@@ -71,7 +71,10 @@ public final class RecruitmentTrackingDtos {
      */
     public record HistoryAssessment(int number, java.math.BigDecimal score, String opinion,
         JsonNode staffAnswers, Instant submittedAt) {}
+    /** Objective result only: never the questions, answers or answer key. */
+    public record HistoryExamResult(int earnedPoints, int possiblePoints,
+        int correctQuestions, int totalQuestions, boolean passed) {}
     public record HistoryStage(Long stageId, int position, String publicName, String stageType,
         String internalStatus, String content, List<HistoryAssessment> assessments,
-        List<AnswerQuestion> staffQuestions) {}
+        List<AnswerQuestion> staffQuestions, HistoryExamResult examResult) {}
 }

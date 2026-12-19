@@ -29,6 +29,7 @@ public class RecruitmentTrackingService {
     private final ObjectMapper json;
     private final CommunityAuditLogRepository audits;
     private final RecruitmentCandidateAttemptRepository attempts;
+    private final RecruitmentObjectiveGradeRepository grades;
 
     public RecruitmentTrackingService(
         RecruitmentFeatureGate gate,
@@ -36,13 +37,15 @@ public class RecruitmentTrackingService {
         RecruitmentTrackingRepository repository,
         ObjectMapper json,
         CommunityAuditLogRepository audits,
-        RecruitmentCandidateAttemptRepository attempts
+        RecruitmentCandidateAttemptRepository attempts,
+        RecruitmentObjectiveGradeRepository grades
     ) {
         this.gate = gate;
         this.authorization = authorization;
         this.repository = repository;
         this.json = json;
         this.audits = audits;
+        this.grades = grades;
         this.attempts = attempts;
     }
 
@@ -151,10 +154,13 @@ public class RecruitmentTrackingService {
             String content;
             List<HistoryAssessment> assessments = List.of();
             List<AnswerQuestion> questions = List.of();
-            if ("AUTO_EVALUATION".equals(stage.stageType())) {
-                content = "RESTRICTED";
-            } else if (!CLOSED.contains(stage.status())) {
+            HistoryExamResult examResult = null;
+            if (!CLOSED.contains(stage.status())) {
                 content = "NOT_CLOSED";
+            } else if ("AUTO_EVALUATION".equals(stage.stageType())) {
+                // Objective score only; the questions and answers stay out of the staff view.
+                content = "EXAM_RESULT";
+                examResult = examResult(communityId, item.processVersionId(), applicationId, stage.stageId());
             } else if (stage.ownPending()) {
                 content = "WITHHELD_OWN_PENDING";
             } else {
@@ -171,7 +177,7 @@ public class RecruitmentTrackingService {
                 if (!assessments.isEmpty()) questions = answerQuestions(json, stage.staffFormJson());
             }
             result.add(new HistoryStage(stage.stageId(), stage.position(), stage.publicName(),
-                stage.stageType(), stage.status(), content, assessments, questions));
+                stage.stageType(), stage.status(), content, assessments, questions, examResult));
         }
         var log = new CommunityAuditLog();
         log.setCommunity(reviewer.community());
@@ -181,6 +187,18 @@ public class RecruitmentTrackingService {
         log.setTargetId(applicationId.toString());
         audits.save(log);
         return List.copyOf(result);
+    }
+
+    private HistoryExamResult examResult(
+        Integer communityId, long versionId, Long applicationId, Long stageId
+    ) {
+        var policy = grades.policy(communityId, versionId, stageId);
+        if (policy == null) return null;
+        var selected = RecruitmentObjectiveGradeSelector.select(
+            grades.grades(communityId, applicationId, stageId), policy.resultStrategy());
+        if (selected == null) return null;
+        return new HistoryExamResult(selected.earnedPoints(), selected.possiblePoints(),
+            selected.correctQuestions(), selected.totalQuestions(), selected.passed());
     }
 
     private JsonNode parseNode(String source) {
