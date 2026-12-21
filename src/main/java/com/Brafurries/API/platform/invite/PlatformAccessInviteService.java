@@ -18,6 +18,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import com.Brafurries.API.user.TeamRoleDiscordSyncService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -47,13 +49,23 @@ public class PlatformAccessInviteService {
     private final PlatformAuthorizationService authorization;
     private final CreatorStudioAccessService creatorStudio;
     private final JdbcTemplate jdbc;
+    private final TeamRoleDiscordSyncService discordSync;
 
     public PlatformAccessInviteService(PlatformAuthorizationService authorization,
                                        CreatorStudioAccessService creatorStudio,
                                        JdbcTemplate jdbc) {
+        this(authorization, creatorStudio, jdbc, null);
+    }
+
+    @Autowired
+    public PlatformAccessInviteService(PlatformAuthorizationService authorization,
+                                       CreatorStudioAccessService creatorStudio,
+                                       JdbcTemplate jdbc,
+                                       TeamRoleDiscordSyncService discordSync) {
         this.authorization = authorization;
         this.creatorStudio = creatorStudio;
         this.jdbc = jdbc;
+        this.discordSync = discordSync;
     }
 
     public enum CreatorStudioGrant { FREE, PILOT_PRO }
@@ -302,6 +314,9 @@ public class PlatformAccessInviteService {
                     """, community, issuer, role.id() + ":" + userId,
                     "{\"roleId\":" + role.id() + ",\"userId\":" + userId + ",\"accessInviteId\":" + id + "}");
             }
+        }
+        if (discordSync != null && !roles.isEmpty()) {
+            discordSync.recomputeUsers(community, List.of(userId));
         }
         String studio = "NONE";
         CreatorStudioGrant studioGrant = studio(row.get("creator_studio_grant"));

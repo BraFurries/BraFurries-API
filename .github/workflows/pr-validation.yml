@@ -607,3 +607,59 @@ jobs:
         run: |
           chmod +x mvnw
           ./mvnw -B -Dtest=PlatformAccessInviteMariaDbIntegrationTest test
+
+  # Independent job: team role → Discord role recomputation SQL against the reviewed migrations.
+  team-role-discord-sync-disposable-integration:
+    name: Team role Discord sync on disposable MariaDB
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout API candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Checkout exact reviewed Database team-role Discord sync schema
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: ba2475bdc4806c5ceabfc2b5d6668b08e07cfece # Database team-role Discord sync migration reviewed SHA
+          path: .ci/team-role-discord-db
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Assemble synthetic fixture using exact Database migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .ci/team-role-discord-db rev-parse HEAD)" = "ba2475bdc4806c5ceabfc2b5d6668b08e07cfece"
+          db=".ci/team-role-discord-db/flyway/sql"
+          base="$db/baseline/B20261020_001__adopt_production_schema.sql"
+          test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
+          src="$db/versioned"
+          # Composite (community_id, guild_id) key, then the sync tables.
+          files=(
+            V20261029_005__create_portaria_clarification_tickets.sql
+            V20261222_002__team_role_discord_role_sync.sql
+          )
+          test "$(grep -c '^CREATE TABLE ' "$src/V20261222_002__team_role_discord_role_sync.sql")" -eq 2
+          mkdir -p src/test/resources
+          {
+            cat "$base"
+            for filename in "${files[@]}"; do
+              test -s "$src/$filename"
+              printf '\n'
+              cat "$src/$filename"
+            done
+          } > src/test/resources/team_role_discord_sync_schema.sql
+
+      - name: Verify recomputation, tenant isolation and idempotency
+        env:
+          BRF_TEAM_ROLE_DISCORD_SYNC_JDBC_INTEGRATION: "true"
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -Dtest=TeamRoleDiscordSyncMariaDbIntegrationTest test

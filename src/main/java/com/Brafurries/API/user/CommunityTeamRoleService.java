@@ -31,6 +31,7 @@ public class CommunityTeamRoleService {
     private final CommunityTeamRoleAssignmentRepository assignmentRepository;
     private final CommunityAuthorizationService communityAuthorization;
     private final CommunityAuditLogRepository auditRepository;
+    private final TeamRoleDiscordSyncService discordSync;
 
     public CommunityTeamRoleService(
         CommunityDiscordRepository communityDiscordRepository,
@@ -39,7 +40,8 @@ public class CommunityTeamRoleService {
         CommunityTeamDemandRoleRepository demandRoleRepository,
         CommunityTeamRoleAssignmentRepository assignmentRepository,
         CommunityAuthorizationService communityAuthorization,
-        CommunityAuditLogRepository auditRepository
+        CommunityAuditLogRepository auditRepository,
+        TeamRoleDiscordSyncService discordSync
     ) {
         this.communityDiscordRepository = communityDiscordRepository;
         this.communityRepository = communityRepository;
@@ -48,6 +50,7 @@ public class CommunityTeamRoleService {
         this.assignmentRepository = assignmentRepository;
         this.communityAuthorization = communityAuthorization;
         this.auditRepository = auditRepository;
+        this.discordSync = discordSync;
     }
 
     // Legacy Discord-scoped entry points remain available during the migration window,
@@ -192,8 +195,13 @@ public class CommunityTeamRoleService {
             );
 
         CommunityTeamRole role = requireRole(actor.community(), roleId);
+        boolean changed = !Objects.equals(role.getActive(), request.active());
         role.setActive(request.active());
         RoleResponse response = toResponse(roleRepository.saveAndFlush(role));
+        if (changed) {
+            // Inactive roles grant nothing: linked Discord roles follow.
+            discordSync.recomputeUsers(communityId, discordSync.assigneesOf(communityId, roleId));
+        }
         audit(
             actor,
             "TEAM_ROLE_ACTIVE_CHANGED",

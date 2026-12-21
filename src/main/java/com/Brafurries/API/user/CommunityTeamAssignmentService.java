@@ -42,6 +42,7 @@ public class CommunityTeamAssignmentService {
     private final CommunityMemberService memberService;
     private final CommunityAuthorizationService communityAuthorization;
     private final CommunityAuditLogRepository auditRepository;
+    private final TeamRoleDiscordSyncService discordSync;
 
     public CommunityTeamAssignmentService(
         CommunityDiscordRepository communityDiscordRepository,
@@ -51,7 +52,8 @@ public class CommunityTeamAssignmentService {
         UserRepository userRepository,
         CommunityMemberService memberService,
         CommunityAuthorizationService communityAuthorization,
-        CommunityAuditLogRepository auditRepository
+        CommunityAuditLogRepository auditRepository,
+        TeamRoleDiscordSyncService discordSync
     ) {
         this.communityDiscordRepository = communityDiscordRepository;
         this.roleRepository = roleRepository;
@@ -61,6 +63,7 @@ public class CommunityTeamAssignmentService {
         this.memberService = memberService;
         this.communityAuthorization = communityAuthorization;
         this.auditRepository = auditRepository;
+        this.discordSync = discordSync;
     }
 
     // Legacy Discord-scoped entry points remain during migration.
@@ -264,12 +267,14 @@ public class CommunityTeamAssignmentService {
             );
         }
 
+        discordSync.lockMember(communityId, userId);
         AssignmentResponse response = createAssignment(
             communityId,
             roleId,
             userId
         );
         auditAssignment(actor, "TEAM_MEMBER_ASSIGNED", roleId, userId);
+        discordSync.recomputeUsers(communityId, List.of(userId));
         return response;
     }
 
@@ -291,6 +296,7 @@ public class CommunityTeamAssignmentService {
         requireRole(actor.community(), roleId);
         requireMembership(actor.community(), userId);
 
+        discordSync.lockMember(communityId, userId);
         long deleted = assignmentRepository.deleteByCommunityIdAndRoleIdAndUserId(
             communityId,
             roleId,
@@ -298,6 +304,10 @@ public class CommunityTeamAssignmentService {
         );
         if (deleted > 0) {
             auditAssignment(actor, "TEAM_MEMBER_REMOVED", roleId, userId);
+            // The derived delete is pending in the persistence context; the
+            // recomputation reads through JDBC and must see it.
+            assignmentRepository.flush();
+            discordSync.recomputeUsers(communityId, List.of(userId));
         }
     }
 
