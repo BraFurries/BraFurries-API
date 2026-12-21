@@ -102,6 +102,18 @@ public class RecruitmentImportService {
             check != null && check.ready(), blockers);
     }
 
+    /** The model file shipped with the API, so the format is never documented twice. */
+    public com.fasterxml.jackson.databind.JsonNode template(Authentication auth, Integer communityId) {
+        gate.requireEnabledFor(communityId);
+        authorization.requireCapability(auth, communityId, CommunityCapability.RECRUITMENT_MANAGE_PROCESSES);
+        try (var stream = getClass().getResourceAsStream("/recruitment/process-template.json")) {
+            if (stream == null) throw new IllegalStateException("Modelo de importação ausente");
+            return new com.fasterxml.jackson.databind.ObjectMapper().readTree(stream);
+        } catch (java.io.IOException failure) {
+            throw new IllegalStateException("Modelo de importação ilegível", failure);
+        }
+    }
+
     private void validate(ProcessDocument document) {
         if (document == null || !SCHEMA.equals(document.schema())) {
             throw invalid("Arquivo não é um processo seletivo da BraFurries (schema inválido)");

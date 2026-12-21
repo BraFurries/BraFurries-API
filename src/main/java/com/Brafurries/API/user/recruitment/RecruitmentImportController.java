@@ -16,6 +16,13 @@ public class RecruitmentImportController {
         this.service = service;
     }
 
+    @GetMapping("/import/template")
+    public com.fasterxml.jackson.databind.JsonNode template(
+        Authentication auth, @PathVariable Integer communityId
+    ) {
+        return service.template(auth, communityId);
+    }
+
     @PostMapping("/import")
     @ResponseStatus(HttpStatus.CREATED)
     public ImportResult importProcess(

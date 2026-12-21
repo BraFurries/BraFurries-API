@@ -1,0 +1,62 @@
+{
+  "schema": "brafurries.recruitment.process",
+  "version": 1,
+  "process": {
+    "title": "Seleção de exemplo",
+    "description": "Modelo de arquivo para importar um processo seletivo. Troque os textos e apague o que não precisar."
+  },
+  "eligibility": {
+    "minMembershipDays": 30,
+    "requiredRoleMode": "ANY",
+    "requiredRoles": [],
+    "noActivePunishments": true,
+    "punishmentFreeMonths": 0,
+    "networkRequirements": []
+  },
+  "termsText": "Declaro que li as regras desta seleção e que as informações enviadas são verdadeiras.",
+  "stages": [
+    {
+      "internalName": "Inscrição",
+      "publicName": "Inscrição",
+      "stageType": "APPLICATION",
+      "candidateForm": {
+        "questions": [
+          { "id": "motivacao", "label": "Por que você quer participar?", "type": "LONG_TEXT", "required": true },
+          { "id": "experiencia", "label": "Você já participou de uma equipe de comunidade?", "type": "YES_NO", "required": true }
+        ]
+      }
+    },
+    {
+      "internalName": "Prova de conhecimentos",
+      "publicName": "Prova",
+      "stageType": "AUTO_EVALUATION",
+      "candidateForm": {
+        "questions": [
+          {
+            "id": "q1",
+            "label": "Qual canal deve ser usado para pedir ajuda da staff?",
+            "type": "SINGLE_CHOICE",
+            "required": true,
+            "options": [ { "id": "a", "label": "Canal de suporte" }, { "id": "b", "label": "Mensagem privada de um membro" } ],
+            "points": 1,
+            "correctAnswers": [ "a" ]
+          }
+        ]
+      },
+      "attemptPolicy": { "maxAttempts": 1, "timeLimitSeconds": 1800, "hardDeadline": false, "maxFocusLosses": 3, "blockCopy": true },
+      "gradePolicy": { "passingPercentage": 70, "resultStrategy": "BEST", "scoreVisibility": "PRIVATE" }
+    },
+    {
+      "internalName": "Avaliação da staff",
+      "publicName": "Avaliação",
+      "stageType": "HUMAN_EVALUATION",
+      "staffForm": {
+        "questions": [
+          { "id": "nota", "label": "Nota geral", "type": "SCALE", "required": true, "minValue": 1, "maxValue": 5 },
+          { "id": "parecer", "label": "Justificativa", "type": "LONG_TEXT", "required": true }
+        ]
+      },
+      "decisionPolicy": { "reviewMode": "INDIVIDUAL", "decisionMode": "MANUAL", "minimumAssessments": 1 }
+    }
+  ]
+}
