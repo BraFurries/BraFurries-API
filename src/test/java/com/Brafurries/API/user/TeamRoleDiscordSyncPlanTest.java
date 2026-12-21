@@ -4,6 +4,7 @@ import com.Brafurries.API.user.TeamRoleDiscordSyncService.ExistingRow;
 import com.Brafurries.API.user.TeamRoleDiscordSyncService.Plan;
 import com.Brafurries.API.user.TeamRoleDiscordSyncService.Released;
 import com.Brafurries.API.user.TeamRoleDiscordSyncService.Target;
+import com.Brafurries.API.entity.user.UserCommunityStatus;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -11,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TeamRoleDiscordSyncPlanTest {
@@ -164,5 +166,26 @@ class TeamRoleDiscordSyncPlanTest {
             new Released(GUILD, STAFF));
 
         assertTrue(plan.isEmpty());
+    }
+
+    private static UserCommunityStatus membership(Boolean present, Boolean banned, Boolean approvalRequired, Boolean approved) {
+        UserCommunityStatus status = new UserCommunityStatus();
+        status.setIsPresent(present);
+        status.setBanned(banned);
+        status.setApprovalRequired(approvalRequired);
+        status.setApproved(approved);
+        return status;
+    }
+
+    @Test
+    void platformRuleAcceptsLegacyApprovedMembersWithUnknownApplicability() {
+        assertTrue(TeamRoleDiscordSyncService.platformActive(membership(true, false, null, true)));
+        assertTrue(TeamRoleDiscordSyncService.platformActive(membership(true, false, false, false)));
+        assertTrue(TeamRoleDiscordSyncService.platformActive(membership(true, null, true, true)));
+        assertFalse(TeamRoleDiscordSyncService.platformActive(membership(true, false, null, false)));
+        assertFalse(TeamRoleDiscordSyncService.platformActive(membership(true, false, true, false)));
+        assertFalse(TeamRoleDiscordSyncService.platformActive(membership(true, true, false, true)));
+        assertFalse(TeamRoleDiscordSyncService.platformActive(membership(false, false, false, true)));
+        assertFalse(TeamRoleDiscordSyncService.platformActive(membership(null, false, false, true)));
     }
 }

@@ -62,6 +62,7 @@ class TeamRoleDiscordSyncMariaDbIntegrationTest {
     private TransactionTemplate tx;
     private TeamRoleDiscordSyncService sync;
     private final Set<Integer> ineligible = new HashSet<>();
+    private final Set<Integer> legacyApproved = new HashSet<>();
 
     @BeforeEach
     void resetAndSeed() {
@@ -70,6 +71,7 @@ class TeamRoleDiscordSyncMariaDbIntegrationTest {
         jdbc = new JdbcTemplate(datasource);
         tx = new TransactionTemplate(new DataSourceTransactionManager(datasource));
         ineligible.clear();
+        legacyApproved.clear();
 
         jdbc.update("DELETE FROM community_team_discord_role_sync WHERE community_id IN (?,?)", COMMUNITY, OTHER_COMMUNITY);
         jdbc.update("DELETE FROM community_team_role_discord_roles WHERE community_id IN (?,?)", COMMUNITY, OTHER_COMMUNITY);
@@ -108,7 +110,15 @@ class TeamRoleDiscordSyncMariaDbIntegrationTest {
             int communityId = call.getArgument(0);
             Collection<Integer> users = call.getArgument(1);
             List<UserCommunityStatus> rows = new ArrayList<>();
-            for (Integer userId : users) rows.add(membership(communityId, userId));
+            for (Integer userId : users) {
+                UserCommunityStatus status = membership(communityId, userId);
+                if (legacyApproved.contains(userId)) {
+                    status.setIsPresent(true);
+                    status.setBanned(false);
+                    status.setApproved(true);
+                }
+                rows.add(status);
+            }
             return rows;
         });
         CommunityAuthorizationService authorization = mock(CommunityAuthorizationService.class);
@@ -244,5 +254,17 @@ class TeamRoleDiscordSyncMariaDbIntegrationTest {
 
         assertEquals(List.of(BOB), sync.sweepUsers(COMMUNITY));
         assertTrue(sync.communitiesWithLinks().containsAll(List.of(COMMUNITY, OTHER_COMMUNITY)));
+    }
+
+    @Test
+    void legacyApprovedMemberWithUnknownApplicabilityFollowsThePlatformRule() {
+        assign(MOD, BOB);
+        ineligible.add(BOB); // strict resolver: approval_required NULL with Portaria on
+        recompute(BOB);
+        assertTrue(state(COMMUNITY).isEmpty());
+
+        legacyApproved.add(BOB); // present, not banned, approved=1
+        recompute(BOB);
+        assertEquals(Map.of(key(BOB_ACCOUNT, MOD_DISCORD), true), state(COMMUNITY));
     }
 }
