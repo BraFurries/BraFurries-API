@@ -39,4 +39,12 @@ public class RecruitmentDecisionDeskController {
     ) {
         return service.evidence(auth,communityId,processId,applicationId,stageId);
     }
+
+    @PostMapping("/applications/{applicationId}/publication")
+    public PublicationResult publish(
+        Authentication auth,@PathVariable Integer communityId,
+        @PathVariable Long processId,@PathVariable Long applicationId
+    ) {
+        return service.publishResult(auth,communityId,processId,applicationId);
+    }
 }

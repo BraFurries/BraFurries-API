@@ -175,4 +175,30 @@ public class RecruitmentDecisionDeskRepository {
             versionId,communityId,applicationId,stageId
         );
     }
+
+    /** Row lock: serializes two managers publishing the same application. */
+    public String lockedStatus(Integer communityId,Long processId,Long applicationId) {
+        var rows=jdbc.queryForList(
+            "SELECT status FROM recruitment_applications "
+                + "WHERE community_id=? AND process_id=? AND id=? FOR UPDATE",
+            String.class,communityId,processId,applicationId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    /** The decision that closed the application: the latest one recorded for it. */
+    public String closingOutcome(Integer communityId,Long applicationId) {
+        var rows=jdbc.queryForList(
+            "SELECT outcome FROM recruitment_stage_decisions "
+                + "WHERE community_id=? AND application_id=? "
+                + "ORDER BY decided_at DESC,id DESC LIMIT 1",
+            String.class,communityId,applicationId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    public boolean publishResult(Integer communityId,Long applicationId,String status) {
+        return jdbc.update(
+            "UPDATE recruitment_applications SET status=?,resolved_at=UTC_TIMESTAMP(6) "
+                + "WHERE community_id=? AND id=? AND status='AWAITING_PUBLICATION'",
+            status,communityId,applicationId)==1;
+    }
 }

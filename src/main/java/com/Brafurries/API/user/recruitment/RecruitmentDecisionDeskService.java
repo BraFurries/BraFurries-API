@@ -19,8 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * Consolidated, manager-only read model. It never makes decisions,
- * publishes results, or relaxes reviewer-specific grants.
+ * Consolidated, manager-only read model. It never makes decisions or relaxes
+ * reviewer-specific grants. The only write is publishing an already-decided result.
  */
 @Service
 public class RecruitmentDecisionDeskService {
@@ -117,6 +117,36 @@ public class RecruitmentDecisionDeskService {
             applicationId+":"+stageId);
         return new StageEvidence(summary(stage),visible,stage.assessmentCount()>visible.size(),visible.isEmpty() ? List.of() :
             RecruitmentTrackingService.answerQuestions(json,repository.staffQuestionDefinition(communityId,applicationId,application.processVersionId(),stageId)));
+    }
+
+    public record PublicationResult(long applicationId,String status) {}
+
+    /**
+     * Makes the decided result visible to the candidate. The outcome is never chosen
+     * here: it is the one the decision engine/deciders already recorded.
+     */
+    @Transactional
+    public PublicationResult publishResult(
+        Authentication auth,Integer communityId,Long processId,Long applicationId
+    ) {
+        var actor=manager(auth,communityId);
+        requireApplication(communityId,processId,applicationId,actor.user().getId());
+        String status=repository.lockedStatus(communityId,processId,applicationId);
+        if (status==null) throw missing();
+        if (!"AWAITING_PUBLICATION".equals(status)) throw new ResponseStatusException(
+            HttpStatus.CONFLICT,"A candidatura não está aguardando publicação");
+        String outcome=repository.closingOutcome(communityId,applicationId);
+        String result="APPROVE".equals(outcome) ? "APPROVED"
+            : "REJECT".equals(outcome) ? "REJECTED" : null;
+        if (result==null) throw new ResponseStatusException(HttpStatus.CONFLICT,
+            "Candidatura sem decisão final registrada");
+        if (!repository.publishResult(communityId,applicationId,result)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Candidatura modificada concorrentemente");
+        }
+        audit(actor,"RECRUITMENT_RESULT_PUBLISHED","RECRUITMENT_APPLICATION",
+            applicationId+":"+result);
+        return new PublicationResult(applicationId,result);
     }
 
     /** Null stage ids mean full manager visibility. */

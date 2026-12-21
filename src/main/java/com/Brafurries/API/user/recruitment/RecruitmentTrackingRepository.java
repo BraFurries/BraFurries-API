@@ -27,7 +27,8 @@ public class RecruitmentTrackingRepository {
 
     public List<OwnApplication> own(Integer communityId, Integer userId, Long beforeId) {
         return jdbc.query(
-            "SELECT a.id,a.process_id,p.title,a.submitted_at "
+            "SELECT a.id,a.process_id,p.title,a.submitted_at,"
+                + "CASE WHEN a.status IN ('APPROVED','REJECTED') THEN a.status ELSE 'RECEIVED' END "
                 + "FROM recruitment_applications a "
                 + "JOIN recruitment_processes p ON p.community_id=a.community_id AND p.id=a.process_id "
                 + "WHERE a.community_id=? AND a.candidate_user_id=? "
@@ -35,20 +36,21 @@ public class RecruitmentTrackingRepository {
                 + "ORDER BY a.id DESC LIMIT 100",
             (rs, row) -> new OwnApplication(
                 rs.getLong(1), rs.getLong(2), rs.getString(3),
-                utc(rs.getObject(4, LocalDateTime.class)), "RECEIVED"
+                utc(rs.getObject(4, LocalDateTime.class)), rs.getString(5)
             ), communityId, userId, beforeId, beforeId
         );
     }
 
     public OwnApplication ownById(Integer communityId, Integer userId, Long applicationId) {
         List<OwnApplication> rows = jdbc.query(
-            "SELECT a.id,a.process_id,p.title,a.submitted_at "
+            "SELECT a.id,a.process_id,p.title,a.submitted_at,"
+                + "CASE WHEN a.status IN ('APPROVED','REJECTED') THEN a.status ELSE 'RECEIVED' END "
                 + "FROM recruitment_applications a "
                 + "JOIN recruitment_processes p ON p.community_id=a.community_id AND p.id=a.process_id "
                 + "WHERE a.community_id=? AND a.candidate_user_id=? AND a.id=?",
             (rs, row) -> new OwnApplication(
                 rs.getLong(1), rs.getLong(2), rs.getString(3),
-                utc(rs.getObject(4, LocalDateTime.class)), "RECEIVED"
+                utc(rs.getObject(4, LocalDateTime.class)), rs.getString(5)
             ), communityId, userId, applicationId
         );
         return rows.isEmpty() ? null : rows.get(0);
