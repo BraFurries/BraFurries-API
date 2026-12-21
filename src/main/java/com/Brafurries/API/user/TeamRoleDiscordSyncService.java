@@ -377,11 +377,26 @@ public class TeamRoleDiscordSyncService {
             .forEach(status -> byUser.computeIfAbsent(status.getUser().getId(), k -> new ArrayList<>()).add(status));
         Set<Integer> result = new HashSet<>();
         byUser.forEach((userId, rows) -> {
-            if (rows.size() == 1 && authorization.isAuthorizationEligibleMembership(rows.getFirst())) {
+            if (rows.size() != 1) return;
+            UserCommunityStatus membership = rows.getFirst();
+            if (authorization.isAuthorizationEligibleMembership(membership) || platformActive(membership)) {
                 result.add(userId);
             }
         });
         return result;
+    }
+
+    /**
+     * Same membership rule the platform already uses to grant site access from team roles
+     * (PlatformAuthorizationService, Drive, access invites): present, not banned and either
+     * no approval required or approved. Legacy memberships with approval_required NULL but
+     * approved=1 are active here, so Discord follows what the site already grants.
+     */
+    static boolean platformActive(UserCommunityStatus membership) {
+        return Boolean.TRUE.equals(membership.getIsPresent())
+            && !Boolean.TRUE.equals(membership.getBanned())
+            && (Boolean.FALSE.equals(membership.getApprovalRequired())
+                || Boolean.TRUE.equals(membership.getApproved()));
     }
 
     private Map<Long, Integer> accountsOf(Collection<Integer> users) {
