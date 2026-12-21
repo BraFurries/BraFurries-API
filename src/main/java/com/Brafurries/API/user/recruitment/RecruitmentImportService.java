@@ -114,6 +114,18 @@ public class RecruitmentImportService {
         }
     }
 
+    /** Markdown guide that ships with the template. */
+    public String guide(Authentication auth, Integer communityId) {
+        gate.requireEnabledFor(communityId);
+        authorization.requireCapability(auth, communityId, CommunityCapability.RECRUITMENT_MANAGE_PROCESSES);
+        try (var stream = getClass().getResourceAsStream("/recruitment/process-import-guide.md")) {
+            if (stream == null) throw new IllegalStateException("Guia de importação ausente");
+            return new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException failure) {
+            throw new IllegalStateException("Guia de importação ilegível", failure);
+        }
+    }
+
     private void validate(ProcessDocument document) {
         if (document == null || !SCHEMA.equals(document.schema())) {
             throw invalid("Arquivo não é um processo seletivo da BraFurries (schema inválido)");

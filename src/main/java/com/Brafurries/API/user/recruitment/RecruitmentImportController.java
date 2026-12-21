@@ -23,6 +23,11 @@ public class RecruitmentImportController {
         return service.template(auth, communityId);
     }
 
+    @GetMapping(value = "/import/guide", produces = "text/markdown;charset=UTF-8")
+    public String guide(Authentication auth, @PathVariable Integer communityId) {
+        return service.guide(auth, communityId);
+    }
+
     @PostMapping("/import")
     @ResponseStatus(HttpStatus.CREATED)
     public ImportResult importProcess(

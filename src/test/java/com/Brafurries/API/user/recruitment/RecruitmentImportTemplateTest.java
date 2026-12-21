@@ -42,4 +42,27 @@ class RecruitmentImportTemplateTest {
             }
         }
     }
+
+    @Test
+    void guideShipsWithTheTemplateAndDocumentsEveryStageTypeAndPolicyField() throws Exception {
+        String guide;
+        try (InputStream stream = getClass().getResourceAsStream("/recruitment/process-import-guide.md")) {
+            assertNotNull(stream);
+            guide = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        for (var type : RecruitmentDraftDtos.StageType.values()) {
+            assertTrue(guide.contains("`" + type.name() + "`"), "guide misses stage type " + type);
+        }
+        for (var type : RecruitmentFormDefinition.QuestionType.values()) {
+            assertTrue(guide.contains("`" + type.name() + "`"), "guide misses question type " + type);
+        }
+        for (String field : new String[] {"maxAttempts", "timeLimitSeconds", "hardDeadline", "deadlineAt",
+            "maxFocusLosses", "blockCopy", "passingPercentage", "resultStrategy", "scoreVisibility",
+            "scoreReleaseAt", "reviewMode", "decisionMode", "minimumAssessments", "minimumVotes", "tiePolicy",
+            "requiredRoleMode", "requiredRoles", "networkRequirements", "termsText"}) {
+            assertTrue(guide.contains("`" + field + "`"), "guide misses field " + field);
+        }
+        for (var mode : RecruitmentDecisionPolicy.TiePolicy.values()) assertTrue(guide.contains(mode.name()));
+        assertTrue(guide.contains(SCHEMA));
+    }
 }
