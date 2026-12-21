@@ -80,7 +80,12 @@ public class RecruitmentPublicationRepository {
 
     public record PublishedVersion(Long id, int versionNumber, String eligibilityJson,
         String termsJson, java.time.Instant enrollmentStartsAt, java.time.Instant enrollmentEndsAt,
-        Integer reapplyCooldownDays) {}
+        Integer reapplyCooldownDays) {
+        public PublishedVersion(Long id, int versionNumber, String eligibilityJson, String termsJson,
+            java.time.Instant enrollmentStartsAt, java.time.Instant enrollmentEndsAt) {
+            this(id, versionNumber, eligibilityJson, termsJson, enrollmentStartsAt, enrollmentEndsAt, null);
+        }
+    }
 
     public PublishedVersion publishedConfiguration(Integer communityId, Long processId) {
         var rows = jdbc.query(
