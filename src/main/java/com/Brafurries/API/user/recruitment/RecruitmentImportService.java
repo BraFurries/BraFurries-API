@@ -168,7 +168,7 @@ public class RecruitmentImportService {
             grade == null ? null : new RecruitmentObjectiveGradeService.ConfigureRequest(
                 revision, grade.passingPercentage(), grade.resultStrategy(),
                 grade.scoreVisibility() == null ? "PRIVATE" : grade.scoreVisibility(),
-                grade.scoreReleaseAt()));
+                grade.scoreReleaseAt(), grade.autoApprovePercentage()));
     }
 
     /** Names become ids of THIS community; anything that does not resolve aborts the import. */

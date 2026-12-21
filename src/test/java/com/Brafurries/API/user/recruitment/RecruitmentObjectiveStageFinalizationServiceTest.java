@@ -104,13 +104,61 @@ class RecruitmentObjectiveStageFinalizationServiceTest {
         verify(audits,never()).save(any());
     }
 
-    @Test void systemDoesNotRejectIntermediateStageBeforeFinalPolicyExists() {
+    @Test void systemRejectsBelowCutOffAndWaitsForManualPublication() {
         ready(1,null,true,List.of(submission(800,1)),List.of(grade(800,50,100,false)),true);
+        when(audits.insertSystemEvent(11,"RECRUITMENT_OBJECTIVE_STAGE_FINALIZED",
+            "RECRUITMENT_APPLICATION_STAGE","100:501")).thenReturn(1);
+        var result=service.finalizeSystemStage(11,APPLICATION,STAGE);
+        assertFalse(result.passed());
+        assertEquals("AWAITING_PUBLICATION",result.applicationStatus());
+        verify(decisions).insertSystemObjectiveDecision(eq(11),eq(APPLICATION),eq(STAGE),
+            eq("REJECT"),argThat((String r)->r.contains("abaixo da nota de corte")),eq(800L));
+        verify(decisions).blockRemaining(11,APPLICATION);
+        verify(decisions,never()).advance(anyInt(),anyLong(),anyLong(),anyString());
+    }
+
+    @Test void intermediateBandWaitsForDeciderWhenAutomatic() {
+        ready(1,null,true,List.of(submission(800,1)),List.of(grade(800,75,100,true)),true);
+        when(grades.policy(11,80,STAGE)).thenReturn(new GradePolicy(
+            new BigDecimal("70.00"),"BEST","PRIVATE",null,new BigDecimal("90.00")));
         assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,
             ()->service.finalizeSystemStage(11,APPLICATION,STAGE)).getStatusCode());
         verify(decisions,never()).insertSystemObjectiveDecision(anyInt(),anyLong(),anyLong(),anyString(),anyString(),any());
-        verify(decisions,never()).completeObjective(anyInt(),anyLong(),anyLong());
         verifyNoInteractions(audits);
+    }
+
+    @Test void aboveApprovalBandIsApprovedAutomatically() {
+        ready(1,null,true,List.of(submission(800,1)),List.of(grade(800,92,100,true)),true);
+        when(grades.policy(11,80,STAGE)).thenReturn(new GradePolicy(
+            new BigDecimal("70.00"),"BEST","PRIVATE",null,new BigDecimal("90.00")));
+        when(audits.insertSystemEvent(11,"RECRUITMENT_OBJECTIVE_STAGE_FINALIZED",
+            "RECRUITMENT_APPLICATION_STAGE","100:501")).thenReturn(1);
+        assertTrue(service.finalizeSystemStage(11,APPLICATION,STAGE).passed());
+        verify(decisions).insertSystemObjectiveDecision(eq(11),eq(APPLICATION),eq(STAGE),
+            eq("APPROVE"),anyString(),eq(800L));
+    }
+
+    @Test void intermediateBandNeedsHumanChoiceAndAcceptsEither() {
+        ready(1,null,true,List.of(submission(800,1)),List.of(grade(800,75,100,true)),true);
+        when(grades.policy(11,80,STAGE)).thenReturn(new GradePolicy(
+            new BigDecimal("70.00"),"BEST","PRIVATE",null,new BigDecimal("90.00")));
+        assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,
+            ()->service.finalizeStage(auth,11,APPLICATION,STAGE)).getStatusCode());
+        assertEquals(HttpStatus.BAD_REQUEST,assertThrows(ResponseStatusException.class,
+            ()->service.finalizeStage(auth,11,APPLICATION,STAGE,
+                new RecruitmentObjectiveStageFinalizationService.Choice("REJECT","curto"))).getStatusCode());
+        service.finalizeStage(auth,11,APPLICATION,STAGE,
+            new RecruitmentObjectiveStageFinalizationService.Choice("REJECT","Perfil não aderente à vaga"));
+        verify(decisions).insertObjectiveDecision(eq(11),eq(APPLICATION),eq(STAGE),eq(77),
+            eq("REJECT"),argThat((String r)->r.contains("Perfil não aderente")),eq(800L));
+    }
+
+    @Test void clearScoreCannotBeOverriddenByChoice() {
+        ready(1,null,true,List.of(submission(800,1)),List.of(grade(800,95,100,true)),true);
+        assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,
+            ()->service.finalizeStage(auth,11,APPLICATION,STAGE,
+                new RecruitmentObjectiveStageFinalizationService.Choice("REJECT","Não gostei do candidato"))).getStatusCode());
+        verify(decisions,never()).insertObjectiveDecision(anyInt(),anyLong(),anyLong(),anyInt(),anyString(),anyString(),any());
     }
 
     @Test void systemFailsWhenAuditCannotBePersisted() {
@@ -127,11 +175,14 @@ class RecruitmentObjectiveStageFinalizationServiceTest {
         verifyNoInteractions(authorization,decisions,attempts,grades,audits);
     }
 
-    @Test void systemDoesNotConcludeFinalStage() {
+    @Test void systemConcludesFinalStageButNeverPublishes() {
         ready(1,null,true,List.of(submission(800,1)),List.of(grade(800,90,100,true)),false);
-        assertThrows(ResponseStatusException.class,()->service.finalizeSystemStage(11,APPLICATION,STAGE));
-        verify(decisions,never()).insertSystemObjectiveDecision(anyInt(),anyLong(),anyLong(),anyString(),anyString(),any());
-        verifyNoInteractions(audits);
+        when(audits.insertSystemEvent(11,"RECRUITMENT_OBJECTIVE_STAGE_FINALIZED",
+            "RECRUITMENT_APPLICATION_STAGE","100:501")).thenReturn(1);
+        var result=service.finalizeSystemStage(11,APPLICATION,STAGE);
+        assertEquals("AWAITING_PUBLICATION",result.applicationStatus());
+        verify(decisions).insertSystemObjectiveDecision(eq(11),eq(APPLICATION),eq(STAGE),
+            eq("APPROVE"),anyString(),eq(800L));
     }
 
     @Test void systemDoesNotDecideBlockedExam() {

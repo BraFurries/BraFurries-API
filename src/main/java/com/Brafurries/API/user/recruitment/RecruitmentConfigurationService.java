@@ -76,7 +76,8 @@ public class RecruitmentConfigurationService {
         if (grade!=null) {
             revision=grades.configure(auth,communityId,processId,stageId,
                 new RecruitmentObjectiveGradeService.ConfigureRequest(revision,grade.passingPercentage(),
-                    grade.resultStrategy(),grade.scoreVisibility(),grade.scoreReleaseAt())).revision();
+                    grade.resultStrategy(),grade.scoreVisibility(),grade.scoreReleaseAt(),
+                    grade.autoApprovePercentage())).revision();
         }
         return new StageDefinitionResponse(updated.id(),updated.processId(),updated.versionId(),updated.position(),
             updated.internalName(),updated.publicName(),updated.stageType(),updated.candidateForm(),updated.staffForm(),revision);

@@ -36,13 +36,17 @@ public class RecruitmentObjectiveGradeService {
 
     public record ConfigureRequest(Long expectedRevision,BigDecimal passingPercentage,
                                     String resultStrategy,String scoreVisibility,
-                                    Instant scoreReleaseAt) {
+                                    Instant scoreReleaseAt,BigDecimal autoApprovePercentage) {
         public ConfigureRequest(Long revision,BigDecimal percentage,String strategy) {
-            this(revision,percentage,strategy,"PRIVATE",null);
+            this(revision,percentage,strategy,"PRIVATE",null,null);
         }
         public ConfigureRequest(Long revision,BigDecimal percentage,String strategy,
                                 String visibility) {
-            this(revision,percentage,strategy,visibility,null);
+            this(revision,percentage,strategy,visibility,null,null);
+        }
+        public ConfigureRequest(Long revision,BigDecimal percentage,String strategy,
+                                String visibility,Instant releaseAt) {
+            this(revision,percentage,strategy,visibility,releaseAt,null);
         }
     }
     public record Configured(long processVersionId,long stageId,long revision,
@@ -68,6 +72,11 @@ public class RecruitmentObjectiveGradeService {
              !List.of("PRIVATE","AFTER_SUBMISSION","AT_TIME").contains(request.scoreVisibility()))) {
             throw bad("Nota de corte (1–100%) e estratégia BEST/LAST obrigatórias");
         }
+        var approveFrom=request.autoApprovePercentage();
+        if(approveFrom!=null && (approveFrom.scale()>2 ||
+            approveFrom.compareTo(request.passingPercentage())<=0 ||
+            approveFrom.compareTo(new BigDecimal("100"))>0))
+            throw bad("A nota de aprovação automática deve ser maior que a nota de corte e no máximo 100");
         // Validate explicit mode/timestamp pairs before touching draft state.
         if("AT_TIME".equals(request.scoreVisibility()) && request.scoreReleaseAt()==null)
             throw bad("A divulgação agendada exige data e horário");
@@ -95,7 +104,7 @@ public class RecruitmentObjectiveGradeService {
         if(!"AT_TIME".equals(visibility) && request.scoreReleaseAt()!=null)
             throw bad("Horário de divulgação só pode ser usado com AT_TIME");
         var policy=new GradePolicy(request.passingPercentage(),request.resultStrategy(),
-            visibility,releaseAt);
+            visibility,releaseAt,approveFrom);
         if(!grades.configure(communityId,processId,locked.versionId(),
             stageId,request.expectedRevision(),policy))
             throw conflict("Rascunho alterado");

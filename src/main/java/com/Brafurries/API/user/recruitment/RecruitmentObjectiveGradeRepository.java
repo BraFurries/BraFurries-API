@@ -14,13 +14,19 @@ public class RecruitmentObjectiveGradeRepository {
     private final JdbcTemplate jdbc;
     public RecruitmentObjectiveGradeRepository(JdbcTemplate jdbc) {this.jdbc=jdbc;}
 
+    /** autoApprovePercentage NULL = rigid cut-off; otherwise scores in [cut, autoApprove) wait for a decider. */
     public record GradePolicy(BigDecimal passingPercentage,String resultStrategy,
-                              String scoreVisibility,Instant scoreReleaseAt) {
+                              String scoreVisibility,Instant scoreReleaseAt,
+                              BigDecimal autoApprovePercentage) {
         public GradePolicy(BigDecimal percentage,String strategy) {
-            this(percentage,strategy,"PRIVATE",null);
+            this(percentage,strategy,"PRIVATE",null,null);
         }
         public GradePolicy(BigDecimal percentage,String strategy,String visibility) {
-            this(percentage,strategy,visibility,null);
+            this(percentage,strategy,visibility,null,null);
+        }
+        public GradePolicy(BigDecimal percentage,String strategy,String visibility,
+                           Instant releaseAt) {
+            this(percentage,strategy,visibility,releaseAt,null);
         }
     }
     public record Grade(long attemptId,int earnedPoints,int possiblePoints,
@@ -69,12 +75,13 @@ public class RecruitmentObjectiveGradeRepository {
     /** Null means grading is not yet configured for this frozen stage. */
     public GradePolicy policy(Integer communityId,long versionId,long stageId) {
         var rows=jdbc.query(
-            "SELECT passing_percentage,result_strategy,score_visibility,score_release_at "
+            "SELECT passing_percentage,result_strategy,score_visibility,score_release_at,"
+                + "auto_approve_percentage "
                 + "FROM recruitment_stage_attempt_policies "
                 + "WHERE community_id=? AND process_version_id=? AND stage_id=? "
                 + "AND passing_percentage IS NOT NULL AND result_strategy IS NOT NULL",
             (rs,n)->new GradePolicy(rs.getBigDecimal(1),rs.getString(2),rs.getString(3),
-                utc(rs.getObject(4,LocalDateTime.class))),
+                utc(rs.getObject(4,LocalDateTime.class)),rs.getBigDecimal(5)),
             communityId,versionId,stageId
         );
         return rows.isEmpty()?null:rows.get(0);
@@ -90,11 +97,13 @@ public class RecruitmentObjectiveGradeRepository {
         )!=1) return false;
         if(jdbc.update(
             "UPDATE recruitment_stage_attempt_policies "
-                + "SET passing_percentage=?,result_strategy=?,score_visibility=?,score_release_at=? "
+                + "SET passing_percentage=?,result_strategy=?,score_visibility=?,score_release_at=?,"
+                + "auto_approve_percentage=? "
                 + "WHERE community_id=? AND process_version_id=? AND stage_id=?",
             policy.passingPercentage(),policy.resultStrategy(),policy.scoreVisibility(),
             policy.scoreReleaseAt()==null ? null
                 : LocalDateTime.ofInstant(policy.scoreReleaseAt(),ZoneOffset.UTC),
+            policy.autoApprovePercentage(),
             communityId,versionId,stageId
         )!=1) {
             throw new IllegalStateException("Política de tentativas não existe nesta versão");

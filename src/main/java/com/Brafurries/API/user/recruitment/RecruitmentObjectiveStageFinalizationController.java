@@ -16,6 +16,7 @@ public class RecruitmentObjectiveStageFinalizationController {
     @PostMapping
     public Finalization finalizeExam(
         Authentication auth,@PathVariable Integer communityId,
-        @PathVariable Long applicationId,@PathVariable Long stageId
-    ) {return finalizer.finalizeStage(auth,communityId,applicationId,stageId);}
+        @PathVariable Long applicationId,@PathVariable Long stageId,
+        @RequestBody(required=false) RecruitmentObjectiveStageFinalizationService.Choice choice
+    ) {return finalizer.finalizeStage(auth,communityId,applicationId,stageId,choice);}
 }
