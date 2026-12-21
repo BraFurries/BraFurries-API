@@ -65,7 +65,8 @@ public class RecruitmentPublicationService {
             var terms = version.termsJson() == null ? null
                 : mapper.readValue(version.termsJson(), TermsText.class);
             return new PublishedConfiguration(version.id(), version.versionNumber(), eligibility,
-                terms == null ? null : terms.text(), version.enrollmentStartsAt(), version.enrollmentEndsAt());
+                terms == null ? null : terms.text(), version.enrollmentStartsAt(), version.enrollmentEndsAt(),
+                version.reapplyCooldownDays());
         } catch (JsonProcessingException invalid) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Configuração publicada inválida", invalid);
         }
@@ -141,6 +142,24 @@ public class RecruitmentPublicationService {
         )) throw conflict("Rascunho alterado");
         audit(actor, "RECRUITMENT_TERMS_UPDATED", processId);
         return evaluate(communityId, processId, repository.findProcess(communityId, processId));
+    }
+
+    @Transactional
+    public void configureReapplyCooldown(
+        Authentication auth, Integer communityId, Long processId, ReapplyCooldownRequest request
+    ) {
+        var actor = require(auth, communityId, CommunityCapability.RECRUITMENT_MANAGE_PROCESSES);
+        Integer days = request == null ? null : request.days();
+        if (days != null && (days < 1 || days > 3650)) {
+            throw invalid("O prazo deve ficar entre 1 e 3650 dias");
+        }
+        var locked = repository.lockProcess(communityId, processId);
+        if (locked == null) throw missing();
+        if (!repository.updateReapplyCooldown(communityId, processId, days)) {
+            throw conflict("O prazo só pode ser definido em processos publicados e não arquivados");
+        }
+        audit(actor, days == null ? "RECRUITMENT_REAPPLY_COOLDOWN_CLEARED"
+            : "RECRUITMENT_REAPPLY_COOLDOWN_SET", processId);
     }
 
     @Transactional

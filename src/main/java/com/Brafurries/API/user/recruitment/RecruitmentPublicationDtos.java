@@ -68,8 +68,12 @@ public final class RecruitmentPublicationDtos {
     /** Frozen configuration only. No question, answer-key or staff-form fields. */
     public record PublishedConfiguration(
         Long processVersionId, int versionNumber, EligibilityRules configuredEligibility,
-        String configuredTermsText, java.time.Instant enrollmentStartsAt, java.time.Instant enrollmentEndsAt
+        String configuredTermsText, java.time.Instant enrollmentStartsAt, java.time.Instant enrollmentEndsAt,
+        Integer reapplyCooldownDays
     ) {}
+
+    /** days = null removes the automatic re-application window. */
+    public record ReapplyCooldownRequest(Integer days) {}
 
     /** Admin-only: does not imply intake is open or candidates can see the process. */
     public record PublicationResult(

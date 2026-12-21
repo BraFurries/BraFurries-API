@@ -120,33 +120,109 @@ public class RecruitmentDecisionDeskService {
     }
 
     public record PublicationResult(long applicationId,String status) {}
+    /** outcome is optional: APPROVED (default) or WAITLISTED, only for an application that was approved. */
+    public record PublishRequest(String outcome) {}
 
     /**
-     * Makes the decided result visible to the candidate. The outcome is never chosen
-     * here: it is the one the decision engine/deciders already recorded.
+     * Makes the decided result visible to the candidate. A rejection is never turned into an
+     * approval here; the manager only chooses, for approved candidates, between approving
+     * directly and placing them at the end of the process waiting list.
      */
     @Transactional
     public PublicationResult publishResult(
-        Authentication auth,Integer communityId,Long processId,Long applicationId
+        Authentication auth,Integer communityId,Long processId,Long applicationId,PublishRequest request
     ) {
         var actor=manager(auth,communityId);
         requireApplication(communityId,processId,applicationId,actor.user().getId());
+        String chosen=request==null || request.outcome()==null ? "APPROVED" : request.outcome();
+        if (!List.of("APPROVED","WAITLISTED").contains(chosen)) throw bad("Resultado inválido");
+        repository.lockProcess(communityId,processId);
         String status=repository.lockedStatus(communityId,processId,applicationId);
         if (status==null) throw missing();
         if (!"AWAITING_PUBLICATION".equals(status)) throw new ResponseStatusException(
             HttpStatus.CONFLICT,"A candidatura não está aguardando publicação");
         String outcome=repository.closingOutcome(communityId,applicationId);
-        String result="APPROVE".equals(outcome) ? "APPROVED"
+        String calculated="APPROVE".equals(outcome) ? "APPROVED"
             : "REJECT".equals(outcome) ? "REJECTED" : null;
-        if (result==null) throw new ResponseStatusException(HttpStatus.CONFLICT,
+        if (calculated==null) throw new ResponseStatusException(HttpStatus.CONFLICT,
             "Candidatura sem decisão final registrada");
-        if (!repository.publishResult(communityId,applicationId,result)) {
+        if ("REJECTED".equals(calculated) && !"APPROVED".equals(chosen)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Candidatura reprovada não pode ser aprovada nem entrar na lista de espera");
+        }
+        String result="REJECTED".equals(calculated) ? "REJECTED" : chosen;
+        boolean saved="WAITLISTED".equals(result)
+            ? repository.publishWaitlisted(communityId,applicationId,
+                repository.nextWaitlistPosition(communityId,processId))
+            : repository.publishResult(communityId,applicationId,result);
+        if (!saved) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "Candidatura modificada concorrentemente");
         }
         audit(actor,"RECRUITMENT_RESULT_PUBLISHED","RECRUITMENT_APPLICATION",
             applicationId+":"+result);
         return new PublicationResult(applicationId,result);
+    }
+
+    @Transactional(readOnly=true)
+    public List<WaitlistEntry> waitlist(Authentication auth,Integer communityId,Long processId) {
+        manager(auth,communityId);
+        if (processId==null || processId<=0) throw bad("Processo inválido");
+        return repository.waitlist(communityId,processId);
+    }
+
+    /** The manager calls the next candidate: waitlisted becomes approved. */
+    @Transactional
+    public PublicationResult promote(
+        Authentication auth,Integer communityId,Long processId,Long applicationId
+    ) {
+        var actor=manager(auth,communityId);
+        requireApplication(communityId,processId,applicationId,actor.user().getId());
+        repository.lockProcess(communityId,processId);
+        if (!repository.promoteWaitlisted(communityId,processId,applicationId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"A candidatura não está na lista de espera");
+        }
+        audit(actor,"RECRUITMENT_WAITLIST_PROMOTED","RECRUITMENT_APPLICATION",applicationId.toString());
+        return new PublicationResult(applicationId,"APPROVED");
+    }
+
+    @Transactional
+    public List<WaitlistEntry> move(
+        Authentication auth,Integer communityId,Long processId,Long applicationId,String direction
+    ) {
+        var actor=manager(auth,communityId);
+        if (!List.of("UP","DOWN").contains(direction)) throw bad("Direção inválida");
+        requireApplication(communityId,processId,applicationId,actor.user().getId());
+        repository.lockProcess(communityId,processId);
+        var queue=new java.util.ArrayList<>(repository.waitlist(communityId,processId));
+        int index=-1;
+        for (int i=0;i<queue.size();i++) if (queue.get(i).applicationId()==applicationId) index=i;
+        if (index<0) throw new ResponseStatusException(HttpStatus.CONFLICT,
+            "A candidatura não está na lista de espera");
+        int other="UP".equals(direction) ? index-1 : index+1;
+        if (other>=0 && other<queue.size()) {
+            java.util.Collections.swap(queue,index,other);
+            // Renumber so the stored order is exactly what the manager sees.
+            for (int i=0;i<queue.size();i++) {
+                repository.setWaitlistPosition(communityId,queue.get(i).applicationId(),i+1);
+            }
+            audit(actor,"RECRUITMENT_WAITLIST_REORDERED","RECRUITMENT_APPLICATION",applicationId.toString());
+        }
+        return repository.waitlist(communityId,processId);
+    }
+
+    /** Retires a rejected application so the candidate can apply to the same process again. */
+    @Transactional
+    public void archive(
+        Authentication auth,Integer communityId,Long processId,Long applicationId
+    ) {
+        var actor=manager(auth,communityId);
+        requireApplication(communityId,processId,applicationId,actor.user().getId());
+        if (!repository.archiveRejected(communityId,processId,applicationId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Só é possível arquivar uma candidatura reprovada e já publicada");
+        }
+        audit(actor,"RECRUITMENT_APPLICATION_ARCHIVED","RECRUITMENT_APPLICATION",applicationId.toString());
     }
 
     /** Null stage ids mean full manager visibility. */
