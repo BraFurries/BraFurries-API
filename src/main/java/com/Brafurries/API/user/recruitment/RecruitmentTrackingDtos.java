@@ -7,7 +7,7 @@ import java.util.List;
 /**
  * Separate projections intentionally: a submitted application is not a published
  * decision. Own applications report RECEIVED until a manager publishes the result
- * (APPROVED or REJECTED); internal states and decisions are never exposed.
+ * (APPROVED, WAITLISTED or REJECTED); internal states and decisions are never exposed.
  */
 public final class RecruitmentTrackingDtos {
     private RecruitmentTrackingDtos() {}
@@ -17,8 +17,13 @@ public final class RecruitmentTrackingDtos {
         Long processId,
         String processTitle,
         Instant submittedAt,
-        String publicStatus
-    ) {}
+        String publicStatus,
+        Instant reapplyAvailableAt
+    ) {
+        public OwnApplication(Long id,Long processId,String processTitle,Instant submittedAt,String publicStatus) {
+            this(id,processId,processTitle,submittedAt,publicStatus,null);
+        }
+    }
 
     public record ReviewProcess(Long id, String title) {}
 

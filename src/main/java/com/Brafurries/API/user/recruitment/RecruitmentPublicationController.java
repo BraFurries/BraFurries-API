@@ -60,6 +60,14 @@ public class RecruitmentPublicationController {
         return service.configureTerms(auth, communityId, processId, request);
     }
 
+    @PutMapping("/reapply-cooldown")
+    public void reapplyCooldown(
+        Authentication auth, @PathVariable Integer communityId,
+        @PathVariable Long processId, @RequestBody ReapplyCooldownRequest request
+    ) {
+        service.configureReapplyCooldown(auth, communityId, processId, request);
+    }
+
     @PostMapping("/publish")
     public PublicationResult publish(
         Authentication auth,

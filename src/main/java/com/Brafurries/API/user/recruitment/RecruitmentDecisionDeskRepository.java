@@ -41,7 +41,7 @@ public class RecruitmentDecisionDeskRepository {
                 + "ON p.community_id=a.community_id AND p.id=a.process_id "
                 + "LEFT JOIN users u ON u.id=a.candidate_user_id "
                 + "WHERE a.community_id=? AND a.process_id=? "
-                + "AND a.candidate_user_id<>? AND (? IS NULL OR a.id<?) "
+                + "AND a.candidate_user_id<>? AND a.status<>'ARCHIVED' AND (? IS NULL OR a.id<?) "
                 + "ORDER BY a.id DESC LIMIT 100",
             (rs,n)->new QueueItem(rs.getLong(1),rs.getLong(2),rs.getLong(3),
                 rs.getInt(4),rs.getString(5),rs.getString(6),
@@ -200,5 +200,62 @@ public class RecruitmentDecisionDeskRepository {
             "UPDATE recruitment_applications SET status=?,resolved_at=UTC_TIMESTAMP(6) "
                 + "WHERE community_id=? AND id=? AND status='AWAITING_PUBLICATION'",
             status,communityId,applicationId)==1;
+    }
+
+    public record WaitlistEntry(long applicationId,int candidateUserId,String candidateName,
+        int position,Instant waitingSince) {}
+
+    /** Serializes waiting-list writes of the same process. */
+    public void lockProcess(Integer communityId,Long processId) {
+        jdbc.queryForList("SELECT id FROM recruitment_processes WHERE community_id=? AND id=? FOR UPDATE",
+            Long.class,communityId,processId);
+    }
+
+    public int nextWaitlistPosition(Integer communityId,Long processId) {
+        Integer max=jdbc.queryForObject(
+            "SELECT COALESCE(MAX(waitlist_position),0) FROM recruitment_applications "
+                + "WHERE community_id=? AND process_id=? AND status='WAITLISTED'",
+            Integer.class,communityId,processId);
+        return (max==null ? 0 : max)+1;
+    }
+
+    public boolean publishWaitlisted(Integer communityId,Long applicationId,int position) {
+        return jdbc.update(
+            "UPDATE recruitment_applications SET status='WAITLISTED',waitlist_position=?,"
+                + "resolved_at=UTC_TIMESTAMP(6) WHERE community_id=? AND id=? "
+                + "AND status='AWAITING_PUBLICATION'",
+            position,communityId,applicationId)==1;
+    }
+
+    public List<WaitlistEntry> waitlist(Integer communityId,Long processId) {
+        return jdbc.query(
+            "SELECT a.id,a.candidate_user_id,u.username,a.waitlist_position,a.resolved_at "
+                + "FROM recruitment_applications a LEFT JOIN users u ON u.id=a.candidate_user_id "
+                + "WHERE a.community_id=? AND a.process_id=? AND a.status='WAITLISTED' "
+                + "ORDER BY a.waitlist_position,a.id",
+            (rs,n)->new WaitlistEntry(rs.getLong(1),rs.getInt(2),rs.getString(3),rs.getInt(4),
+                utc(rs.getObject(5,LocalDateTime.class))),
+            communityId,processId);
+    }
+
+    public boolean promoteWaitlisted(Integer communityId,Long processId,Long applicationId) {
+        return jdbc.update(
+            "UPDATE recruitment_applications SET status='APPROVED',waitlist_position=NULL,"
+                + "resolved_at=UTC_TIMESTAMP(6) WHERE community_id=? AND process_id=? AND id=? "
+                + "AND status='WAITLISTED'",
+            communityId,processId,applicationId)==1;
+    }
+
+    public void setWaitlistPosition(Integer communityId,Long applicationId,int position) {
+        jdbc.update("UPDATE recruitment_applications SET waitlist_position=? "
+            + "WHERE community_id=? AND id=? AND status='WAITLISTED'",position,communityId,applicationId);
+    }
+
+    /** Only a rejected application can be archived; it frees the candidate for a new attempt. */
+    public boolean archiveRejected(Integer communityId,Long processId,Long applicationId) {
+        return jdbc.update(
+            "UPDATE recruitment_applications SET status='ARCHIVED',archived_at=UTC_TIMESTAMP(6) "
+                + "WHERE community_id=? AND process_id=? AND id=? AND status='REJECTED'",
+            communityId,processId,applicationId)==1;
     }
 }

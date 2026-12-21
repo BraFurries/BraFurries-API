@@ -175,7 +175,7 @@ class RecruitmentDecisionDeskServiceTest {
         when(repository.lockedStatus(11,70L,100L)).thenReturn("AWAITING_PUBLICATION");
         when(repository.closingOutcome(11,100L)).thenReturn("REJECT");
         when(repository.publishResult(11,100L,"REJECTED")).thenReturn(true);
-        var result=service.publishResult(auth,11,70L,100L);
+        var result=service.publishResult(auth,11,70L,100L,null);
         assertEquals("REJECTED",result.status());
         verify(audits).save(argThat(a->"RECRUITMENT_RESULT_PUBLISHED".equals(a.getAction())
             && "100:REJECTED".equals(a.getTargetId())));
@@ -187,7 +187,7 @@ class RecruitmentDecisionDeskServiceTest {
         when(repository.lockedStatus(11,70L,100L)).thenReturn("AWAITING_PUBLICATION");
         when(repository.closingOutcome(11,100L)).thenReturn("APPROVE");
         when(repository.publishResult(11,100L,"APPROVED")).thenReturn(true);
-        assertEquals("APPROVED",service.publishResult(auth,11,70L,100L).status());
+        assertEquals("APPROVED",service.publishResult(auth,11,70L,100L,null).status());
     }
 
     @Test void onlyAnApplicationAwaitingPublicationCanBePublished() {
@@ -195,7 +195,7 @@ class RecruitmentDecisionDeskServiceTest {
         when(repository.application(11,70L,100L)).thenReturn(candidate);
         when(repository.lockedStatus(11,70L,100L)).thenReturn("APPROVED");
         assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,
-            ()->service.publishResult(auth,11,70L,100L)).getStatusCode());
+            ()->service.publishResult(auth,11,70L,100L,null)).getStatusCode());
         verify(repository,never()).publishResult(anyInt(),anyLong(),anyString());
         verifyNoInteractions(audits);
     }
@@ -206,7 +206,7 @@ class RecruitmentDecisionDeskServiceTest {
         when(repository.lockedStatus(11,70L,100L)).thenReturn("AWAITING_PUBLICATION");
         when(repository.closingOutcome(11,100L)).thenReturn(null);
         assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,
-            ()->service.publishResult(auth,11,70L,100L)).getStatusCode());
+            ()->service.publishResult(auth,11,70L,100L,null)).getStatusCode());
         verifyNoInteractions(audits);
     }
 
@@ -214,7 +214,7 @@ class RecruitmentDecisionDeskServiceTest {
         manager(99,true);
         when(repository.application(11,70L,100L)).thenReturn(candidate);
         assertEquals(HttpStatus.FORBIDDEN,assertThrows(ResponseStatusException.class,
-            ()->service.publishResult(auth,11,70L,100L)).getStatusCode());
+            ()->service.publishResult(auth,11,70L,100L,null)).getStatusCode());
         verify(repository,never()).publishResult(anyInt(),anyLong(),anyString());
     }
 
@@ -223,7 +223,90 @@ class RecruitmentDecisionDeskServiceTest {
             CommunityCapability.RECRUITMENT_MANAGE_PROCESSES))
             .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
         assertEquals(HttpStatus.FORBIDDEN,assertThrows(ResponseStatusException.class,
-            ()->service.publishResult(auth,11,70L,100L)).getStatusCode());
+            ()->service.publishResult(auth,11,70L,100L,null)).getStatusCode());
         verifyNoInteractions(repository,audits);
+    }
+
+    @Test void anApprovedCandidateCanGoToTheEndOfTheWaitingList() {
+        manager(77,true);
+        when(repository.application(11,70L,100L)).thenReturn(candidate);
+        when(repository.lockedStatus(11,70L,100L)).thenReturn("AWAITING_PUBLICATION");
+        when(repository.closingOutcome(11,100L)).thenReturn("APPROVE");
+        when(repository.nextWaitlistPosition(11,70L)).thenReturn(4);
+        when(repository.publishWaitlisted(11,100L,4)).thenReturn(true);
+        var result=service.publishResult(auth,11,70L,100L,
+            new RecruitmentDecisionDeskService.PublishRequest("WAITLISTED"));
+        assertEquals("WAITLISTED",result.status());
+        verify(audits).save(argThat(a->"100:WAITLISTED".equals(a.getTargetId())));
+    }
+
+    @Test void aRejectionCannotBeTurnedIntoApprovalOrWaitlist() {
+        manager(77,true);
+        when(repository.application(11,70L,100L)).thenReturn(candidate);
+        when(repository.lockedStatus(11,70L,100L)).thenReturn("AWAITING_PUBLICATION");
+        when(repository.closingOutcome(11,100L)).thenReturn("REJECT");
+        assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,
+            ()->service.publishResult(auth,11,70L,100L,
+                new RecruitmentDecisionDeskService.PublishRequest("WAITLISTED"))).getStatusCode());
+        verify(repository,never()).publishWaitlisted(anyInt(),anyLong(),anyInt());
+        verify(repository,never()).publishResult(anyInt(),anyLong(),anyString());
+    }
+
+    @Test void unknownPublicationOutcomeIsRejected() {
+        manager(77,true);
+        when(repository.application(11,70L,100L)).thenReturn(candidate);
+        assertEquals(HttpStatus.BAD_REQUEST,assertThrows(ResponseStatusException.class,
+            ()->service.publishResult(auth,11,70L,100L,
+                new RecruitmentDecisionDeskService.PublishRequest("REJECTED"))).getStatusCode());
+    }
+
+    @Test void promotingCallsTheWaitlistedCandidateAndAudits() {
+        manager(77,true);
+        when(repository.application(11,70L,100L)).thenReturn(candidate);
+        when(repository.promoteWaitlisted(11,70L,100L)).thenReturn(true);
+        assertEquals("APPROVED",service.promote(auth,11,70L,100L).status());
+        verify(audits).save(argThat(a->"RECRUITMENT_WAITLIST_PROMOTED".equals(a.getAction())));
+    }
+
+    @Test void promotingSomeoneNotWaitlistedConflicts() {
+        manager(77,true);
+        when(repository.application(11,70L,100L)).thenReturn(candidate);
+        when(repository.promoteWaitlisted(11,70L,100L)).thenReturn(false);
+        assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,
+            ()->service.promote(auth,11,70L,100L)).getStatusCode());
+        verifyNoInteractions(audits);
+    }
+
+    @Test void movingUpSwapsAndRenumbersTheQueue() {
+        manager(77,true);
+        when(repository.application(11,70L,101L)).thenReturn(
+            new QueueItem(101L,70L,80L,98,"Colaboradores","WAITLISTED",Instant.parse("2026-10-22T10:00:00Z")));
+        var first=new WaitlistEntry(100L,99,"a",1,null);
+        var second=new WaitlistEntry(101L,98,"b",2,null);
+        when(repository.waitlist(11,70L)).thenReturn(List.of(first,second));
+        service.move(auth,11,70L,101L,"UP");
+        verify(repository).setWaitlistPosition(11,101L,1);
+        verify(repository).setWaitlistPosition(11,100L,2);
+    }
+
+    @Test void movingTheFirstUpChangesNothing() {
+        manager(77,true);
+        when(repository.application(11,70L,100L)).thenReturn(candidate);
+        when(repository.waitlist(11,70L)).thenReturn(List.of(new WaitlistEntry(100L,99,"a",1,null)));
+        service.move(auth,11,70L,100L,"UP");
+        verify(repository,never()).setWaitlistPosition(anyInt(),anyLong(),anyInt());
+        verifyNoInteractions(audits);
+    }
+
+    @Test void onlyARejectedApplicationCanBeArchived() {
+        manager(77,true);
+        when(repository.application(11,70L,100L)).thenReturn(candidate);
+        when(repository.archiveRejected(11,70L,100L)).thenReturn(false);
+        assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,
+            ()->service.archive(auth,11,70L,100L)).getStatusCode());
+        verifyNoInteractions(audits);
+        when(repository.archiveRejected(11,70L,100L)).thenReturn(true);
+        service.archive(auth,11,70L,100L);
+        verify(audits).save(argThat(a->"RECRUITMENT_APPLICATION_ARCHIVED".equals(a.getAction())));
     }
 }

@@ -43,8 +43,41 @@ public class RecruitmentDecisionDeskController {
     @PostMapping("/applications/{applicationId}/publication")
     public PublicationResult publish(
         Authentication auth,@PathVariable Integer communityId,
+        @PathVariable Long processId,@PathVariable Long applicationId,
+        @RequestBody(required=false) PublishRequest request
+    ) {
+        return service.publishResult(auth,communityId,processId,applicationId,request);
+    }
+
+    @GetMapping("/waitlist")
+    public List<RecruitmentDecisionDeskRepository.WaitlistEntry> waitlist(
+        Authentication auth,@PathVariable Integer communityId,@PathVariable Long processId
+    ) {
+        return service.waitlist(auth,communityId,processId);
+    }
+
+    @PostMapping("/applications/{applicationId}/waitlist/promote")
+    public PublicationResult promote(
+        Authentication auth,@PathVariable Integer communityId,
         @PathVariable Long processId,@PathVariable Long applicationId
     ) {
-        return service.publishResult(auth,communityId,processId,applicationId);
+        return service.promote(auth,communityId,processId,applicationId);
+    }
+
+    @PostMapping("/applications/{applicationId}/waitlist/move")
+    public List<RecruitmentDecisionDeskRepository.WaitlistEntry> move(
+        Authentication auth,@PathVariable Integer communityId,
+        @PathVariable Long processId,@PathVariable Long applicationId,
+        @RequestParam String direction
+    ) {
+        return service.move(auth,communityId,processId,applicationId,direction);
+    }
+
+    @PostMapping("/applications/{applicationId}/archive")
+    public void archive(
+        Authentication auth,@PathVariable Integer communityId,
+        @PathVariable Long processId,@PathVariable Long applicationId
+    ) {
+        service.archive(auth,communityId,processId,applicationId);
     }
 }

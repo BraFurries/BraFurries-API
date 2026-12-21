@@ -84,6 +84,26 @@ public class RecruitmentCandidateRepository {
             (rs,row)->rs.getLong(1), communityId,processId,versionId);
     }
 
+    /**
+     * A rejected application whose cool-down elapsed is archived so the same candidate can apply
+     * again. Returns the archived application id, or null when there was nothing to archive.
+     */
+    public Long archiveReapplyable(Integer communityId, long processId, long candidateId) {
+        var ids = jdbc.queryForList(
+            "SELECT a.id FROM recruitment_applications a "
+                + "JOIN recruitment_processes p ON p.community_id=a.community_id AND p.id=a.process_id "
+                + "WHERE a.community_id=? AND a.process_id=? AND a.candidate_user_id=? "
+                + "AND a.status='REJECTED' AND p.reapply_cooldown_days IS NOT NULL "
+                + "AND a.resolved_at IS NOT NULL "
+                + "AND DATE_ADD(a.resolved_at,INTERVAL p.reapply_cooldown_days DAY)<=UTC_TIMESTAMP(6) "
+                + "FOR UPDATE", Long.class, communityId, processId, candidateId);
+        if (ids.size() != 1) return null;
+        return jdbc.update(
+            "UPDATE recruitment_applications SET status='ARCHIVED',archived_at=UTC_TIMESTAMP(6) "
+                + "WHERE community_id=? AND id=? AND status='REJECTED'", communityId, ids.get(0)) == 1
+            ? ids.get(0) : null;
+    }
+
     public Applied submit(
         Integer communityId, long processId, long versionId, long candidateId,
         long applicationStageId, List<Long> stages, String answerJson, String termsHash

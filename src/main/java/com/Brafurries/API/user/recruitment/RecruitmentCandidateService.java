@@ -140,6 +140,9 @@ public class RecruitmentCandidateService {
         if (stageIds.isEmpty() || !Objects.equals(stageIds.get(0), selection.firstStageId())) {
             throw new IllegalStateException("A versão da seleção mudou durante a inscrição");
         }
+        // A rejected candidate may apply again once the process cool-down has elapsed.
+        Long archived = candidates.archiveReapplyable(communityId, selection.processId(), actor.user().getId());
+        if (archived != null) audit(actor, "RECRUITMENT_APPLICATION_AUTO_ARCHIVED", archived);
         try {
             Applied result = candidates.submit(
                 communityId, selection.processId(), selection.versionId(),

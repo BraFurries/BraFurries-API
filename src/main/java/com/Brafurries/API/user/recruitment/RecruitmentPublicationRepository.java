@@ -79,20 +79,35 @@ public class RecruitmentPublicationRepository {
     }
 
     public record PublishedVersion(Long id, int versionNumber, String eligibilityJson,
-        String termsJson, java.time.Instant enrollmentStartsAt, java.time.Instant enrollmentEndsAt) {}
+        String termsJson, java.time.Instant enrollmentStartsAt, java.time.Instant enrollmentEndsAt,
+        Integer reapplyCooldownDays) {
+        public PublishedVersion(Long id, int versionNumber, String eligibilityJson, String termsJson,
+            java.time.Instant enrollmentStartsAt, java.time.Instant enrollmentEndsAt) {
+            this(id, versionNumber, eligibilityJson, termsJson, enrollmentStartsAt, enrollmentEndsAt, null);
+        }
+    }
 
     public PublishedVersion publishedConfiguration(Integer communityId, Long processId) {
         var rows = jdbc.query(
             "SELECT v.id,v.version_number,v.eligibility_rules_json,v.terms_json,"
-                + "p.enrollment_starts_at,p.enrollment_ends_at FROM recruitment_processes p "
+                + "p.enrollment_starts_at,p.enrollment_ends_at,p.reapply_cooldown_days FROM recruitment_processes p "
                 + "JOIN recruitment_process_versions v ON v.community_id=p.community_id AND v.process_id=p.id "
                 + "WHERE p.community_id=? AND p.id=? AND p.status<>'DRAFT' AND v.status='PUBLISHED' "
                 + "ORDER BY v.version_number DESC LIMIT 1",
             (rs,row) -> new PublishedVersion(rs.getLong(1),rs.getInt(2),rs.getString(3),
                 rs.getString(4), utc(rs.getObject(5,java.time.LocalDateTime.class)),
-                utc(rs.getObject(6,java.time.LocalDateTime.class))), communityId, processId
+                utc(rs.getObject(6,java.time.LocalDateTime.class)),
+                rs.getObject(7,Integer.class)), communityId, processId
         );
         return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    /** NULL clears the cool-down. Draft revision is untouched: this is runtime policy, not content. */
+    public boolean updateReapplyCooldown(Integer communityId, Long processId, Integer days) {
+        return jdbc.update(
+            "UPDATE recruitment_processes SET reapply_cooldown_days=? "
+                + "WHERE community_id=? AND id=? AND status NOT IN ('DRAFT','ARCHIVED')",
+            days, communityId, processId) == 1;
     }
 
     private static java.time.Instant utc(java.time.LocalDateTime value) {

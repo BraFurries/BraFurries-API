@@ -347,6 +347,14 @@ jobs:
           path: .ci/recruitment-auto-decision-database
           persist-credentials: false
 
+      - name: Checkout pinned recruitment waitlist and re-application migration (read only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: 94fdb7f2270a67489511039e23990f6b44c4322a
+          path: .ci/recruitment-waitlist-database
+          persist-credentials: false
+
       - name: Verify recruitment drafts JDBC with canonical baseline plus additive migration
         env:
           BRF_RECRUITMENT_JDBC_INTEGRATION: "true"
@@ -446,7 +454,11 @@ jobs:
           auto_decision=".ci/recruitment-auto-decision-database/flyway/sql/versioned/V20261221_001__recruitment_automatic_stage_decisions.sql"
           test -s "$auto_decision"
           cat "$auto_decision" >> src/test/resources/recruitment_schema.sql
-          ./mvnw -B -Dtest=CommunitySystemAuditJdbcMariaDbIntegrationTest,RecruitmentDraftJdbcMariaDbIntegrationTest,RecruitmentStageEditorJdbcMariaDbIntegrationTest,RecruitmentPublicationJdbcMariaDbIntegrationTest,RecruitmentCandidateJdbcMariaDbIntegrationTest,RecruitmentTrackingJdbcMariaDbIntegrationTest,RecruitmentHumanReviewJdbcMariaDbIntegrationTest,RecruitmentStageDecisionJdbcMariaDbIntegrationTest,RecruitmentDecisionPolicyJdbcMariaDbIntegrationTest,RecruitmentDecisionDeskJdbcMariaDbIntegrationTest,RecruitmentStageVotingJdbcMariaDbIntegrationTest,RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest,RecruitmentCandidateAttemptJdbcMariaDbIntegrationTest,RecruitmentObjectiveGradeJdbcMariaDbIntegrationTest,RecruitmentProcessPurgeJdbcMariaDbIntegrationTest test
+          test "$(git -C .ci/recruitment-waitlist-database rev-parse HEAD)" = "94fdb7f2270a67489511039e23990f6b44c4322a"
+          waitlist=".ci/recruitment-waitlist-database/flyway/sql/versioned/V20261222_001__recruitment_result_waitlist_reapply.sql"
+          test -s "$waitlist"
+          cat "$waitlist" >> src/test/resources/recruitment_schema.sql
+          ./mvnw -B -Dtest=CommunitySystemAuditJdbcMariaDbIntegrationTest,RecruitmentDraftJdbcMariaDbIntegrationTest,RecruitmentStageEditorJdbcMariaDbIntegrationTest,RecruitmentPublicationJdbcMariaDbIntegrationTest,RecruitmentCandidateJdbcMariaDbIntegrationTest,RecruitmentTrackingJdbcMariaDbIntegrationTest,RecruitmentHumanReviewJdbcMariaDbIntegrationTest,RecruitmentStageDecisionJdbcMariaDbIntegrationTest,RecruitmentDecisionPolicyJdbcMariaDbIntegrationTest,RecruitmentDecisionDeskJdbcMariaDbIntegrationTest,RecruitmentStageVotingJdbcMariaDbIntegrationTest,RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest,RecruitmentCandidateAttemptJdbcMariaDbIntegrationTest,RecruitmentObjectiveGradeJdbcMariaDbIntegrationTest,RecruitmentProcessPurgeJdbcMariaDbIntegrationTest,RecruitmentWaitlistReapplyJdbcMariaDbIntegrationTest test
 
   # Preserve the protected branch's existing required check name.
   test:

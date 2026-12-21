@@ -28,15 +28,19 @@ public class RecruitmentTrackingRepository {
     public List<OwnApplication> own(Integer communityId, Integer userId, Long beforeId) {
         return jdbc.query(
             "SELECT a.id,a.process_id,p.title,a.submitted_at,"
-                + "CASE WHEN a.status IN ('APPROVED','REJECTED') THEN a.status ELSE 'RECEIVED' END "
+                + "CASE WHEN a.status IN ('APPROVED','WAITLISTED','REJECTED') THEN a.status ELSE 'RECEIVED' END,"
+                + "CASE WHEN a.status='REJECTED' AND p.reapply_cooldown_days IS NOT NULL "
+                + "AND a.resolved_at IS NOT NULL "
+                + "THEN DATE_ADD(a.resolved_at,INTERVAL p.reapply_cooldown_days DAY) END "
                 + "FROM recruitment_applications a "
                 + "JOIN recruitment_processes p ON p.community_id=a.community_id AND p.id=a.process_id "
-                + "WHERE a.community_id=? AND a.candidate_user_id=? "
+                + "WHERE a.community_id=? AND a.candidate_user_id=? AND a.status<>'ARCHIVED' "
                 + "AND (? IS NULL OR a.id<?) "
                 + "ORDER BY a.id DESC LIMIT 100",
             (rs, row) -> new OwnApplication(
                 rs.getLong(1), rs.getLong(2), rs.getString(3),
-                utc(rs.getObject(4, LocalDateTime.class)), rs.getString(5)
+                utc(rs.getObject(4, LocalDateTime.class)), rs.getString(5),
+                utc(rs.getObject(6, LocalDateTime.class))
             ), communityId, userId, beforeId, beforeId
         );
     }
@@ -44,13 +48,17 @@ public class RecruitmentTrackingRepository {
     public OwnApplication ownById(Integer communityId, Integer userId, Long applicationId) {
         List<OwnApplication> rows = jdbc.query(
             "SELECT a.id,a.process_id,p.title,a.submitted_at,"
-                + "CASE WHEN a.status IN ('APPROVED','REJECTED') THEN a.status ELSE 'RECEIVED' END "
+                + "CASE WHEN a.status IN ('APPROVED','WAITLISTED','REJECTED') THEN a.status ELSE 'RECEIVED' END,"
+                + "CASE WHEN a.status='REJECTED' AND p.reapply_cooldown_days IS NOT NULL "
+                + "AND a.resolved_at IS NOT NULL "
+                + "THEN DATE_ADD(a.resolved_at,INTERVAL p.reapply_cooldown_days DAY) END "
                 + "FROM recruitment_applications a "
                 + "JOIN recruitment_processes p ON p.community_id=a.community_id AND p.id=a.process_id "
                 + "WHERE a.community_id=? AND a.candidate_user_id=? AND a.id=?",
             (rs, row) -> new OwnApplication(
                 rs.getLong(1), rs.getLong(2), rs.getString(3),
-                utc(rs.getObject(4, LocalDateTime.class)), rs.getString(5)
+                utc(rs.getObject(4, LocalDateTime.class)), rs.getString(5),
+                utc(rs.getObject(6, LocalDateTime.class))
             ), communityId, userId, applicationId
         );
         return rows.isEmpty() ? null : rows.get(0);
