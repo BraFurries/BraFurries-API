@@ -61,7 +61,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
     RecruitmentHumanReviewService.class,RecruitmentCandidateAnswerValidator.class,
     RecruitmentHumanReviewRepository.class,RecruitmentStageVoteRepository.class,
     RecruitmentStageDecisionRepository.class,RecruitmentVoteElectorateRepository.class,
-    RecruitmentVoteElectorateResolver.class,RecruitmentVoteLifecycle.class,
+    RecruitmentVoteElectorateResolver.class,RecruitmentVoteLifecycle.class,RecruitmentAutomaticDecisionService.class,
     RecruitmentDecisionAuthority.class,RecruitmentStageDeciderRepository.class,
     RecruitmentStageDeciderService.class,RecruitmentDeciderAccess.class,
     RecruitmentDecisionDeskRepository.class,RecruitmentDecisionDeskService.class,
