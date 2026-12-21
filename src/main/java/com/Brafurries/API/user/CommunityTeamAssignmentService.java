@@ -242,6 +242,8 @@ public class CommunityTeamAssignmentService {
 
         Community community = actor.community();
         CommunityTeamRole role = requireRoleForAssignment(community, roleId);
+        // Roles linked to administrative Discord roles: Community admin or owner only.
+        discordSync.requireSensitiveAuthority(actor, roleId);
 
         var existing = assignmentRepository
             .findByCommunityIdAndRoleIdAndUserId(communityId, roleId, userId);
@@ -295,6 +297,7 @@ public class CommunityTeamAssignmentService {
 
         requireRole(actor.community(), roleId);
         requireMembership(actor.community(), userId);
+        discordSync.requireSensitiveAuthority(actor, roleId);
 
         discordSync.lockMember(communityId, userId);
         long deleted = assignmentRepository.deleteByCommunityIdAndRoleIdAndUserId(

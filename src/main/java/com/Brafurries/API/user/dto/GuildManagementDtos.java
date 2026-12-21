@@ -17,9 +17,10 @@ public final class GuildManagementDtos {
 
     public record GuildRole(String id, String name, Integer position, boolean managed,
                             @JsonAlias("editable_by_bot") boolean editableByBot,
-                            Boolean sensitive) {
+                            Boolean sensitive,
+                            Boolean editableByActor) {
         public GuildRole(String id, String name, Integer position, boolean managed, boolean editableByBot) {
-            this(id, name, position, managed, editableByBot, null);
+            this(id, name, position, managed, editableByBot, null, null);
         }
     }
     public record GuildChannel(String id, String name, String type,

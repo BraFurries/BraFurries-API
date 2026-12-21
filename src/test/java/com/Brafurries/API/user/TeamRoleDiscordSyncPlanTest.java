@@ -23,21 +23,33 @@ class TeamRoleDiscordSyncPlanTest {
     }
 
     @Test
-    void insertsOneRowPerAccountAndLinkedDiscordRole() {
+    void insertsOneRowPerLinkedDiscordRoleForTheMembersOwnAccount() {
         Plan plan = TeamRoleDiscordSyncService.plan(
             Set.of(7),
             List.of(link(7, STAFF), link(7, MOD), link(7, STAFF)),
-            Map.of(5001L, 7, 5002L, 7),
-            Map.of(5001L, 7, 5002L, 7),
+            Map.of(5001L, 7),
+            Map.of(5001L, 7),
             List.of(),
             null);
 
-        assertEquals(Set.of(
-            new Target(GUILD, 5001L, STAFF), new Target(GUILD, 5001L, MOD),
-            new Target(GUILD, 5002L, STAFF), new Target(GUILD, 5002L, MOD)),
+        assertEquals(Set.of(new Target(GUILD, 5001L, STAFF), new Target(GUILD, 5001L, MOD)),
             plan.inserts().keySet());
         assertTrue(plan.inserts().values().stream().allMatch(user -> user == 7));
         assertTrue(plan.deactivate().isEmpty());
+    }
+
+    @Test
+    void severalDiscordAccountsOnOneUserGrantNothingAndRevokeWhatExisted() {
+        Plan plan = TeamRoleDiscordSyncService.plan(
+            Set.of(7),
+            List.of(link(7, STAFF)),
+            Map.of(5001L, 7, 5002L, 7),
+            Map.of(5001L, 7, 5002L, 7),
+            List.of(new ExistingRow(1, new Target(GUILD, 5001L, STAFF), 7, true)),
+            null);
+
+        assertTrue(plan.inserts().isEmpty());
+        assertEquals(Set.of(1L), plan.deactivate());
     }
 
     @Test

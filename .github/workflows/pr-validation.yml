@@ -621,7 +621,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: BraFurries/BraFurries-Database
-          ref: ba2475bdc4806c5ceabfc2b5d6668b08e07cfece # Database team-role Discord sync migration reviewed SHA
+          ref: 9e31e60413d533154aa237a5c72c20b0fc0f317b # Database team-role Discord sync migration reviewed SHA
           path: .ci/team-role-discord-db
           persist-credentials: false
 
@@ -636,7 +636,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C .ci/team-role-discord-db rev-parse HEAD)" = "ba2475bdc4806c5ceabfc2b5d6668b08e07cfece"
+          test "$(git -C .ci/team-role-discord-db rev-parse HEAD)" = "9e31e60413d533154aa237a5c72c20b0fc0f317b"
           db=".ci/team-role-discord-db/flyway/sql"
           base="$db/baseline/B20261020_001__adopt_production_schema.sql"
           test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
@@ -645,6 +645,7 @@ jobs:
           files=(
             V20261029_005__create_portaria_clarification_tickets.sql
             V20261222_002__team_role_discord_role_sync.sql
+            V20261222_003__team_role_discord_sensitive_links.sql
           )
           test "$(grep -c '^CREATE TABLE ' "$src/V20261222_002__team_role_discord_role_sync.sql")" -eq 2
           mkdir -p src/test/resources

@@ -9,13 +9,19 @@ import java.util.List;
 public final class TeamRoleDiscordSyncDtos {
     private TeamRoleDiscordSyncDtos() { }
 
-    public record LinkRequest(@NotBlank @Pattern(regexp = "[1-9]\\d{0,18}") String discordRoleId) { }
+    /** {@code confirmSensitive} must be true to link a Discord role with administrative permissions. */
+    public record LinkRequest(@NotBlank @Pattern(regexp = "[1-9]\\d{0,18}") String discordRoleId,
+                              Boolean confirmSensitive) { }
 
     public record SyncCounts(long applied, long pending, long failed) { }
 
-    public record LinkedDiscordRole(String guildId, String discordRoleId, SyncCounts counts) { }
+    public record LinkedDiscordRole(String guildId, String discordRoleId, boolean sensitive, SyncCounts counts) { }
 
-    public record RoleLinks(Integer roleId, List<LinkedDiscordRole> discordRoles) { }
+    /**
+     * {@code ambiguousMembers}: assignees with more than one Discord account on the same user;
+     * they receive no Discord role until that is resolved.
+     */
+    public record RoleLinks(Integer roleId, List<LinkedDiscordRole> discordRoles, long ambiguousMembers) { }
 
     public record MemberSyncItem(
         String guildId,

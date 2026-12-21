@@ -196,6 +196,10 @@ public class CommunityTeamRoleService {
 
         CommunityTeamRole role = requireRole(actor.community(), roleId);
         boolean changed = !Objects.equals(role.getActive(), request.active());
+        if (changed && Boolean.TRUE.equals(request.active())) {
+            // Reactivating re-grants linked administrative Discord roles.
+            discordSync.requireSensitiveAuthority(actor, roleId);
+        }
         role.setActive(request.active());
         RoleResponse response = toResponse(roleRepository.saveAndFlush(role));
         if (changed) {

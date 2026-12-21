@@ -129,7 +129,7 @@ public class TeamRoleDiscordSyncService {
             id);
         Map<Integer, List<LinkedDiscordRole>> byRole = new LinkedHashMap<>();
         jdbc.query("""
-                SELECT role_id,guild_id,discord_role_id FROM community_team_role_discord_roles
+                SELECT role_id,guild_id,discord_role_id,is_sensitive FROM community_team_role_discord_roles
                 WHERE community_id=? ORDER BY role_id,created_at,discord_role_id
                 """,
             rs -> {
@@ -137,12 +137,28 @@ public class TeamRoleDiscordSyncService {
                 long role = rs.getLong("discord_role_id");
                 byRole.computeIfAbsent(rs.getInt("role_id"), k -> new ArrayList<>())
                     .add(new LinkedDiscordRole(String.valueOf(guild), String.valueOf(role),
+                        rs.getBoolean("is_sensitive"),
                         counts.getOrDefault(guild + ":" + role, new SyncCounts(0, 0, 0))));
             },
             id);
+        Map<Integer, Long> ambiguous = ambiguousMembersByRole(id);
         return byRole.entrySet().stream()
-            .map(e -> new RoleLinks(e.getKey(), List.copyOf(e.getValue())))
+            .map(e -> new RoleLinks(e.getKey(), List.copyOf(e.getValue()), ambiguous.getOrDefault(e.getKey(), 0L)))
             .toList();
+    }
+
+    /** Assignees with more than one Discord account on the same user receive nothing (no guessing). */
+    private Map<Integer, Long> ambiguousMembersByRole(Integer communityId) {
+        Map<Integer, Long> result = new HashMap<>();
+        jdbc.query("""
+                SELECT a.role_id,COUNT(*) AS members FROM community_team_role_assignments a
+                JOIN (SELECT user_id FROM user_discord WHERE discord_user_id>0
+                      GROUP BY user_id HAVING COUNT(*)>1) multi ON multi.user_id=a.user_id
+                WHERE a.community_id=?
+                GROUP BY a.role_id
+                """,
+            rs -> { result.put(rs.getInt("role_id"), rs.getLong("members")); }, communityId);
+        return result;
     }
 
     @Transactional
@@ -162,7 +178,14 @@ public class TeamRoleDiscordSyncService {
         // actor must also manage the guild on Discord (checked live by Coddy).
         AuthorizedGuild guild = guildAccess.authorize(auth, guildId);
         long discordRoleId = Long.parseLong(request.discordRoleId());
-        requireAssignableRole(guild, request.discordRoleId());
+        boolean sensitive = requireLinkableRole(guild, request.discordRoleId());
+        if (sensitive) {
+            // Administrative Discord permissions: Community admin or owner only, explicitly confirmed.
+            requireSensitiveAuthority(actor);
+            if (!Boolean.TRUE.equals(request.confirmSensitive())) {
+                throw conflict("Este cargo do Discord tem permissões administrativas. Confirme para vincular.");
+            }
+        }
 
         lockRoleLinks(community.getId(), roleId);
         Integer existing = jdbc.queryForObject("""
@@ -176,16 +199,19 @@ public class TeamRoleDiscordSyncService {
         if (total != null && total >= MAX_LINKS_PER_ROLE) {
             throw invalid("Um cargo interno pode ter no máximo " + MAX_LINKS_PER_ROLE + " cargos do Discord");
         }
+        Integer actorId = actor.user() == null ? null : actor.user().getId();
         jdbc.update("""
                 INSERT INTO community_team_role_discord_roles
-                  (community_id,role_id,guild_id,discord_role_id,created_by_user_id)
-                VALUES (?,?,?,?,?)
-                """, community.getId(), roleId, guildLink.getGuildId(), discordRoleId,
-            actor.user() == null ? null : actor.user().getId());
+                  (community_id,role_id,guild_id,discord_role_id,created_by_user_id,
+                   is_sensitive,sensitive_confirmed_at,sensitive_confirmed_by_user_id)
+                VALUES (?,?,?,?,?,?,CASE WHEN ?=1 THEN UTC_TIMESTAMP(6) END,CASE WHEN ?=1 THEN ? END)
+                """, community.getId(), roleId, guildLink.getGuildId(), discordRoleId, actorId,
+            sensitive ? 1 : 0, sensitive ? 1 : 0, sensitive ? 1 : 0, actorId);
 
         recomputeUsers(community.getId(), assigneesOf(community.getId(), roleId));
         audit(actor, "TEAM_ROLE_DISCORD_LINKED", roleId,
-            "{\"guildId\":\"" + guildId + "\",\"discordRoleId\":\"" + discordRoleId + "\"}");
+            "{\"guildId\":\"" + guildId + "\",\"discordRoleId\":\"" + discordRoleId
+                + "\",\"sensitive\":" + sensitive + "}");
         return linksOf(community.getId(), roleId);
     }
 
@@ -421,9 +447,11 @@ public class TeamRoleDiscordSyncService {
         accountsByUser.values().forEach(list -> list.sort(Long::compare));
         for (long[] link : links) {
             int user = (int) link[0];
-            for (Long account : accountsByUser.getOrDefault(user, List.of())) {
-                desired.putIfAbsent(new Target(link[1], account, link[2]), user);
-            }
+            List<Long> own = accountsByUser.getOrDefault(user, List.of());
+            // Only the member's own, single Discord account. Several legacy accounts on
+            // one user are ambiguous for permissions this sensitive: grant nothing.
+            if (own.size() != 1) continue;
+            desired.putIfAbsent(new Target(link[1], own.getFirst(), link[2]), user);
         }
 
         Map<Target, Integer> inserts = new LinkedHashMap<>(desired);
@@ -563,7 +591,12 @@ public class TeamRoleDiscordSyncService {
             rs -> { }, communityId, roleId);
     }
 
-    private static void requireAssignableRole(AuthorizedGuild guild, String discordRoleId) {
+    /**
+     * The role must be assignable by Coddy and strictly below the actor's top role on Discord
+     * (Discord's own rule; the guild owner is not limited). Returns whether it is sensitive;
+     * unknown sensitivity counts as sensitive (fail closed).
+     */
+    private static boolean requireLinkableRole(AuthorizedGuild guild, String discordRoleId) {
         var resources = guild.resources();
         if (resources.botCapabilities() == null || !resources.botCapabilities().canManageRoles()) {
             throw conflict("Coddy não pode gerenciar cargos neste servidor");
@@ -573,16 +606,35 @@ public class TeamRoleDiscordSyncService {
         if (role == null || !role.editableByBot() || role.managed()) {
             throw invalid("Cargo do Discord desconhecido, gerenciado por integração ou acima da hierarquia do Coddy");
         }
-        // Delegated team managers assign members; they must never hand out
-        // administrative Discord permissions through a link. Coddy re-checks live.
-        if (!Boolean.FALSE.equals(role.sensitive())) {
-            throw invalid("Cargos do Discord com permissões administrativas não podem ser vinculados");
+        if (!Boolean.TRUE.equals(role.editableByActor())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                "Você só pode vincular cargos do Discord abaixo do seu cargo mais alto no servidor");
         }
+        return !Boolean.FALSE.equals(role.sensitive());
+    }
+
+    private static void requireSensitiveAuthority(CommunityAuthorizationService.CommunityAccessContext actor) {
+        if (!actor.owner() && !actor.communityAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                "Somente o administrador da comunidade ou o dono pode gerenciar cargos com permissões administrativas do Discord");
+        }
+    }
+
+    /**
+     * Assigning or removing members of a role linked to a sensitive Discord role, or
+     * reactivating it, grants or revokes administrative Discord permissions: admin or owner only.
+     */
+    public void requireSensitiveAuthority(CommunityAuthorizationService.CommunityAccessContext actor, Integer roleId) {
+        Integer count = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM community_team_role_discord_roles
+                WHERE community_id=? AND role_id=? AND is_sensitive=1
+                """, Integer.class, actor.community().getId(), roleId);
+        if (count != null && count > 0) requireSensitiveAuthority(actor);
     }
 
     private RoleLinks linksOf(Integer communityId, Integer roleId) {
         List<LinkedDiscordRole> links = jdbc.query("""
-                SELECT l.guild_id,l.discord_role_id,
+                SELECT l.guild_id,l.discord_role_id,MAX(l.is_sensitive) AS is_sensitive,
                        COALESCE(SUM(s.sync_status='APPLIED'),0) AS applied,
                        COALESCE(SUM(s.sync_status IN ('PENDING','PROCESSING')),0) AS pending,
                        COALESCE(SUM(s.sync_status='FAILED'),0) AS failed
@@ -594,10 +646,10 @@ public class TeamRoleDiscordSyncService {
                 ORDER BY MIN(l.created_at),l.discord_role_id
                 """,
             (rs, i) -> new LinkedDiscordRole(String.valueOf(rs.getLong("guild_id")),
-                String.valueOf(rs.getLong("discord_role_id")),
+                String.valueOf(rs.getLong("discord_role_id")), rs.getBoolean("is_sensitive"),
                 new SyncCounts(rs.getLong("applied"), rs.getLong("pending"), rs.getLong("failed"))),
             communityId, roleId);
-        return new RoleLinks(roleId, links);
+        return new RoleLinks(roleId, links, ambiguousMembersByRole(communityId).getOrDefault(roleId, 0L));
     }
 
     private void audit(CommunityAuthorizationService.CommunityAccessContext actor, String action,

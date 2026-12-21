@@ -161,21 +161,20 @@ class TeamRoleDiscordSyncMariaDbIntegrationTest {
     }
 
     @Test
-    void assignmentCreatesPendingRowsForEveryAccountAndLinkedRole() {
-        assign(STAFF, ALICE);
-        recompute(ALICE);
+    void assignmentCreatesPendingRowsForTheMembersOwnAccountOnly() {
+        assign(STAFF, BOB);
+        recompute(BOB);
 
-        assertEquals(Map.of(
-            key(ALICE_MAIN, STAFF_DISCORD), true, key(ALICE_MAIN, MOD_DISCORD), true,
-            key(ALICE_ALT, STAFF_DISCORD), true, key(ALICE_ALT, MOD_DISCORD), true), state(COMMUNITY));
-        assertEquals(4, jdbc.queryForObject("""
+        assertEquals(Map.of(key(BOB_ACCOUNT, STAFF_DISCORD), true, key(BOB_ACCOUNT, MOD_DISCORD), true),
+            state(COMMUNITY));
+        assertEquals(2, jdbc.queryForObject("""
             SELECT COUNT(*) FROM community_team_discord_role_sync
-            WHERE community_id=? AND sync_status='PENDING' AND user_id=?""", Integer.class, COMMUNITY, ALICE));
+            WHERE community_id=? AND sync_status='PENDING' AND user_id=?""", Integer.class, COMMUNITY, BOB));
         assertTrue(state(OTHER_COMMUNITY).isEmpty(), "never writes into another Community");
 
         long version = jdbc.queryForObject("SELECT MAX(version) FROM community_team_discord_role_sync WHERE community_id=?",
             Long.class, COMMUNITY);
-        recompute(ALICE);
+        recompute(BOB);
         assertEquals(version, jdbc.queryForObject("SELECT MAX(version) FROM community_team_discord_role_sync WHERE community_id=?",
             Long.class, COMMUNITY), "idempotent: unchanged state writes nothing");
     }
@@ -218,14 +217,24 @@ class TeamRoleDiscordSyncMariaDbIntegrationTest {
     }
 
     @Test
-    void unlinkedDiscordAccountLosesRole() {
+    void severalDiscordAccountsOnOneUserGetNothingUntilResolved() {
         assign(MOD, ALICE);
         recompute(ALICE);
+        assertTrue(state(COMMUNITY).isEmpty(), "ambiguous accounts never receive a role");
+
         jdbc.update("DELETE FROM user_discord WHERE discord_user_id=?", ALICE_ALT);
         recompute(ALICE);
+        assertEquals(Map.of(key(ALICE_MAIN, MOD_DISCORD), true), state(COMMUNITY));
+    }
 
-        assertEquals(Map.of(key(ALICE_MAIN, MOD_DISCORD), true, key(ALICE_ALT, MOD_DISCORD), false),
-            state(COMMUNITY));
+    @Test
+    void unlinkedDiscordAccountLosesRole() {
+        assign(MOD, BOB);
+        recompute(BOB);
+        jdbc.update("DELETE FROM user_discord WHERE discord_user_id=?", BOB_ACCOUNT);
+        recompute(BOB);
+
+        assertEquals(Map.of(key(BOB_ACCOUNT, MOD_DISCORD), false), state(COMMUNITY));
     }
 
     @Test
