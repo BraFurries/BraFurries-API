@@ -18,11 +18,19 @@ public class RecruitmentObjectiveAutoProgression {
     private final RecruitmentObjectiveStageFinalizationService finalizer;
     private final boolean enabled;
 
+    RecruitmentObjectiveAutoProgression(
+        RecruitmentObjectiveStageFinalizationService finalizer,boolean enabled
+    ) {
+        this(finalizer,enabled,false);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     public RecruitmentObjectiveAutoProgression(
         RecruitmentObjectiveStageFinalizationService finalizer,
-        @Value("${app.recruitment.objective-auto.enabled:false}") boolean enabled
+        @Value("${app.recruitment.objective-auto.enabled:false}") boolean enabled,
+        @Value("${app.recruitment.auto-decision.enabled:false}") boolean autoDecision
     ) {
-        this.finalizer=finalizer;this.enabled=enabled;
+        this.finalizer=finalizer;this.enabled=enabled || autoDecision;
     }
 
     public void afterSubmission(Integer communityId,Long applicationId,Long stageId) {
@@ -30,7 +38,7 @@ public class RecruitmentObjectiveAutoProgression {
         try {
             finalizer.finalizeSystemStage(communityId,applicationId,stageId);
         } catch (ResponseStatusException expected) {
-            // Attempts remain, rejection, last stage or integrity block: a person decides.
+            // Attempts remain, intermediate band or integrity block: a person decides.
             log.debug("Objective stage left for review: {}",expected.getReason());
         } catch (RuntimeException failure) {
             log.warn("Automatic objective consolidation failed for application {} stage {}",

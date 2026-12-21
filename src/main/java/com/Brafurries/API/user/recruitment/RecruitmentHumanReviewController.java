@@ -57,7 +57,7 @@ public class RecruitmentHumanReviewController {
     }
 
     @GetMapping("/applications/{applicationId}/stages/{stageId}/assessments/form")
-    public RecruitmentFormDefinition assessmentForm(
+    public RecruitmentHumanReviewService.AssessmentFormView assessmentForm(
         Authentication auth, @PathVariable Integer communityId,
         @PathVariable Long applicationId, @PathVariable Long stageId
     ) {

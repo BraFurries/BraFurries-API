@@ -32,6 +32,7 @@ public class RecruitmentHumanReviewService {
     private final ObjectMapper mapper;
     private final RecruitmentStageDecisionRepository decisions;
     private final RecruitmentVoteLifecycle lifecycle;
+    private final RecruitmentAutomaticDecisionService automatic;
 
     public RecruitmentHumanReviewService(
         RecruitmentFeatureGate gate,
@@ -41,8 +42,10 @@ public class RecruitmentHumanReviewService {
         CommunityAuditLogRepository audits,
         ObjectMapper mapper,
         RecruitmentStageDecisionRepository decisions,
-        RecruitmentVoteLifecycle lifecycle
+        RecruitmentVoteLifecycle lifecycle,
+        RecruitmentAutomaticDecisionService automatic
     ) {
+        this.automatic = automatic;
         this.gate = gate;
         this.authz = authz;
         this.repository = repository;
@@ -55,7 +58,15 @@ public class RecruitmentHumanReviewService {
 
     public record AssignmentRequest(Integer userId, Integer roleId) {}
     public record AssessmentRequest(
-        BigDecimal score, String opinion, Map<String, JsonNode> staffAnswers
+        BigDecimal score, String opinion, Map<String, JsonNode> staffAnswers, String verdict
+    ) {
+        public AssessmentRequest(BigDecimal score, String opinion, Map<String, JsonNode> staffAnswers) {
+            this(score, opinion, staffAnswers, null);
+        }
+    }
+    /** Staff questions plus what each reviewer must provide: SCORE, VERDICT or NONE. */
+    public record AssessmentFormView(
+        List<RecruitmentFormDefinition.Question> questions, String decisionInput
     ) {}
     public record AssignmentReceipt(long id, long stageId, Integer userId, Integer roleId) {}
 
@@ -123,7 +134,7 @@ public class RecruitmentHumanReviewService {
      * answer keys and grading metadata from a malformed historical JSON document.
      */
     @Transactional(readOnly = true)
-    public RecruitmentFormDefinition assessmentForm(
+    public AssessmentFormView assessmentForm(
         Authentication auth, Integer communityId, Long applicationId, Long stageId
     ) {
         var actor = requireReviewer(auth, communityId);
@@ -142,8 +153,10 @@ public class RecruitmentHumanReviewService {
             || "AUTO_EVALUATION".equals(target.stageType())) {
             throw conflict("Esta etapa não está disponível para avaliação");
         }
+        String decisionInput = automatic.decisionInput(
+            communityId, target.stageId(), target.processVersionId());
         if (target.staffFormJson() == null) {
-            return new RecruitmentFormDefinition(List.of());
+            return new AssessmentFormView(List.of(), decisionInput);
         }
         try {
             var form = mapper.readValue(target.staffFormJson(), RecruitmentFormDefinition.class);
@@ -152,7 +165,7 @@ public class RecruitmentHumanReviewService {
                 q.id(), q.label(), q.type(), q.required(), q.options(), q.minValue(),
                 q.maxValue(), null, List.of()
             )).toList();
-            return new RecruitmentFormDefinition(safe);
+            return new AssessmentFormView(safe, decisionInput);
         } catch (JsonProcessingException invalid) {
             throw new IllegalStateException("Formulário de Staff persistido inválido", invalid);
         }
@@ -216,7 +229,15 @@ public class RecruitmentHumanReviewService {
                 answerValidator.validate(definition, answers);
             }
         }
-        if (score == null && opinion == null && answers.isEmpty()) {
+        String verdict = request.verdict() == null || request.verdict().isBlank()
+            ? null : request.verdict().strip();
+        if (verdict != null && !List.of("APPROVE", "REJECT").contains(verdict)) {
+            throw invalid("Parecer deve indicar aprovar ou reprovar");
+        }
+        String missingInput = automatic.missingInput(
+            communityId, stageId, target.processVersionId(), score, verdict);
+        if (missingInput != null) throw invalid(missingInput);
+        if (score == null && opinion == null && answers.isEmpty() && verdict == null) {
             throw invalid("Informe nota, parecer ou avaliação");
         }
         final String answersJson;
@@ -227,7 +248,8 @@ public class RecruitmentHumanReviewService {
         }
         try {
             repository.submit(
-                communityId, applicationId, stageId, reviewerId, score, opinion, answersJson
+                communityId, applicationId, stageId, reviewerId, score, opinion, answersJson,
+                verdict
             );
         } catch (DataIntegrityViolationException duplicate) {
             throw conflict("Esta etapa já foi avaliada por você");
@@ -236,6 +258,7 @@ public class RecruitmentHumanReviewService {
             "RECRUITMENT_APPLICATION_STAGE", applicationId + ":" + stageId);
         // A late assessment can satisfy the minimum after the ballots already decided.
         lifecycle.closeIfDefinitive(communityId, applicationId, stageId);
+        automatic.afterAssessment(communityId, applicationId, stageId);
         return repository.ownAssessment(communityId, applicationId, stageId, reviewerId);
     }
 

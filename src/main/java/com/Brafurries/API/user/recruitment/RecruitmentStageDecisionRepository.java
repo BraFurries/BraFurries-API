@@ -77,6 +77,26 @@ public class RecruitmentStageDecisionRepository {
         return items.isEmpty()? null:items.get(0);
     }
 
+    /** Reviewer input used by automatic decisions, read under the application lock. */
+    List<RecruitmentAutomaticDecision.Signal> assessmentSignals(
+        Integer communityId,long applicationId,long stageId
+    ) {
+        return jdbc.query(
+            "SELECT score,verdict FROM recruitment_stage_assessments "
+                + "WHERE community_id=? AND application_id=? AND stage_id=? FOR UPDATE",
+            (rs,n)->new RecruitmentAutomaticDecision.Signal(rs.getBigDecimal(1),rs.getString(2)),
+            communityId,applicationId,stageId
+        );
+    }
+
+    /** System-authored decision from reviewer input; source is fixed by the rule, never by a caller. */
+    long insertSystemReviewDecision(Integer communityId,long applicationId,long stageId,
+        String outcome,String reason,String source) {
+        if(!List.of("SCORE_THRESHOLD","REVIEWER_VERDICT","REVIEWER_QUORUM").contains(source))
+            throw new IllegalArgumentException("Origem automática de parecer inválida");
+        return insertSystemDecision(communityId,applicationId,stageId,outcome,reason,source,null);
+    }
+
     public int assessmentCount(Integer communityId, long applicationId, long stageId) {
         Integer count = jdbc.queryForObject(
             "SELECT COUNT(*) FROM recruitment_stage_assessments "

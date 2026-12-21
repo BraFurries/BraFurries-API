@@ -109,7 +109,8 @@ A prova usa `candidateForm` e precisa ter ao menos uma pergunta. Só perguntas o
 
 | Campo | Regra |
 |---|---|
-| `passingPercentage` | Nota de corte de 1 a 100, com até 2 casas decimais |
+| `passingPercentage` | Nota de corte de 1 a 100, com até 2 casas decimais. Abaixo dela a etapa reprova automaticamente |
+| `autoApprovePercentage` | Opcional: nota a partir da qual a aprovação é automática, maior que a de corte e até 100. Sem ele, a nota de corte aprova e reprova (corte rígido). Com ele, notas entre as duas esperam a decisão de uma pessoa |
 | `resultStrategy` | `BEST` (melhor tentativa) ou `LAST` (última tentativa) |
 | `scoreVisibility` | `PRIVATE` (padrão), `AFTER_SUBMISSION` ou `AT_TIME` |
 | `scoreReleaseAt` | Obrigatório só com `AT_TIME`: data e hora de liberação da nota |
@@ -127,6 +128,12 @@ A prova usa `candidateForm` e precisa ter ao menos uma pergunta. Só perguntas o
 | `minimumAssessments` | De 1 a 20 |
 | `minimumVotes` | Só com `AUTOMATIC_VOTE`: de 2 a 20 |
 | `tiePolicy` | Só com `AUTOMATIC_VOTE`: `REJECT_ON_TIE` ou `MANAGER_OVERRIDE` |
+
+| `automatic` | `true` faz o sistema decidir a etapa a partir dos pareceres dos avaliadores, sem votação. Não combina com `AUTOMATIC_VOTE` |
+| `scoreRejectBelow` | Só com `automatic`: média das notas abaixo desta reprova automaticamente (0 a 100) |
+| `scoreApproveFrom` | Só com `automatic`: média das notas igual ou acima desta aprova automaticamente. Use o mesmo valor de `scoreRejectBelow` para um corte rígido; com valor maior, a faixa entre os dois espera a decisão de uma pessoa |
+
+Com `automatic` e sem as notas de corte, cada avaliador informa aprovar ou reprovar: com um avaliador, a decisão dele vale; com vários, decide a maioria dos `minimumAssessments`. Empate e faixa intermediária sempre esperam uma pessoa decisora. Para exigir sempre uma decisão humana, deixe `automatic` fora. A aprovação ou reprovação automática nunca é publicada ao candidato: a publicação continua manual.
 
 `AUTOMATIC_VOTE` exige `reviewMode` `COLLECTIVE`. Sem `decisionPolicy`, a etapa usa o padrão (avaliação individual e decisão manual).
 

@@ -33,12 +33,14 @@ class RecruitmentHumanReviewServiceTest {
     @Mock CommunityAuditLogRepository audits;
     @Mock Authentication auth;
     RecruitmentHumanReviewService service;
+    RecruitmentAutomaticDecisionService automatic =
+        org.mockito.Mockito.mock(RecruitmentAutomaticDecisionService.class);
 
     @BeforeEach void setup() {
         service = new RecruitmentHumanReviewService(
             new RecruitmentFeatureGate(true, 11), authorization, repository,
             validator, audits, new ObjectMapper()
-        , org.mockito.Mockito.mock(RecruitmentStageDecisionRepository.class), org.mockito.Mockito.mock(RecruitmentVoteLifecycle.class));
+        , org.mockito.Mockito.mock(RecruitmentStageDecisionRepository.class), org.mockito.Mockito.mock(RecruitmentVoteLifecycle.class), automatic);
     }
 
     private CommunityAuthorizationService.CommunityAccessContext actor(int userId, boolean active) {
@@ -123,7 +125,7 @@ class RecruitmentHumanReviewServiceTest {
                 new RecruitmentHumanReviewService.AssessmentRequest(null,"Great",Map.of()))
         ).getStatusCode());
         verify(repository,never()).submit(anyInt(),anyLong(),anyLong(),
-            anyInt(),any(),any(),any());
+            anyInt(),any(),any(),any(),any());
     }
 
     @Test void broadCapabilityWithoutStageDesignationCannotAssess() {
@@ -135,7 +137,7 @@ class RecruitmentHumanReviewServiceTest {
         ).getStatusCode());
         verifyNoInteractions(audits);
         verify(repository,never()).submit(anyInt(),anyLong(),anyLong(),
-            anyInt(),any(),any(),any());
+            anyInt(),any(),any(),any(),any());
     }
 
     @Test void cannotAssessUnavailableStageOrAutoEvaluation() {
@@ -159,7 +161,8 @@ class RecruitmentHumanReviewServiceTest {
             new RecruitmentHumanReviewService.AssessmentRequest(
                 new BigDecimal("82.50"),"Parecer",Map.of()));
         assertEquals("Parecer",result.opinion());
-        verify(repository).submit(11,100L,501L,77,new BigDecimal("82.50"),"Parecer",null);
+        verify(repository).submit(11,100L,501L,77,new BigDecimal("82.50"),"Parecer",null,null);
+        verify(automatic).afterAssessment(11,100L,501L);
         verify(audits).save(org.mockito.ArgumentMatchers.argThat(
             (CommunityAuditLog log) ->
                 "RECRUITMENT_ASSESSMENT_SUBMITTED".equals(log.getAction())
@@ -176,7 +179,34 @@ class RecruitmentHumanReviewServiceTest {
                     new BigDecimal("101"),"No",Map.of()))
         ).getStatusCode());
         verify(repository,never()).submit(anyInt(),anyLong(),anyLong(),
-            anyInt(),any(),any(),any());
+            anyInt(),any(),any(),any(),any());
+    }
+
+    @Test void unknownVerdictRejected() {
+        reviewer(77);
+        when(repository.lockAssessmentTarget(11,100L,501L)).thenReturn(target(99,"AWAITING_REVIEW"));
+        when(repository.assignedToStage(11,501L,80L,77)).thenReturn(true);
+        assertEquals(HttpStatus.BAD_REQUEST, assertThrows(ResponseStatusException.class,
+            () -> service.assess(auth,11,100L,501L,
+                new RecruitmentHumanReviewService.AssessmentRequest(
+                    null,"Ok",Map.of(),"TALVEZ"))).getStatusCode());
+        verify(repository,never()).submit(anyInt(),anyLong(),anyLong(),
+            anyInt(),any(),any(),any(),any());
+    }
+
+    @Test void automaticRuleDemandsItsInputBeforeStoring() {
+        reviewer(77);
+        when(repository.lockAssessmentTarget(11,100L,501L)).thenReturn(target(99,"AWAITING_REVIEW"));
+        when(repository.assignedToStage(11,501L,80L,77)).thenReturn(true);
+        when(automatic.missingInput(11,501L,80L,null,null))
+            .thenReturn("Esta etapa decide por aprovação: informe aprovar ou reprovar");
+        assertEquals(HttpStatus.BAD_REQUEST, assertThrows(ResponseStatusException.class,
+            () -> service.assess(auth,11,100L,501L,
+                new RecruitmentHumanReviewService.AssessmentRequest(
+                    null,"Só parecer",Map.of()))).getStatusCode());
+        verify(repository,never()).submit(anyInt(),anyLong(),anyLong(),
+            anyInt(),any(),any(),any(),any());
+        verify(automatic,never()).afterAssessment(anyInt(),anyLong(),anyLong());
     }
 
     @Test void onlyOwnAssessmentIsReturnedWithCurrentDesignation() {

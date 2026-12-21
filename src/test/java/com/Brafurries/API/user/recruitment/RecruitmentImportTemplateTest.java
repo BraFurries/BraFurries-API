@@ -58,7 +58,8 @@ class RecruitmentImportTemplateTest {
         }
         for (String field : new String[] {"maxAttempts", "timeLimitSeconds", "hardDeadline", "deadlineAt",
             "maxFocusLosses", "blockCopy", "passingPercentage", "resultStrategy", "scoreVisibility",
-            "scoreReleaseAt", "reviewMode", "decisionMode", "minimumAssessments", "minimumVotes", "tiePolicy",
+            "scoreReleaseAt", "autoApprovePercentage", "automatic", "scoreRejectBelow",
+            "scoreApproveFrom", "reviewMode", "decisionMode", "minimumAssessments", "minimumVotes", "tiePolicy",
             "requiredRoleMode", "requiredRoles", "networkRequirements", "termsText"}) {
             assertTrue(guide.contains("`" + field + "`"), "guide misses field " + field);
         }

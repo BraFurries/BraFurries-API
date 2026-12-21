@@ -66,8 +66,13 @@ public final class RecruitmentImportDtos {
 
     public record GradeDocument(
         BigDecimal passingPercentage, String resultStrategy, String scoreVisibility,
-        Instant scoreReleaseAt
-    ) {}
+        Instant scoreReleaseAt, BigDecimal autoApprovePercentage
+    ) {
+        public GradeDocument(BigDecimal passingPercentage, String resultStrategy,
+                             String scoreVisibility, Instant scoreReleaseAt) {
+            this(passingPercentage, resultStrategy, scoreVisibility, scoreReleaseAt, null);
+        }
+    }
 
     public record ImportResult(
         ProcessResponse process, int stageCount, boolean readyToPublish, List<String> blockers

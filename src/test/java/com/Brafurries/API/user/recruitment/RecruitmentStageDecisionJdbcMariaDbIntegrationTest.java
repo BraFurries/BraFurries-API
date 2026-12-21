@@ -120,6 +120,19 @@ class RecruitmentStageDecisionJdbcMariaDbIntegrationTest {
             decisions.insertSystemVoteDecision(981002,985001,984001,"APPROVE",null,"VOTE_MAJORITY"));
     }
 
+    @Test void reviewerDrivenSystemDecisionsAreStoredWithTheirSource() {
+        assertNotNull(decisions.lockApplication(981001,985001L));
+        assertTrue(decisions.insertSystemReviewDecision(981001,985001,984001,
+            "REJECT","Média das notas 40,00 (2 pareceres) abaixo da nota de corte 60,00",
+            "SCORE_THRESHOLD")>0);
+        var decision=decisions.decision(981001,985001,984001);
+        assertEquals("SYSTEM",decision.decisionActorType());
+        assertEquals("SCORE_THRESHOLD",decision.decisionSource());
+        assertNull(decision.decidedByUserId());
+        assertThrows(IllegalArgumentException.class, () ->
+            decisions.insertSystemReviewDecision(981001,985001,984001,"APPROVE","x","MANUAL"));
+    }
+
     @Test void systemCannotOverrideTieOrApproveWithoutObjectiveEvidence() {
         assertThrows(IllegalArgumentException.class, () ->
             decisions.insertSystemVoteDecision(981001,985001,984001,"APPROVE",null,"VOTE_TIE_OVERRIDE"));

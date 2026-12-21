@@ -339,6 +339,14 @@ jobs:
           path: .ci/recruitment-decider-database
           persist-credentials: false
 
+      - name: Checkout pinned recruitment automatic decisions migration (read only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: a927f32aff3948a8abb6debc3eea304410378e9f
+          path: .ci/recruitment-auto-decision-database
+          persist-credentials: false
+
       - name: Verify recruitment drafts JDBC with canonical baseline plus additive migration
         env:
           BRF_RECRUITMENT_JDBC_INTEGRATION: "true"
@@ -434,6 +442,10 @@ jobs:
           test "$(git -C .ci/account-security-database rev-parse HEAD)" = "6edbbf57680ecc306152e27f5a8d41186f14d0fc"
           test -s "$account_security_migration"
           cat "$account_security_migration" >> src/test/resources/recruitment_schema.sql
+          test "$(git -C .ci/recruitment-auto-decision-database rev-parse HEAD)" = "a927f32aff3948a8abb6debc3eea304410378e9f"
+          auto_decision=".ci/recruitment-auto-decision-database/flyway/sql/versioned/V20261221_001__recruitment_automatic_stage_decisions.sql"
+          test -s "$auto_decision"
+          cat "$auto_decision" >> src/test/resources/recruitment_schema.sql
           ./mvnw -B -Dtest=CommunitySystemAuditJdbcMariaDbIntegrationTest,RecruitmentDraftJdbcMariaDbIntegrationTest,RecruitmentStageEditorJdbcMariaDbIntegrationTest,RecruitmentPublicationJdbcMariaDbIntegrationTest,RecruitmentCandidateJdbcMariaDbIntegrationTest,RecruitmentTrackingJdbcMariaDbIntegrationTest,RecruitmentHumanReviewJdbcMariaDbIntegrationTest,RecruitmentStageDecisionJdbcMariaDbIntegrationTest,RecruitmentDecisionPolicyJdbcMariaDbIntegrationTest,RecruitmentDecisionDeskJdbcMariaDbIntegrationTest,RecruitmentStageVotingJdbcMariaDbIntegrationTest,RecruitmentVoteRuntimeJdbcMariaDbIntegrationTest,RecruitmentCandidateAttemptJdbcMariaDbIntegrationTest,RecruitmentObjectiveGradeJdbcMariaDbIntegrationTest test
 
   # Preserve the protected branch's existing required check name.

@@ -70,7 +70,12 @@ public final class RecruitmentTrackingDtos {
      * content: ASSESSMENTS | WITHHELD_OWN_PENDING | RESTRICTED | NOT_CLOSED.
      */
     public record HistoryAssessment(int number, java.math.BigDecimal score, String opinion,
-        JsonNode staffAnswers, Instant submittedAt) {}
+        JsonNode staffAnswers, Instant submittedAt, String verdict) {
+        public HistoryAssessment(int number, java.math.BigDecimal score, String opinion,
+            JsonNode staffAnswers, Instant submittedAt) {
+            this(number, score, opinion, staffAnswers, submittedAt, null);
+        }
+    }
     /** Objective result only: never the questions, answers or answer key. */
     public record HistoryExamResult(int earnedPoints, int possiblePoints,
         int correctQuestions, int totalQuestions, boolean passed) {}

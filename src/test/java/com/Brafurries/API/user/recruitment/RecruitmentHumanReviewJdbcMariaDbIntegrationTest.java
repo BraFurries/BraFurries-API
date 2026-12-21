@@ -156,6 +156,13 @@ class RecruitmentHumanReviewJdbcMariaDbIntegrationTest {
         );
     }
 
+    @Test void reviewerVerdictIsStoredAndOnlyApproveOrRejectAccepted() {
+        repository.submit(981001,985001,984001,981002,null,"Aprovo",null,"APPROVE");
+        assertEquals("APPROVE",repository.ownAssessment(981001,985001,984001,981002).verdict());
+        assertThrows(DataIntegrityViolationException.class, () ->
+            repository.submit(981001,985001,984001,981003,null,"Talvez",null,"MAYBE"));
+    }
+
     @Test void humanAssessmentsAreIndividualAndUniqueForStage() {
         var target = repository.lockAssessmentTarget(981001,985001L,984001L);
         assertNotNull(target);
@@ -171,6 +178,7 @@ class RecruitmentHumanReviewJdbcMariaDbIntegrationTest {
         assertNotNull(own);
         assertEquals(new BigDecimal("81.50"), own.score());
         assertEquals("clear",own.staffAnswers().get("communication").asText());
+        assertNull(repository.ownAssessment(981001,985001,984001,981002).verdict());
         assertNull(repository.ownAssessment(981001,985001,984001,981003));
         assertNull(repository.ownAssessment(981002,985001,984001,981002));
         assertThrows(DataIntegrityViolationException.class, () ->

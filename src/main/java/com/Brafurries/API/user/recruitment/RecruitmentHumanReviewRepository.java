@@ -56,8 +56,15 @@ public class RecruitmentHumanReviewRepository {
     ) {}
     public record Assessment(
         long id, long applicationId, long stageId, int evaluatorUserId,
-        BigDecimal score, String opinion, JsonNode staffAnswers, Instant submittedAt
-    ) {}
+        BigDecimal score, String opinion, JsonNode staffAnswers, Instant submittedAt,
+        String verdict
+    ) {
+        public Assessment(long id, long applicationId, long stageId, int evaluatorUserId,
+            BigDecimal score, String opinion, JsonNode staffAnswers, Instant submittedAt) {
+            this(id, applicationId, stageId, evaluatorUserId, score, opinion, staffAnswers,
+                submittedAt, null);
+        }
+    }
 
     public StageIdentity stage(Integer communityId, Long stageId) {
         var items = jdbc.query(
@@ -194,12 +201,20 @@ public class RecruitmentHumanReviewRepository {
         Integer communityId, long applicationId, long stageId, Integer reviewerId,
         BigDecimal score, String opinion, String staffAnswersJson
     ) {
+        return submit(communityId, applicationId, stageId, reviewerId, score, opinion,
+            staffAnswersJson, null);
+    }
+
+    public long submit(
+        Integer communityId, long applicationId, long stageId, Integer reviewerId,
+        BigDecimal score, String opinion, String staffAnswersJson, String verdict
+    ) {
         var key = new GeneratedKeyHolder();
         jdbc.update(conn -> {
             var statement = conn.prepareStatement(
                 "INSERT INTO recruitment_stage_assessments "
                     + "(community_id,application_id,stage_id,evaluator_user_id,"
-                    + "score,opinion,staff_answers_json) VALUES (?,?,?,?,?,?,?)",
+                    + "score,opinion,staff_answers_json,verdict) VALUES (?,?,?,?,?,?,?,?)",
                 Statement.RETURN_GENERATED_KEYS
             );
             statement.setInt(1, communityId);
@@ -209,6 +224,7 @@ public class RecruitmentHumanReviewRepository {
             statement.setBigDecimal(5, score);
             statement.setString(6, opinion);
             statement.setString(7, staffAnswersJson);
+            statement.setString(8, verdict);
             return statement;
         }, key);
         if (key.getKey() == null) throw new IllegalStateException("Parecer sem ID");
@@ -221,13 +237,14 @@ public class RecruitmentHumanReviewRepository {
     ) {
         var items = jdbc.query(
             "SELECT id,application_id,stage_id,evaluator_user_id,score,opinion,"
-                + "staff_answers_json,submitted_at FROM recruitment_stage_assessments "
+                + "staff_answers_json,submitted_at,verdict FROM recruitment_stage_assessments "
                 + "WHERE community_id=? AND application_id=? AND stage_id=? "
                 + "AND evaluator_user_id=?",
             (rs, row) -> new Assessment(
                 rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getInt(4),
                 rs.getBigDecimal(5), rs.getString(6), parse(rs.getString(7)),
-                rs.getObject(8, LocalDateTime.class).toInstant(ZoneOffset.UTC)
+                rs.getObject(8, LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                rs.getString(9)
             ), communityId, applicationId, stageId, reviewerId
         );
         return items.isEmpty() ? null : items.get(0);

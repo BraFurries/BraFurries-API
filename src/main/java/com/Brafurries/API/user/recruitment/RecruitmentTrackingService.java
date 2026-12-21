@@ -171,7 +171,7 @@ public class RecruitmentTrackingService {
                 for (int i = 0; i < rows.size(); i++) {
                     var row = rows.get(i);
                     numbered.add(new HistoryAssessment(i + 1, row.score(), row.opinion(),
-                        parseNode(row.staffAnswersJson()), row.submittedAt()));
+                        parseNode(row.staffAnswersJson()), row.submittedAt(), row.verdict()));
                 }
                 assessments = List.copyOf(numbered);
                 if (!assessments.isEmpty()) questions = answerQuestions(json, stage.staffFormJson());

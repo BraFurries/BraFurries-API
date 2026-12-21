@@ -1,23 +1,47 @@
 package com.Brafurries.API.user.recruitment;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import java.math.BigDecimal;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Stage-local, frozen policy. Legacy three-field JSON remains MANUAL/INDIVIDUAL compatible. */
+/**
+ * Stage-local, frozen policy. Legacy three-field JSON remains MANUAL/INDIVIDUAL compatible.
+ *
+ * {@code automatic} (absent = false) lets the system decide from the reviewers' input:
+ * with a score rule, the mean score against the cut-offs; without one, the reviewers'
+ * APPROVE/REJECT verdicts by quorum. A case the rule cannot settle (tie, intermediate
+ * band) always waits for a decider. Not combinable with AUTOMATIC_VOTE.
+ */
 public record RecruitmentDecisionPolicy(
     ReviewMode reviewMode, DecisionMode decisionMode, Integer minimumAssessments,
-    Integer minimumVotes, TiePolicy tiePolicy
+    Integer minimumVotes, TiePolicy tiePolicy,
+    Boolean automatic, BigDecimal scoreRejectBelow, BigDecimal scoreApproveFrom
 ) {
     public enum ReviewMode { INDIVIDUAL, COLLECTIVE }
     public enum DecisionMode { MANUAL, AUTOMATIC_VOTE }
     public enum TiePolicy { REJECT_ON_TIE, MANAGER_OVERRIDE }
 
     public RecruitmentDecisionPolicy(
+        ReviewMode reviewMode,DecisionMode decisionMode,Integer minimumAssessments,
+        Integer minimumVotes,TiePolicy tiePolicy
+    ) {
+        this(reviewMode,decisionMode,minimumAssessments,minimumVotes,tiePolicy,null,null,null);
+    }
+
+    public RecruitmentDecisionPolicy(
         ReviewMode reviewMode,DecisionMode decisionMode,Integer minimumAssessments
     ) {
         this(reviewMode,decisionMode,minimumAssessments,null,null);
+    }
+
+    public boolean runsAutomatically() {
+        return Boolean.TRUE.equals(automatic);
+    }
+
+    public boolean scoreBased() {
+        return scoreRejectBelow!=null && scoreApproveFrom!=null;
     }
 
     public static RecruitmentDecisionPolicy legacyDefault() {
@@ -62,6 +86,21 @@ public record RecruitmentDecisionPolicy(
                 throw bad("Votação exige quórum de 2 a 20 votos e regra explícita para empate");
         } else if (policy.minimumVotes()!=null || policy.tiePolicy()!=null) {
             throw bad("Votos e desempate só podem ser configurados em votação automática");
+        }
+        boolean rule=policy.scoreRejectBelow()!=null || policy.scoreApproveFrom()!=null;
+        if (policy.runsAutomatically()) {
+            if (policy.decisionMode()==DecisionMode.AUTOMATIC_VOTE)
+                throw bad("Decisão automática por parecer não combina com votação automática");
+            if (rule) {
+                var low=policy.scoreRejectBelow();var high=policy.scoreApproveFrom();
+                if (low==null || high==null || low.scale()>2 || high.scale()>2 ||
+                    low.signum()<0 || high.compareTo(new BigDecimal("100"))>0 ||
+                    low.compareTo(high)>0)
+                    throw bad("Notas de corte inválidas: use 0 a 100, com a de reprovação "
+                        +"menor ou igual à de aprovação");
+            }
+        } else if (rule) {
+            throw bad("Notas de corte só podem ser usadas com decisão automática");
         }
         return policy;
     }

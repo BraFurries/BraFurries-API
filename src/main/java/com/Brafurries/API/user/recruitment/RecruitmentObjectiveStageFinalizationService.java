@@ -52,22 +52,31 @@ public class RecruitmentObjectiveStageFinalizationService {
         String applicationStatus,Long nextStageId,String nextStageStatus
     ) {}
 
+    /** Only for a score in the intermediate band: the decider's own call. */
+    public record Choice(String outcome,String reason) {}
+
     @Transactional
     public Finalization finalizeStage(Authentication auth,Integer communityId,
         Long applicationId,Long stageId) {
+        return finalizeStage(auth,communityId,applicationId,stageId,null);
+    }
+
+    @Transactional
+    public Finalization finalizeStage(Authentication auth,Integer communityId,
+        Long applicationId,Long stageId,Choice choice) {
         var actor=authority.require(auth,communityId,stageId);
-        return consolidate(actor,communityId,applicationId,stageId);
+        return consolidate(actor,communityId,applicationId,stageId,choice);
     }
 
     /** Internal entry point only. No scheduler or HTTP caller is enabled here. */
     @Transactional
     public Finalization finalizeSystemStage(Integer communityId,Long applicationId,Long stageId) {
         gate.requireEnabledFor(communityId);
-        return consolidate(null,communityId,applicationId,stageId);
+        return consolidate(null,communityId,applicationId,stageId,null);
     }
 
     private Finalization consolidate(CommunityAuthorizationService.CommunityAccessContext actor,
-        Integer communityId,Long applicationId,Long stageId) {
+        Integer communityId,Long applicationId,Long stageId,Choice choice) {
         boolean system=actor==null;
         if(applicationId==null || applicationId<=0 || stageId==null || stageId<=0)
             throw bad("Candidatura e etapa obrigatórias");
@@ -124,10 +133,8 @@ public class RecruitmentObjectiveStageFinalizationService {
 
         if(system && integrityBlocked)
             throw conflict("Bloqueio de integridade exige análise humana");
-        // Until final-decision policy is implemented, automation must not
-        // conclude a candidature, including rejection at intermediate stages.
-        if(system && currentIndex==stages.size()-1)
-            throw conflict("Última etapa exige consolidação humana");
+        // Automatic rejection and last-stage conclusion are allowed: the candidate
+        // only sees any result after the separate, manual publication.
 
         List<Grade> scores=grades.gradesLocked(communityId,applicationId,stageId);
         // Submitted-but-ungraded rows are a data consistency blocker, never a zero.
@@ -137,21 +144,45 @@ public class RecruitmentObjectiveStageFinalizationService {
         // grades. The manager explicitly finalizes; result is never published here.
         var selected=integrityBlocked ? null : RecruitmentObjectiveGradeSelector.select(
             scores,scoringPolicy.resultStrategy());
-        String outcome=selected!=null && selected.passed() ? "APPROVE":"REJECT";
-        if(system && "REJECT".equals(outcome))
-            throw conflict("Encerramento da candidatura exige análise humana");
         Long selectedId=selected==null?null:selected.attemptId();
         BigDecimal selectedPercentage=selected==null?null:
             BigDecimal.valueOf(selected.earnedPoints()).multiply(BigDecimal.valueOf(100))
                 .divide(BigDecimal.valueOf(selected.possiblePoints()),4,
                     java.math.RoundingMode.HALF_UP);
-        String reason=integrityBlocked
-            ? "Prova bloqueada após alcançar limite configurado de saídas da tela"
-            : selected==null
-            ? "Prova objetiva sem tentativa enviada válida após encerramento das oportunidades"
-            : "Nota objetiva da tentativa "+selectedId+": "+selected.earnedPoints()
+        String outcome;
+        String reason;
+        if(integrityBlocked || selected==null) {
+            if(system) throw conflict("Prova sem nota válida exige análise humana");
+            outcome="REJECT";
+            reason=integrityBlocked
+                ? "Prova bloqueada após alcançar limite configurado de saídas da tela"
+                : "Prova objetiva sem tentativa enviada válida após encerramento das oportunidades";
+        } else {
+            String detail="; tentativa "+selectedId+": "+selected.earnedPoints()
                 +"/"+selected.possiblePoints()+" pontos; política "
-                +scoringPolicy.resultStrategy()+"; corte "+scoringPolicy.passingPercentage()+"%";
+                +scoringPolicy.resultStrategy();
+            var band=RecruitmentAutomaticDecision.evaluateExam(selected.earnedPoints(),
+                selected.possiblePoints(),scoringPolicy.passingPercentage(),
+                scoringPolicy.autoApprovePercentage());
+            if(band!=null) {
+                if(choice!=null && choice.outcome()!=null && !band.outcome().equals(choice.outcome()))
+                    throw conflict("A nota já determina o resultado desta etapa");
+                outcome=band.outcome();
+                reason=band.reason()+detail;
+            } else {
+                // Intermediate band: only a person may decide, approving or rejecting.
+                if(system) throw conflict("Nota na faixa intermediária exige decisão de um decisor");
+                if(choice==null || !List.of("APPROVE","REJECT").contains(choice.outcome()))
+                    throw conflict("Nota na faixa intermediária: informe aprovar ou reprovar");
+                String why=choice.reason()==null ? null : choice.reason().strip();
+                if("REJECT".equals(choice.outcome()) && (why==null || why.length()<10))
+                    throw bad("Reprovação exige justificativa de pelo menos 10 caracteres");
+                if(why!=null && why.length()>1500) throw bad("Justificativa muito longa");
+                outcome=choice.outcome();
+                reason="Faixa intermediária decidida por pessoa"+detail
+                    +(why==null ? "" : ". "+why);
+            }
+        }
         try {
             if(system)
                 decisions.insertSystemObjectiveDecision(communityId,applicationId,stageId,
