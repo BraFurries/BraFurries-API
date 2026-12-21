@@ -71,6 +71,28 @@ public class CoddyGuildManagementClient {
         }
     }
 
+    /** Read-only: Discord user IDs currently holding a role (full member cache, fail-closed). */
+    public JsonNode roleHolders(String guildId, Long discordUserId, String roleId) {
+        try {
+            JsonNode response = operationRestClient.get()
+                .uri(
+                    baseUrl + "/guilds/{guildId}/roles/{roleId}/holders/{discordUserId}",
+                    guildId, roleId, discordUserId
+                )
+                .headers(this::authorize)
+                .retrieve()
+                .body(JsonNode.class);
+            if (response == null) throw unavailable();
+            return response;
+        } catch (HttpClientErrorException.Forbidden ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Sem permissão para gerenciar este servidor");
+        } catch (HttpClientErrorException.NotFound ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Servidor ou cargo não encontrado no Coddy");
+        } catch (RestClientException ex) {
+            throw unavailable();
+        }
+    }
+
     /** Read-only preflight. The runtime also checks the actor's administrator
      * permission, current role hierarchy, and full Discord member cache. */
     public JsonNode bulkRolePreview(String guildId, Long discordUserId, String roleId) {

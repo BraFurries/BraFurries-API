@@ -39,6 +39,7 @@ class CommunityTeamRoleServiceTest {
     @Mock CommunityTeamRoleAssignmentRepository assignments;
     @Mock CommunityAuthorizationService communityAuthorization;
     @Mock CommunityAuditLogRepository auditRepository;
+    @Mock TeamRoleDiscordSyncService discordSync;
     @Mock Authentication auth;
     private CommunityTeamRoleService service;
     private Community community;
@@ -52,7 +53,8 @@ class CommunityTeamRoleServiceTest {
             demandRoles,
             assignments,
             communityAuthorization,
-            auditRepository
+            auditRepository,
+            discordSync
         );
         CommunityDiscord discord = new CommunityDiscord(); discord.setCommunity(community);
         lenient().when(communities.findByGuildId(10L)).thenReturn(Optional.of(discord));

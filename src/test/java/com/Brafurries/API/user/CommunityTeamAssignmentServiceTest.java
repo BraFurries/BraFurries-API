@@ -45,6 +45,7 @@ class CommunityTeamAssignmentServiceTest {
     @Mock CommunityMemberService memberService;
     @Mock CommunityAuthorizationService communityAuthorization;
     @Mock CommunityAuditLogRepository auditRepository;
+    @Mock TeamRoleDiscordSyncService discordSync;
     @Mock Authentication auth;
 
     private CommunityTeamAssignmentService service;
@@ -64,7 +65,8 @@ class CommunityTeamAssignmentServiceTest {
             users,
             memberService,
             communityAuthorization,
-            auditRepository
+            auditRepository,
+            discordSync
         );
 
         CommunityDiscord discord = new CommunityDiscord();
@@ -103,6 +105,11 @@ class CommunityTeamAssignmentServiceTest {
         verify(communityAuthorization).requireTeamTarget(
             auth, 1, CommunityCapability.TEAM_ASSIGN_MEMBERS, 3
         );
+        // Member lock is taken before the insert; linked Discord roles follow the assignment.
+        var order = inOrder(discordSync, assignments);
+        order.verify(discordSync).lockMember(1, 7);
+        order.verify(assignments).insertIfAbsent(1, 3, 7);
+        order.verify(discordSync).recomputeUsers(1, List.of(7));
     }
 
     @Test
@@ -117,6 +124,10 @@ class CommunityTeamAssignmentServiceTest {
         assertEquals(3, response.roleId());
         assertEquals(7, response.userId());
         verify(assignments, never()).insertIfAbsent(anyInt(), anyInt(), anyInt());
+        // Authority is still checked; nothing is locked or recomputed for an existing assignment.
+        verify(discordSync).requireSensitiveAuthority(any(), eq(3));
+        verify(discordSync, never()).lockMember(anyInt(), anyInt());
+        verify(discordSync, never()).recomputeUsers(anyInt(), anyCollection());
     }
 
     @Test
@@ -561,6 +572,12 @@ class CommunityTeamAssignmentServiceTest {
         verify(auditRepository, times(1)).save(argThat(entry ->
             "TEAM_MEMBER_REMOVED".equals(entry.getAction())
         ));
+        // Only an effective removal flushes and recomputes linked Discord roles.
+        verify(discordSync, times(2)).lockMember(1, 7);
+        var order = inOrder(assignments, discordSync);
+        order.verify(assignments).flush();
+        order.verify(discordSync).recomputeUsers(1, List.of(7));
+        verify(discordSync, times(1)).recomputeUsers(anyInt(), anyCollection());
     }
 
     @Test
