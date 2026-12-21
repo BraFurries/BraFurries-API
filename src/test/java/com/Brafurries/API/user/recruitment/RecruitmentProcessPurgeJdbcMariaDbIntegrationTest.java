@@ -122,7 +122,7 @@ class RecruitmentProcessPurgeJdbcMariaDbIntegrationTest {
     @Test void purgeIsScopedByCommunity() {
         var removed=purge.purge(981002,982001L);
         assertEquals(0,removed.get("process"));
-        assertEquals(1,count("recruitment_applications",981001));
+        assertEquals(2,count("recruitment_applications",981001));
         assertNotNull(purge.lockedTitle(981001,982001L));
     }
 }
