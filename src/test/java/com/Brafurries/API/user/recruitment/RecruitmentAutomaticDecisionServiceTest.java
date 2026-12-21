@@ -37,6 +37,7 @@ class RecruitmentAutomaticDecisionServiceTest {
             new Stage(NEXT,2,"HUMAN_EVALUATION","PENDING",null)));
         when(decisions.complete(11,APPLICATION,STAGE)).thenReturn(true);
         when(decisions.advance(11,APPLICATION,NEXT,"AWAITING_REVIEW")).thenReturn(true);
+        when(decisions.setApplicationStatus(11,APPLICATION,"AWAITING_PUBLICATION")).thenReturn(true);
         when(audits.insertSystemEvent(anyInt(),anyString(),anyString(),anyString())).thenReturn(1);
     }
 
