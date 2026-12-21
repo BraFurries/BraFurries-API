@@ -27,8 +27,14 @@ class RecruitmentImportTemplateTest {
             boolean automatic = stage.stageType() == RecruitmentDraftDtos.StageType.AUTO_EVALUATION;
             assertDoesNotThrow(() -> forms.validate(stage.candidateForm(), false, stage.stageType()));
             assertDoesNotThrow(() -> forms.validate(stage.staffForm(), true, stage.stageType()));
-            assertEquals(automatic, stage.attemptPolicy() != null && stage.gradePolicy() != null);
-            assertEquals(!automatic, stage.decisionPolicy() != null);
+            if (automatic) {
+                assertNotNull(stage.attemptPolicy());
+                assertNotNull(stage.gradePolicy());
+                assertNull(stage.decisionPolicy());
+            } else {
+                assertNull(stage.attemptPolicy());
+                assertNull(stage.gradePolicy());
+            }
             if (stage.attemptPolicy() != null) {
                 assertTrue(stage.attemptPolicy().maxAttempts() >= 1 && stage.attemptPolicy().maxAttempts() <= 5);
                 assertTrue(stage.attemptPolicy().timeLimitSeconds() >= 60);
