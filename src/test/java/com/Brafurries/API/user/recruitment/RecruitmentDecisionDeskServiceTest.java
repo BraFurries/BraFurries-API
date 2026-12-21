@@ -168,4 +168,62 @@ class RecruitmentDecisionDeskServiceTest {
         verify(audits).save(org.mockito.ArgumentMatchers.argThat(
             (CommunityAuditLog log)->"RECRUITMENT_MANAGER_EVIDENCE_VIEWED".equals(log.getAction())));
     }
+
+    @Test void publishingExposesTheRecordedOutcomeAndAudits() {
+        manager(77,true);
+        when(repository.application(11,70L,100L)).thenReturn(candidate);
+        when(repository.lockedStatus(11,70L,100L)).thenReturn("AWAITING_PUBLICATION");
+        when(repository.closingOutcome(11,100L)).thenReturn("REJECT");
+        when(repository.publishResult(11,100L,"REJECTED")).thenReturn(true);
+        var result=service.publishResult(auth,11,70L,100L);
+        assertEquals("REJECTED",result.status());
+        verify(audits).save(argThat(a->"RECRUITMENT_RESULT_PUBLISHED".equals(a.getAction())
+            && "100:REJECTED".equals(a.getTargetId())));
+    }
+
+    @Test void publishingApprovesWhenTheLastDecisionApproves() {
+        manager(77,true);
+        when(repository.application(11,70L,100L)).thenReturn(candidate);
+        when(repository.lockedStatus(11,70L,100L)).thenReturn("AWAITING_PUBLICATION");
+        when(repository.closingOutcome(11,100L)).thenReturn("APPROVE");
+        when(repository.publishResult(11,100L,"APPROVED")).thenReturn(true);
+        assertEquals("APPROVED",service.publishResult(auth,11,70L,100L).status());
+    }
+
+    @Test void onlyAnApplicationAwaitingPublicationCanBePublished() {
+        manager(77,true);
+        when(repository.application(11,70L,100L)).thenReturn(candidate);
+        when(repository.lockedStatus(11,70L,100L)).thenReturn("APPROVED");
+        assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,
+            ()->service.publishResult(auth,11,70L,100L)).getStatusCode());
+        verify(repository,never()).publishResult(anyInt(),anyLong(),anyString());
+        verifyNoInteractions(audits);
+    }
+
+    @Test void publishingWithoutARecordedDecisionIsRefused() {
+        manager(77,true);
+        when(repository.application(11,70L,100L)).thenReturn(candidate);
+        when(repository.lockedStatus(11,70L,100L)).thenReturn("AWAITING_PUBLICATION");
+        when(repository.closingOutcome(11,100L)).thenReturn(null);
+        assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,
+            ()->service.publishResult(auth,11,70L,100L)).getStatusCode());
+        verifyNoInteractions(audits);
+    }
+
+    @Test void aManagerCannotPublishTheirOwnApplication() {
+        manager(99,true);
+        when(repository.application(11,70L,100L)).thenReturn(candidate);
+        assertEquals(HttpStatus.FORBIDDEN,assertThrows(ResponseStatusException.class,
+            ()->service.publishResult(auth,11,70L,100L)).getStatusCode());
+        verify(repository,never()).publishResult(anyInt(),anyLong(),anyString());
+    }
+
+    @Test void publishingRequiresTheManagerCapability() {
+        when(authorization.requireCapability(auth,11,
+            CommunityCapability.RECRUITMENT_MANAGE_PROCESSES))
+            .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
+        assertEquals(HttpStatus.FORBIDDEN,assertThrows(ResponseStatusException.class,
+            ()->service.publishResult(auth,11,70L,100L)).getStatusCode());
+        verifyNoInteractions(repository,audits);
+    }
 }

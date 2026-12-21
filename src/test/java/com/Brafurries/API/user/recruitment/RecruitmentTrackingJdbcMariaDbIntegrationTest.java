@@ -107,6 +107,13 @@ class RecruitmentTrackingJdbcMariaDbIntegrationTest {
         assertNotNull(mine.get(0).submittedAt());
         assertEquals("RECEIVED",tracking.ownById(981001,981001,applicationId).publicStatus());
 
+        jdbc.update("UPDATE recruitment_applications SET status='REJECTED' "
+            + "WHERE community_id=981001 AND id=?",applicationId);
+        assertEquals("REJECTED",tracking.ownById(981001,981001,applicationId).publicStatus());
+        jdbc.update("UPDATE recruitment_applications SET status='APPROVED' "
+            + "WHERE community_id=981001 AND id=?",applicationId);
+        assertEquals("APPROVED",tracking.own(981001,981001,null).get(0).publicStatus());
+
         assertNull(tracking.ownById(981001,981002,applicationId));
         assertNull(tracking.ownById(981002,981001,applicationId));
         assertEquals(0,tracking.own(981002,981001,null).size());

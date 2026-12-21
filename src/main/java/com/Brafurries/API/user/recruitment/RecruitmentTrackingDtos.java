@@ -6,8 +6,8 @@ import java.util.List;
 
 /**
  * Separate projections intentionally: a submitted application is not a published
- * decision. In V1 all own applications report RECEIVED until publication of
- * results is implemented with explicit release authorization.
+ * decision. Own applications report RECEIVED until a manager publishes the result
+ * (APPROVED or REJECTED); internal states and decisions are never exposed.
  */
 public final class RecruitmentTrackingDtos {
     private RecruitmentTrackingDtos() {}
