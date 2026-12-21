@@ -621,7 +621,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: BraFurries/BraFurries-Database
-          ref: 9e31e60413d533154aa237a5c72c20b0fc0f317b # Database team-role Discord sync migration reviewed SHA
+          ref: e6ef67b8962a5c9ba395011446ba278c111ef1ce # Database main after #108 (002 + 003)
           path: .ci/team-role-discord-db
           persist-credentials: false
 
@@ -636,7 +636,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C .ci/team-role-discord-db rev-parse HEAD)" = "9e31e60413d533154aa237a5c72c20b0fc0f317b"
+          test "$(git -C .ci/team-role-discord-db rev-parse HEAD)" = "e6ef67b8962a5c9ba395011446ba278c111ef1ce"
           db=".ci/team-role-discord-db/flyway/sql"
           base="$db/baseline/B20261020_001__adopt_production_schema.sql"
           test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
