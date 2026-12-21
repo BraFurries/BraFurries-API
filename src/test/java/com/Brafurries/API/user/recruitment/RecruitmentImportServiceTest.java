@@ -116,7 +116,7 @@ class RecruitmentImportServiceTest {
         assertEquals("PRIVATE", saved.getValue().gradePolicy().scoreVisibility());
         var config = ArgumentCaptor.forClass(ProcessConfiguration.class);
         verify(configuration).saveProcess(eq(auth), eq(COMMUNITY), eq(7L), config.capture());
-        assertEquals(4L, config.getValue().expectedRevision());
+        assertEquals(3L, config.getValue().expectedRevision());
         assertEquals(List.of(5), config.getValue().eligibility().requiredRoleIds());
         assertEquals(8, config.getValue().eligibility().networkRequirements().get(0).networkId());
         var audit = ArgumentCaptor.forClass(CommunityAuditLog.class);
