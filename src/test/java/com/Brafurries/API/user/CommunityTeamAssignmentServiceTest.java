@@ -124,7 +124,10 @@ class CommunityTeamAssignmentServiceTest {
         assertEquals(3, response.roleId());
         assertEquals(7, response.userId());
         verify(assignments, never()).insertIfAbsent(anyInt(), anyInt(), anyInt());
-        verifyNoInteractions(discordSync);
+        // Authority is still checked; nothing is locked or recomputed for an existing assignment.
+        verify(discordSync).requireSensitiveAuthority(any(), eq(3));
+        verify(discordSync, never()).lockMember(anyInt(), anyInt());
+        verify(discordSync, never()).recomputeUsers(anyInt(), anyCollection());
     }
 
     @Test
