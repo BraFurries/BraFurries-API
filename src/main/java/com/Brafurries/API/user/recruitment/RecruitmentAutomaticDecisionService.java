@@ -35,15 +35,24 @@ public class RecruitmentAutomaticDecisionService {
         this.json=json;this.enabled=enabled;
     }
 
+    /** What each reviewer must give for the stage rule: SCORE, VERDICT, or NONE (a decider decides). */
+    public String decisionInput(Integer communityId,long stageId,long versionId) {
+        if (!enabled) return "NONE";
+        var policy=RecruitmentDecisionPolicy.parse(json,
+            decisions.policyJson(communityId,stageId,versionId));
+        if (!policy.runsAutomatically()) return "NONE";
+        return policy.scoreBased() ? "SCORE" : "VERDICT";
+    }
+
     /** Message when the stage's automatic rule needs input the reviewer left out; null otherwise. */
     public String missingInput(Integer communityId,long stageId,long versionId,
         BigDecimal score,String verdict) {
-        if (!enabled) return null;
-        var policy=RecruitmentDecisionPolicy.parse(json,
-            decisions.policyJson(communityId,stageId,versionId));
-        if (!policy.runsAutomatically()) return null;
-        if (policy.scoreBased()) return score==null ? "Esta etapa decide pela nota: informe a nota" : null;
-        return verdict==null ? "Esta etapa decide por aprovação: informe aprovar ou reprovar" : null;
+        return switch (decisionInput(communityId,stageId,versionId)) {
+            case "SCORE" -> score==null ? "Esta etapa decide pela nota: informe a nota" : null;
+            case "VERDICT" -> verdict==null
+                ? "Esta etapa decide por aprovação: informe aprovar ou reprovar" : null;
+            default -> null;
+        };
     }
 
     /** Call after an assessment is stored, with the application already locked. */

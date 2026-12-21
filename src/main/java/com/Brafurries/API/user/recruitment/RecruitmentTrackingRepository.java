@@ -241,14 +241,19 @@ public class RecruitmentTrackingRepository {
     }
 
     public record HistoryAssessmentRow(java.math.BigDecimal score, String opinion,
-        String staffAnswersJson, Instant submittedAt) {}
+        String staffAnswersJson, Instant submittedAt, String verdict) {
+        public HistoryAssessmentRow(java.math.BigDecimal score, String opinion,
+            String staffAnswersJson, Instant submittedAt) {
+            this(score, opinion, staffAnswersJson, submittedAt, null);
+        }
+    }
 
     /** Closed stages only; the evaluator identity is deliberately not selected. */
     public List<HistoryAssessmentRow> closedAssessments(
         Integer communityId, Long applicationId, long versionId, long stageId
     ) {
         return jdbc.query(
-            "SELECT x.score,x.opinion,x.staff_answers_json,x.submitted_at "
+            "SELECT x.score,x.opinion,x.staff_answers_json,x.submitted_at,x.verdict "
                 + "FROM recruitment_stage_assessments x "
                 + "JOIN recruitment_application_stages ras ON ras.community_id=x.community_id "
                 + "AND ras.application_id=x.application_id AND ras.stage_id=x.stage_id "
@@ -256,7 +261,7 @@ public class RecruitmentTrackingRepository {
                 + "WHERE x.community_id=? AND x.application_id=? AND x.stage_id=? "
                 + "ORDER BY x.submitted_at,x.id LIMIT 20",
             (rs,row) -> new HistoryAssessmentRow(rs.getBigDecimal(1),rs.getString(2),rs.getString(3),
-                utc(rs.getObject(4, LocalDateTime.class))),
+                utc(rs.getObject(4, LocalDateTime.class)),rs.getString(5)),
             versionId, communityId, applicationId, stageId
         );
     }

@@ -64,6 +64,10 @@ public class RecruitmentHumanReviewService {
             this(score, opinion, staffAnswers, null);
         }
     }
+    /** Staff questions plus what each reviewer must provide: SCORE, VERDICT or NONE. */
+    public record AssessmentFormView(
+        List<RecruitmentFormDefinition.Question> questions, String decisionInput
+    ) {}
     public record AssignmentReceipt(long id, long stageId, Integer userId, Integer roleId) {}
 
     @Transactional(readOnly = true)
@@ -130,7 +134,7 @@ public class RecruitmentHumanReviewService {
      * answer keys and grading metadata from a malformed historical JSON document.
      */
     @Transactional(readOnly = true)
-    public RecruitmentFormDefinition assessmentForm(
+    public AssessmentFormView assessmentForm(
         Authentication auth, Integer communityId, Long applicationId, Long stageId
     ) {
         var actor = requireReviewer(auth, communityId);
@@ -149,8 +153,10 @@ public class RecruitmentHumanReviewService {
             || "AUTO_EVALUATION".equals(target.stageType())) {
             throw conflict("Esta etapa não está disponível para avaliação");
         }
+        String decisionInput = automatic.decisionInput(
+            communityId, target.stageId(), target.processVersionId());
         if (target.staffFormJson() == null) {
-            return new RecruitmentFormDefinition(List.of());
+            return new AssessmentFormView(List.of(), decisionInput);
         }
         try {
             var form = mapper.readValue(target.staffFormJson(), RecruitmentFormDefinition.class);
@@ -159,7 +165,7 @@ public class RecruitmentHumanReviewService {
                 q.id(), q.label(), q.type(), q.required(), q.options(), q.minValue(),
                 q.maxValue(), null, List.of()
             )).toList();
-            return new RecruitmentFormDefinition(safe);
+            return new AssessmentFormView(safe, decisionInput);
         } catch (JsonProcessingException invalid) {
             throw new IllegalStateException("Formulário de Staff persistido inválido", invalid);
         }
