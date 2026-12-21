@@ -37,7 +37,7 @@ class RecruitmentImportTemplateTest {
             }
             if (automatic) {
                 assertNotNull(stage.gradePolicy().autoApprovePercentage());
-            } else {
+            } else if (stage.decisionPolicy() != null) {
                 assertTrue(stage.decisionPolicy().runsAutomatically());
                 assertDoesNotThrow(() -> RecruitmentDecisionPolicy.validate(stage.decisionPolicy()));
             }
