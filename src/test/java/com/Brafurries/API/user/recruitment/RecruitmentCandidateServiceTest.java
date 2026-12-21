@@ -185,4 +185,13 @@ class RecruitmentCandidateServiceTest {
             .getStatusCode());
         verifyNoInteractions(candidateRepo,publicationRepo);
     }
+
+    @Test void closingEnrollmentNeedsThePublisherCapability() {
+        when(authorization.requireCapability(auth,11,
+            CommunityCapability.RECRUITMENT_PUBLISH_PROCESSES))
+            .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
+        assertEquals(HttpStatus.FORBIDDEN,assertThrows(ResponseStatusException.class,
+            ()->service.close(auth,11,70L)).getStatusCode());
+        verifyNoInteractions(candidateRepo,publicationRepo);
+    }
 }

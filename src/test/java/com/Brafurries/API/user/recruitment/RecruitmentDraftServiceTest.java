@@ -213,17 +213,120 @@ class RecruitmentDraftServiceTest {
         verifyNoInteractions(audits);
     }
 
+    private ProcessResponse stored(String status, String enrollment) {
+        return new ProcessResponse(7L, BRAFURRIES_COMMUNITY_ID, "Processo", null,
+            status, "PRIVATE", enrollment, 0);
+    }
+
     @Test
-    void publishedProcessCannotBeEditedAsDraft() {
+    void publishedProcessCanOnlyChangeNameAndDescriptionWithoutTouchingDraftRevision() {
         authorized();
-        when(drafts.find(BRAFURRIES_COMMUNITY_ID, 7L))
-            .thenReturn(new ProcessResponse(7L, BRAFURRIES_COMMUNITY_ID, "Publicado",
-                null, "ACTIVE", "PUBLIC", "CLOSED", 0));
+        when(drafts.find(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(stored("ACTIVE", "CLOSED"));
+        when(drafts.updateMetadata(BRAFURRIES_COMMUNITY_ID, 7L, "Novo nome", "Nova descrição"))
+            .thenReturn(true);
+
+        service.update(auth, BRAFURRIES_COMMUNITY_ID, 7L,
+            new UpdateProcessRequest("  Novo nome ", "Nova descrição", 0L));
+
+        verify(drafts, never()).updateDraft(anyInt(), anyLong(), anyString(), any(), anyLong());
+        var audit = ArgumentCaptor.forClass(CommunityAuditLog.class);
+        verify(audits).save(audit.capture());
+        assertEquals("RECRUITMENT_PROCESS_RENAMED", audit.getValue().getAction());
+    }
+
+    @Test
+    void archivedProcessCannotBeEdited() {
+        authorized();
+        when(drafts.find(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(stored("ARCHIVED", "CLOSED"));
         assertEquals(HttpStatus.CONFLICT,
             assertThrows(ResponseStatusException.class, () ->
                 service.update(auth, BRAFURRIES_COMMUNITY_ID, 7L,
                     new UpdateProcessRequest("Novo nome", null))).getStatusCode());
+        verify(drafts, never()).updateMetadata(anyInt(), anyLong(), anyString(), any());
         verifyNoInteractions(audits);
+    }
+
+    @Test
+    void cancelClosesAPublishedProcessAndIsAudited() {
+        authorized();
+        when(drafts.find(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(stored("ACTIVE", "OPEN"));
+        when(drafts.cancel(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(true);
+        service.cancel(auth, BRAFURRIES_COMMUNITY_ID, 7L);
+        var audit = ArgumentCaptor.forClass(CommunityAuditLog.class);
+        verify(audits).save(audit.capture());
+        assertEquals("RECRUITMENT_PROCESS_CANCELLED", audit.getValue().getAction());
+    }
+
+    @Test
+    void cancelOfADraftOrFinishedProcessIsRefused() {
+        authorized();
+        when(drafts.find(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(stored("DRAFT", "CLOSED"));
+        when(drafts.cancel(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(false);
+        assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class, () ->
+            service.cancel(auth, BRAFURRIES_COMMUNITY_ID, 7L)).getStatusCode());
+        verifyNoInteractions(audits);
+    }
+
+    @Test
+    void archiveRequiresClosedEnrollmentAndNoPendingDecisions() {
+        authorized();
+        when(drafts.find(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(stored("ACTIVE", "OPEN"));
+        when(drafts.enrollmentRunning(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(true);
+        assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class, () ->
+            service.archive(auth, BRAFURRIES_COMMUNITY_ID, 7L)).getStatusCode());
+
+        when(drafts.find(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(stored("ACTIVE", "OPEN"));
+        when(drafts.enrollmentRunning(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(false);
+        when(drafts.pendingApplications(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(2);
+        assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class, () ->
+            service.archive(auth, BRAFURRIES_COMMUNITY_ID, 7L)).getStatusCode());
+
+        verify(drafts, never()).archive(anyInt(), anyLong());
+        verifyNoInteractions(audits);
+    }
+
+    @Test
+    void archiveSucceedsWhenClosedAndNothingIsPending() {
+        authorized();
+        when(drafts.find(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(stored("FINISHED", "CLOSED"));
+        when(drafts.pendingApplications(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(0);
+        when(drafts.archive(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(true);
+        service.archive(auth, BRAFURRIES_COMMUNITY_ID, 7L);
+        var audit = ArgumentCaptor.forClass(CommunityAuditLog.class);
+        verify(audits).save(audit.capture());
+        assertEquals("RECRUITMENT_PROCESS_ARCHIVED", audit.getValue().getAction());
+    }
+
+    @Test
+    void deleteIsOnlyForNeverPublishedDrafts() {
+        authorized();
+        when(drafts.find(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(stored("ACTIVE", "CLOSED"));
+        assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class, () ->
+            service.delete(auth, BRAFURRIES_COMMUNITY_ID, 7L)).getStatusCode());
+        verify(drafts, never()).deleteNeverPublished(anyInt(), anyLong());
+
+        when(drafts.find(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(stored("DRAFT", "CLOSED"));
+        when(drafts.deleteNeverPublished(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(false);
+        assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class, () ->
+            service.delete(auth, BRAFURRIES_COMMUNITY_ID, 7L)).getStatusCode());
+        verifyNoInteractions(audits);
+
+        when(drafts.deleteNeverPublished(BRAFURRIES_COMMUNITY_ID, 7L)).thenReturn(true);
+        service.delete(auth, BRAFURRIES_COMMUNITY_ID, 7L);
+        var audit = ArgumentCaptor.forClass(CommunityAuditLog.class);
+        verify(audits).save(audit.capture());
+        assertEquals("RECRUITMENT_DRAFT_DELETED", audit.getValue().getAction());
+    }
+
+    @Test
+    void lifecycleOperationsRequireTheManageCapability() {
+        when(authorization.requireCapability(auth, BRAFURRIES_COMMUNITY_ID,
+            CommunityCapability.RECRUITMENT_MANAGE_PROCESSES))
+            .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
+        assertThrows(ResponseStatusException.class, () -> service.cancel(auth, BRAFURRIES_COMMUNITY_ID, 7L));
+        assertThrows(ResponseStatusException.class, () -> service.archive(auth, BRAFURRIES_COMMUNITY_ID, 7L));
+        assertThrows(ResponseStatusException.class, () -> service.delete(auth, BRAFURRIES_COMMUNITY_ID, 7L));
+        verifyNoInteractions(drafts, audits);
     }
 
     @Test
