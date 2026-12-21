@@ -13,8 +13,13 @@ import org.springframework.web.bind.annotation.*;
 public class RecruitmentDraftController {
     private final RecruitmentDraftService service;
 
-    public RecruitmentDraftController(RecruitmentDraftService service) {
+    private final RecruitmentProcessPurgeService purgeService;
+
+    public RecruitmentDraftController(
+        RecruitmentDraftService service, RecruitmentProcessPurgeService purgeService
+    ) {
         this.service = service;
+        this.purgeService = purgeService;
     }
 
     @GetMapping
@@ -80,5 +85,14 @@ public class RecruitmentDraftController {
         @RequestBody @Valid CreateStageRequest request
     ) {
         return service.appendStage(auth, communityId, processId, request);
+    }
+
+    /** Irreversible; owner/admin only, confirmed with password and title. See the purge service. */
+    @PostMapping("/{processId}/purge")
+    public RecruitmentProcessPurgeService.PurgeResult purge(
+        Authentication auth, @PathVariable Integer communityId, @PathVariable Long processId,
+        @RequestBody RecruitmentProcessPurgeService.PurgeRequest request
+    ) {
+        return purgeService.purge(auth, communityId, processId, request);
     }
 }
