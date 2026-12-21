@@ -568,9 +568,16 @@ public class TeamRoleDiscordSyncService {
         if (resources.botCapabilities() == null || !resources.botCapabilities().canManageRoles()) {
             throw conflict("Coddy não pode gerenciar cargos neste servidor");
         }
-        boolean ok = resources.roles() != null && resources.roles().stream()
-            .anyMatch(r -> Objects.equals(r.id(), discordRoleId) && r.editableByBot() && !r.managed());
-        if (!ok) throw invalid("Cargo do Discord desconhecido, gerenciado por integração ou acima da hierarquia do Coddy");
+        var role = resources.roles() == null ? null : resources.roles().stream()
+            .filter(r -> Objects.equals(r.id(), discordRoleId)).findFirst().orElse(null);
+        if (role == null || !role.editableByBot() || role.managed()) {
+            throw invalid("Cargo do Discord desconhecido, gerenciado por integração ou acima da hierarquia do Coddy");
+        }
+        // Delegated team managers assign members; they must never hand out
+        // administrative Discord permissions through a link. Coddy re-checks live.
+        if (!Boolean.FALSE.equals(role.sensitive())) {
+            throw invalid("Cargos do Discord com permissões administrativas não podem ser vinculados");
+        }
     }
 
     private RoleLinks linksOf(Integer communityId, Integer roleId) {
