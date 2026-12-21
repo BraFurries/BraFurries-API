@@ -44,7 +44,7 @@
         ]
       },
       "attemptPolicy": { "maxAttempts": 1, "timeLimitSeconds": 1800, "hardDeadline": false, "maxFocusLosses": 3, "blockCopy": true },
-      "gradePolicy": { "passingPercentage": 70, "resultStrategy": "BEST", "scoreVisibility": "PRIVATE" }
+      "gradePolicy": { "passingPercentage": 50, "autoApprovePercentage": 70, "resultStrategy": "BEST", "scoreVisibility": "PRIVATE" }
     },
     {
       "internalName": "Avaliação da staff",
@@ -56,7 +56,7 @@
           { "id": "parecer", "label": "Justificativa", "type": "LONG_TEXT", "required": true }
         ]
       },
-      "decisionPolicy": { "reviewMode": "INDIVIDUAL", "decisionMode": "MANUAL", "minimumAssessments": 1 }
+      "decisionPolicy": { "reviewMode": "INDIVIDUAL", "decisionMode": "MANUAL", "minimumAssessments": 1, "automatic": true, "scoreRejectBelow": 50, "scoreApproveFrom": 70 }
     }
   ]
 }

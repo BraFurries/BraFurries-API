@@ -35,6 +35,12 @@ class RecruitmentImportTemplateTest {
                 assertNull(stage.attemptPolicy());
                 assertNull(stage.gradePolicy());
             }
+            if (automatic) {
+                assertNotNull(stage.gradePolicy().autoApprovePercentage());
+            } else if (stage.decisionPolicy() != null) {
+                assertTrue(stage.decisionPolicy().runsAutomatically());
+                assertDoesNotThrow(() -> RecruitmentDecisionPolicy.validate(stage.decisionPolicy()));
+            }
             if (stage.attemptPolicy() != null) {
                 assertTrue(stage.attemptPolicy().maxAttempts() >= 1 && stage.attemptPolicy().maxAttempts() <= 5);
                 assertTrue(stage.attemptPolicy().timeLimitSeconds() >= 60);
