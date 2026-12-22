@@ -1,0 +1,33 @@
+package com.Brafurries.API.user;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+/** Clock of scheduled messages and themes. Every round is safe to repeat after a restart. */
+@Component
+public class GuildAutomationJob {
+    private static final Logger LOGGER = LoggerFactory.getLogger(GuildAutomationJob.class);
+    private final GuildMessageService messages;
+    private final ThemeScheduleService themes;
+
+    public GuildAutomationJob(GuildMessageService messages, ThemeScheduleService themes) {
+        this.messages = messages;
+        this.themes = themes;
+    }
+
+    @Scheduled(fixedDelay = 20_000, initialDelay = 30_000)
+    public void run() {
+        guarded("messages", messages::dispatchDue);
+        guarded("themes", themes::advance);
+    }
+
+    private static void guarded(String name, Runnable work) {
+        try {
+            work.run();
+        } catch (RuntimeException ex) {
+            LOGGER.error("Scheduled {} round failed", name, ex);
+        }
+    }
+}

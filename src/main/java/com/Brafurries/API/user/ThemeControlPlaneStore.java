@@ -270,6 +270,13 @@ public class ThemeControlPlaneStore {
             """, themeId, guildId, guildId, themeId) == 1;
     }
 
+    public boolean hasOpenSchedule(long guildId, long themeId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS(SELECT 1 FROM discord_theme_schedules
+                          WHERE guild_id=? AND theme_id=? AND status IN ('SCHEDULED','APPLIED','PAUSED'))
+            """, Boolean.class, guildId, themeId));
+    }
+
     public Set<Long> vipCustomRoleIds(long guildId) {
         return Set.copyOf(jdbc.query("""
             SELECT DISTINCT role_id

@@ -22,4 +22,8 @@ public final class GuildWebhookDtos {
     public record WebhookMessageRequest(String content, String username, String avatarUrl,
                                         boolean allowMentions, List<Embed> embeds) {}
     public record WebhookDelivery(String webhookId, String channelId, String messageId) {}
+
+    /** A message already published by one of Coddy's webhooks, read live from Discord. */
+    public record SentMessage(String webhookId, String channelId, String channelName, String messageId,
+                              String authorName, String content, List<Embed> embeds) {}
 }

@@ -753,3 +753,47 @@ jobs:
         run: |
           chmod +x mvnw
           ./mvnw -B -Dtest=EconomyMariaDbIntegrationTest test
+
+  # Independent job: scheduled messages and themes against the reviewed migration.
+  scheduler-disposable-integration:
+    name: Scheduler on disposable MariaDB
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout API candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Checkout exact reviewed Database scheduler schema
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: 71fadf0834fbfe657001228289d088ef2e5f0315 # Database #111 (V20261222_006)
+          path: .ci/scheduler-db
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Assemble synthetic fixture using exact Database migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .ci/scheduler-db rev-parse HEAD)" = "71fadf0834fbfe657001228289d088ef2e5f0315"
+          db=".ci/scheduler-db/flyway/sql"
+          base="$db/baseline/B20261020_001__adopt_production_schema.sql"
+          test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
+          migration="$db/versioned/V20261222_006__scheduled_messages_and_themes.sql"
+          test "$(grep -c '^CREATE TABLE ' "$migration")" -eq 4
+          mkdir -p src/test/resources
+          { cat "$base"; printf '\n'; cat "$migration"; } > src/test/resources/scheduler_schema.sql
+
+      - name: Verify occurrences, pauses, themes and history
+        env:
+          BRF_SCHEDULER_JDBC_INTEGRATION: "true"
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -Dtest=ScheduledMessagesAndThemesMariaDbIntegrationTest test
