@@ -2,11 +2,17 @@ package com.Brafurries.API.user;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Clock of scheduled messages and themes. Every round is safe to repeat after a restart. */
+/**
+ * Clock of scheduled messages and themes. Every round is safe to repeat after a restart.
+ * app.guild-automation.enabled=false stops it without a new version; nothing is lost, but messages
+ * more than one hour late are skipped when it returns.
+ */
 @Component
+@ConditionalOnProperty(prefix = "app.guild-automation", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class GuildAutomationJob {
     private static final Logger LOGGER = LoggerFactory.getLogger(GuildAutomationJob.class);
     private final GuildMessageService messages;

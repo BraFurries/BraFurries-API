@@ -50,6 +50,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
     "spring.jpa.open-in-view=false",
     "jwt.base-key=brf-disposable-integration-only-not-a-real-secret-32bytes",
     "spring.task.scheduling.enabled=false",
+    "app.guild-automation.enabled=false",
     "management.health.mail.enabled=false", // SMTP is replaced by a captured-message mock in this disposable test
     "app.announcements.discord.enabled=false",
     "app.announcements.telegram.enabled=false",
