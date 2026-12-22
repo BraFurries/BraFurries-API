@@ -448,7 +448,7 @@ public class CommunityActivityService {
             case "TEMPORARY_ROLE_GRANT" -> resolution.labels().getOrDefault("TEMP_ROLE:" + id, "um membro");
             case "ECONOMY_STORE_ITEM" -> {
                 String itemName = metadata == null ? null : textField(metadata, "itemName");
-                yield itemName == null ? "um item da loja" : "o item “" + itemName + "” da loja";
+                yield itemName == null ? "um item" : "o item “" + itemName + "”";
             }
             default -> TARGET_NOUNS.getOrDefault(type, "item administrativo");
         };

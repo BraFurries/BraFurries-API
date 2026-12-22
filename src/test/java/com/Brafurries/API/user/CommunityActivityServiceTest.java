@@ -291,7 +291,7 @@ class CommunityActivityServiceTest {
         ActivityPage page = service.list(auth, 10, null, null, null, null, null, 30);
 
         assertEquals("SERVER", page.items().get(0).category());
-        assertEquals("o item “Adesivo” da loja", page.items().get(0).target().displayName());
+        assertEquals("o item “Adesivo”", page.items().get(0).target().displayName());
         assertEquals("COMMUNITY", page.items().get(1).category());
     }
 
