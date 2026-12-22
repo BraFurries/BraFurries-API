@@ -22,6 +22,14 @@ public final class EconomyDtos {
     ) {
     }
 
+    /** /eco diario: coins = 0 turns it off; each consecutive day adds streakBonus, up to streakMaxDays. */
+    public record DailyReward(
+        @NotNull Integer coins,
+        @NotNull Integer streakBonus,
+        @NotNull Integer streakMaxDays
+    ) {
+    }
+
     public record EconomyConfig(
         boolean enabled,
         String currencyName,
@@ -29,7 +37,8 @@ public final class EconomyDtos {
         int birthdayCoins,
         double transferTaxPercent,
         BetOdds betOdds,
-        MessageRewards messageRewards
+        MessageRewards messageRewards,
+        DailyReward dailyReward
     ) {
     }
 
@@ -40,8 +49,15 @@ public final class EconomyDtos {
         @NotNull Integer birthdayCoins,
         @NotNull Double transferTaxPercent,
         @NotNull @Valid BetOdds betOdds,
-        @NotNull @Valid MessageRewards messageRewards
+        @NotNull @Valid MessageRewards messageRewards,
+        // Optional while clients roll out: null keeps the stored daily reward.
+        @Valid DailyReward dailyReward
     ) {
+        public EconomyConfigUpdateRequest(Boolean enabled, String currencyName, String currencySymbol,
+                                          Integer birthdayCoins, Double transferTaxPercent, BetOdds betOdds,
+                                          MessageRewards messageRewards) {
+            this(enabled, currencyName, currencySymbol, birthdayCoins, transferTaxPercent, betOdds, messageRewards, null);
+        }
     }
 
     /** ITEM: plain item. TEMPORARY_ROLE: service handled by Coddy. LEGACY_SERVICE: code-registered service. */

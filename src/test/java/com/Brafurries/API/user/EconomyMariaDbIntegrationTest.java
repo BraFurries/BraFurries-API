@@ -161,6 +161,31 @@ class EconomyMariaDbIntegrationTest {
     }
 
     @Test
+    void dailyRewardIsSavedValidatedAndKeptWhenAnOlderClientOmitsIt() {
+        EconomyConfigUpdateRequest base = config(0, 5, 0, 0);
+        EconomyConfigUpdateRequest withDaily = new EconomyConfigUpdateRequest(base.enabled(), base.currencyName(),
+            base.currencySymbol(), base.birthdayCoins(), base.transferTaxPercent(), base.betOdds(),
+            base.messageRewards(), new DailyReward(50, 10, 5));
+        assertEquals(new DailyReward(50, 10, 5), service.updateConfig(auth, GUILD, withDaily).dailyReward());
+        assertEquals(1, jdbc.queryForObject("""
+            SELECT COUNT(*) FROM config_economy WHERE server_guild_id = ?
+              AND daily_reward_coins = 50 AND daily_streak_bonus = 10 AND daily_streak_max_days = 5
+            """, Integer.class, GUILD_ID));
+
+        // An older Front sends no dailyReward: the stored values stay.
+        EconomyConfig kept = service.updateConfig(auth, GUILD, config(1, 5, 0, 0));
+        assertEquals(new DailyReward(50, 10, 5), kept.dailyReward());
+
+        for (DailyReward invalid : java.util.List.of(new DailyReward(-1, 0, 7), new DailyReward(10, 100_001, 7),
+                new DailyReward(10, 0, 0), new DailyReward(10, 0, 366))) {
+            EconomyConfigUpdateRequest bad = new EconomyConfigUpdateRequest(base.enabled(), base.currencyName(),
+                base.currencySymbol(), base.birthdayCoins(), base.transferTaxPercent(), base.betOdds(),
+                base.messageRewards(), invalid);
+            assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.updateConfig(auth, GUILD, bad)));
+        }
+    }
+
+    @Test
     void settingsRejectInvalidValues() {
         assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.updateConfig(auth, GUILD, config(51, 5, 0, 0))));
         assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.updateConfig(auth, GUILD, config(0, 60, 0, 0))));

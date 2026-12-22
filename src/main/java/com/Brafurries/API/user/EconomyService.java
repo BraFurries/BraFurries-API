@@ -83,11 +83,13 @@ public class EconomyService {
     public EconomyConfig updateConfig(Authentication auth, String guildId, EconomyConfigUpdateRequest request) {
         access.authorize(auth, guildId);
         long guild = parseGuildId(guildId);
-        EconomyConfig next = validateConfig(request);
+        EconomyConfig validated = validateConfig(request);
         CommunityDiscord link = linkedDiscord(guild);
         User actor = actor(auth);
         return transactions.execute(status -> {
             EconomyConfig current = readConfig(guild);
+            EconomyConfig next = validated.dailyReward() != null ? validated
+                : withDailyReward(validated, current.dailyReward());
             List<String> changed = changedConfigFields(current, next);
             if (changed.isEmpty()) {
                 return current;
@@ -96,8 +98,9 @@ public class EconomyService {
                 INSERT INTO config_economy
                   (server_guild_id, currency_name, currency_prefix, birthday_points, transfer_tax,
                    bet_odds_3x, bet_odds_2x, bet_odds_1x, message_points, daily_max_points,
-                   message_cooldown_seconds, economy_enabled)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   message_cooldown_seconds, economy_enabled,
+                   daily_reward_coins, daily_streak_bonus, daily_streak_max_days)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE
                   currency_name=VALUES(currency_name), currency_prefix=VALUES(currency_prefix),
                   birthday_points=VALUES(birthday_points), transfer_tax=VALUES(transfer_tax),
@@ -105,12 +108,15 @@ public class EconomyService {
                   bet_odds_1x=VALUES(bet_odds_1x), message_points=VALUES(message_points),
                   daily_max_points=VALUES(daily_max_points),
                   message_cooldown_seconds=VALUES(message_cooldown_seconds),
-                  economy_enabled=VALUES(economy_enabled)
+                  economy_enabled=VALUES(economy_enabled),
+                  daily_reward_coins=VALUES(daily_reward_coins), daily_streak_bonus=VALUES(daily_streak_bonus),
+                  daily_streak_max_days=VALUES(daily_streak_max_days)
                 """,
                 guild, next.currencyName(), next.currencySymbol(), next.birthdayCoins(), next.transferTaxPercent(),
                 next.betOdds().triple(), next.betOdds().doubled(), next.betOdds().single(),
                 next.messageRewards().coinsPerMessage(), next.messageRewards().dailyCap(),
-                next.messageRewards().cooldownSeconds(), next.enabled());
+                next.messageRewards().cooldownSeconds(), next.enabled(),
+                next.dailyReward().coins(), next.dailyReward().streakBonus(), next.dailyReward().streakMaxDays());
             audit(link, actor, "ECONOMY_CONFIG_UPDATED", "DISCORD_GUILD", String.valueOf(guild),
                 Map.of("guildId", String.valueOf(guild), "changedFields", changed));
             return readConfig(guild);
@@ -121,7 +127,7 @@ public class EconomyService {
         List<EconomyConfig> rows = jdbc.query("""
             SELECT economy_enabled, currency_name, currency_prefix, birthday_points, transfer_tax,
                    bet_odds_3x, bet_odds_2x, bet_odds_1x, message_points, daily_max_points,
-                   message_cooldown_seconds
+                   message_cooldown_seconds, daily_reward_coins, daily_streak_bonus, daily_streak_max_days
             FROM config_economy WHERE server_guild_id = ?
             """, (rs, i) -> new EconomyConfig(
                 rs.getBoolean("economy_enabled"),
@@ -136,14 +142,18 @@ public class EconomyService {
                 new MessageRewards(
                     nonNegative(rs.getObject("message_points", Integer.class), 0),
                     nonNegative(rs.getObject("daily_max_points", Integer.class), 0),
-                    nonNegative(rs.getObject("message_cooldown_seconds", Integer.class), DEFAULT_COOLDOWN_SECONDS))),
+                    nonNegative(rs.getObject("message_cooldown_seconds", Integer.class), DEFAULT_COOLDOWN_SECONDS)),
+                new DailyReward(
+                    nonNegative(rs.getObject("daily_reward_coins", Integer.class), 0),
+                    nonNegative(rs.getObject("daily_streak_bonus", Integer.class), 0),
+                    Math.max(1, nonNegative(rs.getObject("daily_streak_max_days", Integer.class), 7)))),
             guild);
         return rows.isEmpty() ? defaultConfig() : rows.get(0);
     }
 
     static EconomyConfig defaultConfig() {
         return new EconomyConfig(true, DEFAULT_CURRENCY_NAME, DEFAULT_CURRENCY_SYMBOL, 0, 0,
-            new BetOdds(5.0, 15.0, 30.0), new MessageRewards(0, 0, DEFAULT_COOLDOWN_SECONDS));
+            new BetOdds(5.0, 15.0, 30.0), new MessageRewards(0, 0, DEFAULT_COOLDOWN_SECONDS), new DailyReward(0, 0, 7));
     }
 
     static EconomyConfig validateConfig(EconomyConfigUpdateRequest r) {
@@ -178,8 +188,20 @@ public class EconomyService {
         } else {
             requireRange(messages.dailyCap(), 0, 1_000_000, "O limite diário deve ficar entre 0 e 1.000.000");
         }
+        DailyReward daily = r.dailyReward();
+        if (daily != null) {
+            requireRange(daily.coins(), 0, 1_000_000, "A recompensa diária deve ficar entre 0 e 1.000.000");
+            requireRange(daily.streakBonus(), 0, 100_000, "O bônus por dia seguido deve ficar entre 0 e 100.000");
+            requireRange(daily.streakMaxDays(), 1, 365, "A sequência máxima deve ficar entre 1 e 365 dias");
+        }
         return new EconomyConfig(r.enabled(), name, symbol, r.birthdayCoins(), tax, odds,
-            new MessageRewards(messages.coinsPerMessage(), messages.dailyCap(), messages.cooldownSeconds()));
+            new MessageRewards(messages.coinsPerMessage(), messages.dailyCap(), messages.cooldownSeconds()),
+            daily == null ? null : new DailyReward(daily.coins(), daily.streakBonus(), daily.streakMaxDays()));
+    }
+
+    private static EconomyConfig withDailyReward(EconomyConfig c, DailyReward daily) {
+        return new EconomyConfig(c.enabled(), c.currencyName(), c.currencySymbol(), c.birthdayCoins(),
+            c.transferTaxPercent(), c.betOdds(), c.messageRewards(), daily);
     }
 
     static List<String> changedConfigFields(EconomyConfig a, EconomyConfig b) {
@@ -190,6 +212,7 @@ public class EconomyService {
         if (Double.compare(a.transferTaxPercent(), b.transferTaxPercent()) != 0) changed.add("transferTax");
         if (!a.betOdds().equals(b.betOdds())) changed.add("betOdds");
         if (!a.messageRewards().equals(b.messageRewards())) changed.add("messageRewards");
+        if (!java.util.Objects.equals(a.dailyReward(), b.dailyReward())) changed.add("dailyReward");
         return changed;
     }
 
