@@ -43,6 +43,8 @@ public class CommunityTeamAssignmentService {
     private final CommunityAuthorizationService communityAuthorization;
     private final CommunityAuditLogRepository auditRepository;
     private final TeamRoleDiscordSyncService discordSync;
+    private final CommunityMemberIdentityResolver identities;
+    private final CommunityNetworkAvailabilityService networkAvailability;
 
     public CommunityTeamAssignmentService(
         CommunityDiscordRepository communityDiscordRepository,
@@ -53,7 +55,9 @@ public class CommunityTeamAssignmentService {
         CommunityMemberService memberService,
         CommunityAuthorizationService communityAuthorization,
         CommunityAuditLogRepository auditRepository,
-        TeamRoleDiscordSyncService discordSync
+        TeamRoleDiscordSyncService discordSync,
+        CommunityMemberIdentityResolver identities,
+        CommunityNetworkAvailabilityService networkAvailability
     ) {
         this.communityDiscordRepository = communityDiscordRepository;
         this.roleRepository = roleRepository;
@@ -64,6 +68,8 @@ public class CommunityTeamAssignmentService {
         this.communityAuthorization = communityAuthorization;
         this.auditRepository = auditRepository;
         this.discordSync = discordSync;
+        this.identities = identities;
+        this.networkAvailability = networkAvailability;
     }
 
     // Legacy Discord-scoped entry points remain during migration.
@@ -176,12 +182,12 @@ public class CommunityTeamAssignmentService {
 
         int normalizedPage = Math.max(page, 1);
         int normalizedPageSize = Math.clamp(pageSize, 1, 100);
-        String normalizedSearch =
-            search == null || search.isBlank() ? null : search.trim();
+        String normalizedSearch = normalizeSearch(search);
 
         var usersPage = userRepository.searchEligibleCommunityTeamCandidates(
             communityId,
             normalizedSearch,
+            portariaEnabled(actor.community()),
             PageRequest.of(
                 normalizedPage - 1,
                 normalizedPageSize,
@@ -189,13 +195,10 @@ public class CommunityTeamAssignmentService {
             )
         );
 
+        var shown = identities.resolve(communityId,
+            usersPage.getContent().stream().map(User::getId).toList());
         List<TeamMemberRef> items = usersPage.getContent().stream()
-            .map(user -> new TeamMemberRef(
-                user.getId(),
-                displayName(user),
-                user.getUsername(),
-                user.getProfileImageUrl()
-            ))
+            .map(user -> memberRef(user, shown.get(user.getId())))
             .toList();
 
         return new TeamMemberCandidateResponse(
@@ -323,6 +326,7 @@ public class CommunityTeamAssignmentService {
         }
 
         Collection<Integer> ids = userIds;
+        var shown = identities.resolve(communityId, ids);
         Map<Integer, List<UserCommunityStatus>> byUser = membershipRepository
             .findAllByCommunityIdAndUserIdIn(communityId, ids)
             .stream()
@@ -336,14 +340,32 @@ public class CommunityTeamAssignmentService {
                 );
                 UserCommunityStatus membership = requireSingleMembership(rows);
                 User user = membership.getUser();
-                return new TeamMemberRef(
-                    user.getId(),
-                    displayName(user),
-                    user.getUsername(),
-                    user.getProfileImageUrl()
-                );
+                return memberRef(user, shown.get(user.getId()));
             })
             .toList();
+    }
+
+    /** Community name and network username (Discord first), not the platform account fields. */
+    private TeamMemberRef memberRef(User user, CommunityMemberIdentityResolver.Identity identity) {
+        return new TeamMemberRef(
+            user.getId(),
+            identity == null ? displayName(user) : identity.displayName(),
+            identity == null || identity.username() == null ? user.getUsername() : identity.username(),
+            user.getProfileImageUrl()
+        );
+    }
+
+    /** Same applicability as the membership resolver; no active Discord link means no Portaria. */
+    private boolean portariaEnabled(Community community) {
+        return networkAvailability.isAvailable(community) && networkAvailability.isPortariaEnabled(community);
+    }
+
+    /** "@usuario" and "usuario" find the same person. */
+    static String normalizeSearch(String search) {
+        if (search == null) return null;
+        String value = search.trim();
+        while (value.startsWith("@")) value = value.substring(1).trim();
+        return value.isEmpty() ? null : value;
     }
 
     private List<RoleResponse> rolesForMember(

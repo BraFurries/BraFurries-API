@@ -112,9 +112,13 @@ public class MemberDirectoryService {
             List<UserCommunityStatus> statuses = statusByUser.getOrDefault(id, List.of());
             List<UserDiscord> accounts = discordByUser.getOrDefault(id, List.of());
             UserDiscord account = accounts.size() == 1 ? accounts.getFirst() : null;
+            // Display: the network identity (oldest account when several), platform fields last.
+            UserDiscord shown = accounts.stream()
+                .min(java.util.Comparator.comparing(UserDiscord::getId)).orElse(null);
             String local = statuses.size() == 1 ? blankToNull(statuses.getFirst().getDisplayName()) : null;
-            String global = firstText(account == null ? null : account.getDisplayName(), user.getDisplayName());
-            String username = firstText(account == null ? null : account.getUsername(), user.getUsername());
+            String global = firstText(shown == null ? null : shown.getDisplayName(),
+                shown == null ? null : shown.getUsername(), user.getDisplayName());
+            String username = firstText(shown == null ? null : shown.getUsername(), user.getUsername());
             var count = counts.get(id);
             return new DirectoryMember(
                 id,
@@ -144,7 +148,9 @@ public class MemberDirectoryService {
         boolean details = capabilities.contains(CommunityCapability.MEMBER_DETAILS_VIEW);
 
         List<Account> accounts = new ArrayList<>();
-        discordAccounts.findAllByUserIdOrderByIdAsc(userId).forEach(account -> accounts.add(new Account(
+        List<UserDiscord> discord = discordAccounts.findAllByUserIdOrderByIdAsc(userId);
+        UserDiscord shown = discord.isEmpty() ? null : discord.getFirst();
+        discord.forEach(account -> accounts.add(new Account(
             "discord", account.getDiscordUserId() == null ? null : String.valueOf(account.getDiscordUserId()),
             account.getUsername(), account.getDisplayName())));
         telegramAccounts.findAllByUserIdOrderByIdAsc(userId).forEach(account -> accounts.add(new Account(
@@ -163,8 +169,10 @@ public class MemberDirectoryService {
         return new MemberDossier(
             userId,
             statuses.size() == 1 ? blankToNull(statuses.getFirst().getDisplayName()) : null,
-            blankToNull(user.getDisplayName()),
-            blankToNull(user.getUsername()),
+            // Community screens show the Discord identity, never the platform account names.
+            firstText(shown == null ? null : shown.getDisplayName(), shown == null ? null : shown.getUsername(),
+                user.getDisplayName()),
+            firstText(shown == null ? null : shown.getUsername(), user.getUsername()),
             List.copyOf(accounts),
             details ? directory.birthday(communityId, userId) : null,
             details ? directory.moderation(communityId, userId, LocalDate.now()) : null,

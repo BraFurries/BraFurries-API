@@ -187,14 +187,14 @@ class UserRepositoryAdminUsersIntegrationTest {
 
         // Team candidate pagination must use the same name predicates as the member list.
         var candidates = users.searchEligibleCommunityTeamCandidates(
-            community.getId(), "DISCORD", PageRequest.of(0, 1, Sort.by("id"))
+            community.getId(), "DISCORD", true, PageRequest.of(0, 1, Sort.by("id"))
         );
         assertEquals(2, candidates.getTotalElements());
         assertEquals(2, candidates.getTotalPages());
         assertEquals(byUsername.getId(), candidates.getContent().getFirst().getId());
 
         var outside = users.searchEligibleCommunityTeamCandidates(
-            community.getId(), "other_community_only", PageRequest.of(0, 20)
+            community.getId(), "other_community_only", true, PageRequest.of(0, 20)
         );
         assertEquals(0, outside.getTotalElements());
     }

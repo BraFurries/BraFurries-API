@@ -36,7 +36,9 @@ public class RecruitmentPendingDecisionRepository {
                 + votes(" AND v.choice='APPROVE'") + ")-(" + votes(" AND v.choice='REJECT'") + ")))";
         }
         var sql=new StringBuilder(
-            "SELECT a.id,a.process_id,p.title,a.candidate_user_id,u.username,"
+            "SELECT a.id,a.process_id,p.title,a.candidate_user_id,"
+                + com.Brafurries.API.user.CommunityMemberIdentityResolver.displayNameSql(
+                    "a.candidate_user_id", "a.community_id") + ","
                 + "s.id,s.public_name,a.submitted_at,s.evaluation_config_json,"
                 + "(SELECT COUNT(*) FROM recruitment_stage_assessments r "
                 + "WHERE r.community_id=ras.community_id AND r.application_id=ras.application_id "
