@@ -344,13 +344,13 @@ public class EconomyService {
             false, null, null);
     }
 
-    /** Roles sold in the store: grantable by Coddy, no administrative permission, below the seller. */
+    /** Roles sold in the store or given as raffle prizes: grantable by Coddy, not administrative, below the actor. */
     static String requireSellableRole(AuthorizedGuild authorized, long guild, String roleId) {
         if (roleId == null || !roleId.matches("[1-9]\\d{0,19}") || roleId.equals(String.valueOf(guild))) {
             throw invalid("Escolha um cargo do servidor");
         }
         if (!authorized.resources().botCapabilities().canManageRoles()) {
-            throw invalid("O Coddy precisa da permissão Gerenciar Cargos para vender cargos");
+            throw invalid("O Coddy precisa da permissão Gerenciar Cargos para entregar cargos");
         }
         GuildRole role = authorized.resources().roles().stream()
             .filter(candidate -> roleId.equals(candidate.id()))
@@ -361,10 +361,10 @@ public class EconomyService {
         }
         // Unknown sensitivity is treated as sensitive.
         if (!Boolean.FALSE.equals(role.sensitive())) {
-            throw invalid("Cargos com permissões administrativas não podem ser vendidos na loja");
+            throw invalid("Cargos com permissões administrativas não podem ser entregues automaticamente");
         }
         if (Boolean.FALSE.equals(role.editableByActor())) {
-            throw invalid("Você só pode vender cargos abaixo do seu cargo mais alto no Discord");
+            throw invalid("Você só pode oferecer cargos abaixo do seu cargo mais alto no Discord");
         }
         return roleId;
     }

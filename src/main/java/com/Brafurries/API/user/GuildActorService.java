@@ -45,11 +45,15 @@ public class GuildActorService {
     }
 
     public GuildActor authorize(Authentication auth, String guildId) {
-        Long discordUserId = access.authorize(auth, guildId).discordUserId();
+        return authorized(auth, guildId, access.authorize(auth, guildId));
+    }
+
+    /** For callers that already authorized this guild and also need its resources. */
+    GuildActor authorized(Authentication auth, String guildId, GuildManagementAccessService.AuthorizedGuild authorized) {
         CommunityDiscord link = activeLink(Long.parseLong(guildId));
         User user = AccountActor.find(users, auth)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuário não autenticado"));
-        return new GuildActor(guildId, discordUserId, link, user);
+        return new GuildActor(guildId, authorized.discordUserId(), link, user);
     }
 
     /**
