@@ -841,3 +841,52 @@ jobs:
         run: |
           chmod +x mvnw
           ./mvnw -B -Dtest=ScheduledMessagesAndThemesMariaDbIntegrationTest test
+
+  # Independent job: raffles against the reviewed migration.
+  raffle-disposable-integration:
+    name: Raffles on disposable MariaDB
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout API candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Checkout exact reviewed Database raffle schema
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: 67f2078b6e83451fed45db5bcc710dfec4423094 # Database #112 (V20261222_007)
+          path: .ci/raffle-db
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Assemble synthetic fixture using exact Database migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .ci/raffle-db rev-parse HEAD)" = "67f2078b6e83451fed45db5bcc710dfec4423094"
+          db=".ci/raffle-db/flyway/sql"
+          base="$db/baseline/B20261020_001__adopt_production_schema.sql"
+          test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
+          raffles="$db/versioned/V20261222_007__guild_raffles.sql"
+          test "$(grep -c '^CREATE TABLE ' "$raffles")" -eq 3
+          mkdir -p src/test/resources
+          # The unique key is all that raffle prizes need from V20261029_005.
+          { cat "$base"; printf '\n'
+            echo 'ALTER TABLE community_discord ADD UNIQUE KEY uq_community_discord_community_guild (community_id, guild_id);'
+            cat "$db/versioned/V20261030_001__extend_user_temp_roles_for_manual_grants.sql"; printf '\n'
+            cat "$db/versioned/V20261222_005__economy_site_management.sql"; printf '\n'
+            cat "$raffles"; } > src/test/resources/raffle_schema.sql
+
+      - name: Verify draws, prizes, refunds and redraws
+        env:
+          BRF_RAFFLE_JDBC_INTEGRATION: "true"
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -Dtest=RaffleMariaDbIntegrationTest test

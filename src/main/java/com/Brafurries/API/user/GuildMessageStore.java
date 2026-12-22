@@ -35,7 +35,7 @@ public class GuildMessageStore {
                               String status, String errorCode, Instant createdAt, String actorName) {}
 
     // The name shown is the one the person has in this Community, then the Discord one.
-    private static String personName(String userColumn, String guildColumn) {
+    static String personName(String userColumn, String guildColumn) {
         return """
             (SELECT COALESCE(NULLIF(ucs.display_name,''),NULLIF(ud.display_name,''),ud.username,u.display_name)
              FROM users u
