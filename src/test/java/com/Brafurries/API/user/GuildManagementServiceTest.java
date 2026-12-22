@@ -24,6 +24,7 @@ class GuildManagementServiceTest {
     @Mock GuildConfigurationStore store;
     @Mock CoddyGuildManagementClient coddy;
     @Mock Authentication authentication;
+    @Mock GuildSettingsAuditor auditor;
     @InjectMocks GuildManagementService service;
     private GuildResources resources;
 
@@ -868,5 +869,16 @@ class GuildManagementServiceTest {
     private static PortariaResponse response(List<PortariaFlow> flows, PortariaFlow selected, boolean configured, boolean ambiguous) {
         PortariaConfig config = new PortariaConfig(true,null,null,null,null,true,15,true,false,0,false,30,false,0,false,24);
         return new PortariaResponse(config, flows, selected, List.of(), configured, ambiguous);
+    }
+
+    @Test void recordsActivityOnlyAfterASuccessfulSave() {
+        when(store.readServerChannels(Long.parseLong(resources.guildId())))
+            .thenReturn(new ServerChannelsConfig("800000000000000001", List.of(), false, null));
+        service.updateBirthdayChannel(authentication, resources.guildId(), new BirthdayChannelRequest("800000000000000001"));
+        verify(auditor).record(authentication, resources.guildId(), "birthday-channel", null);
+
+        assertThrows(ResponseStatusException.class, () ->
+            service.updateBirthdayChannel(authentication, resources.guildId(), new BirthdayChannelRequest("800000000000000999")));
+        verifyNoMoreInteractions(auditor);
     }
 }
