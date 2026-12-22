@@ -108,21 +108,38 @@ class CommunityCoreServiceTest {
     }
 
     @Test
-    void legacyUnknownMembershipIsNotGuessedAsAccessible() {
+    void legacyMembershipWithExplicitApprovalIsAccessible() {
         Community community = community(10, "Legacy", null);
-        UserCommunityStatus legacy = new UserCommunityStatus();
-        legacy.setUser(user);
-        legacy.setCommunity(community);
-        legacy.setBanned(false);
-        legacy.setIsPresent(true);
-        legacy.setApproved(true);
-        legacy.setApprovalRequired(null);
+        UserCommunityStatus legacy = legacyMembership(community, true);
+
+        when(communities.findOwnedByUserId(1)).thenReturn(List.of());
+        when(memberships.findByUser(user)).thenReturn(List.of(legacy));
+        when(discord.findByCommunityIds(any())).thenReturn(List.of(link(community, 100L, true)));
+
+        assertEquals(List.of(10), service.list(auth).stream().map(CommunityResponse::communityId).toList());
+    }
+
+    @Test
+    void legacyUnknownMembershipWithoutApprovalIsNotGuessedAsAccessible() {
+        Community community = community(10, "Legacy", null);
+        UserCommunityStatus legacy = legacyMembership(community, false);
 
         when(communities.findOwnedByUserId(1)).thenReturn(List.of());
         when(memberships.findByUser(user)).thenReturn(List.of(legacy));
         when(discord.findByCommunityIds(any())).thenReturn(List.of(link(community, 100L, true)));
 
         assertTrue(service.list(auth).isEmpty());
+    }
+
+    private UserCommunityStatus legacyMembership(Community community, boolean approved) {
+        UserCommunityStatus legacy = new UserCommunityStatus();
+        legacy.setUser(user);
+        legacy.setCommunity(community);
+        legacy.setBanned(false);
+        legacy.setIsPresent(true);
+        legacy.setApproved(approved);
+        legacy.setApprovalRequired(null);
+        return legacy;
     }
 
     private UserCommunityStatus activeMembership(Community community) {

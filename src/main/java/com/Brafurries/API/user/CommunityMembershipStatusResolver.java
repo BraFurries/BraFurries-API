@@ -29,7 +29,11 @@ public class CommunityMembershipStatusResolver {
             return CommunityMembershipStatus.ACTIVE;
         }
         if (!Boolean.TRUE.equals(membership.getApprovalRequired())) {
-            return CommunityMembershipStatus.UNKNOWN;
+            // Applicability unknown (memberships older than approval_required): an explicit
+            // approval is enough, as in the platform rule. Nobody is sent back to the Portaria.
+            return Boolean.TRUE.equals(membership.getApproved())
+                ? CommunityMembershipStatus.ACTIVE
+                : CommunityMembershipStatus.UNKNOWN;
         }
         if (Boolean.FALSE.equals(membership.getApproved())) {
             return CommunityMembershipStatus.PENDING;
