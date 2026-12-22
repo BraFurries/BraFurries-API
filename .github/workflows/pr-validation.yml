@@ -857,7 +857,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: BraFurries/BraFurries-Database
-          ref: 67f2078b6e83451fed45db5bcc710dfec4423094 # Database #112 (V20261222_007)
+          ref: 4dbddd1206c685d20ff95fdfd563bcff658647aa # Database #116 (raffles _007 + economy daily _011)
           path: .ci/raffle-db
           persist-credentials: false
 
@@ -872,7 +872,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C .ci/raffle-db rev-parse HEAD)" = "67f2078b6e83451fed45db5bcc710dfec4423094"
+          test "$(git -C .ci/raffle-db rev-parse HEAD)" = "4dbddd1206c685d20ff95fdfd563bcff658647aa"
           db=".ci/raffle-db/flyway/sql"
           base="$db/baseline/B20261020_001__adopt_production_schema.sql"
           test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
@@ -884,6 +884,7 @@ jobs:
             echo 'ALTER TABLE community_discord ADD UNIQUE KEY uq_community_discord_community_guild (community_id, guild_id);'
             cat "$db/versioned/V20261030_001__extend_user_temp_roles_for_manual_grants.sql"; printf '\n'
             cat "$db/versioned/V20261222_005__economy_site_management.sql"; printf '\n'
+            cat "$db/versioned/V20261222_011__economy_daily_reward.sql"; printf '\n'
             cat "$raffles"; } > src/test/resources/raffle_schema.sql
 
       - name: Verify draws, prizes, refunds and redraws
