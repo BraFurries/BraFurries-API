@@ -91,6 +91,12 @@ abstract class CoddyOperationClient {
                 "Você precisa poder enviar mensagens neste canal do Discord");
             case "raffle_not_found", "invalid_raffle_state", "invalid_raffle_request" -> error(HttpStatus.CONFLICT, code,
                 "O sorteio mudou; atualize a página e tente de novo");
+            case "form_not_found", "response_not_found", "invalid_form_state" -> error(HttpStatus.CONFLICT, code,
+                "O formulário mudou; atualize a página e tente de novo");
+            case "role_not_grantable" -> error(HttpStatus.CONFLICT, code,
+                "O Coddy não pode dar este cargo; ele pode ter sido excluído, ser da equipe ou ter ganhado permissões administrativas");
+            case "member_not_found" -> error(HttpStatus.NOT_FOUND, code, "A pessoa não está mais no servidor");
+            case "dm_closed" -> error(HttpStatus.CONFLICT, code, "A pessoa não recebe mensagens diretas do Coddy");
             case "message_not_found" -> error(HttpStatus.NOT_FOUND, code,
                 "Mensagem não encontrada; só dá para editar mensagens enviadas pelos webhooks do Coddy");
             // Coddy answered before touching Discord.

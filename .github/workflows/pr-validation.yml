@@ -890,3 +890,47 @@ jobs:
         run: |
           chmod +x mvnw
           ./mvnw -B -Dtest=RaffleMariaDbIntegrationTest test
+
+  # Independent job: forms against the reviewed migration.
+  form-disposable-integration:
+    name: Forms on disposable MariaDB
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout API candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Checkout exact reviewed Database form schema
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: 0b70f1a968a6486da3f1c1e6ecd8061474c8857a # Database #114 (V20261222_009)
+          path: .ci/form-db
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Assemble synthetic fixture using exact Database migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .ci/form-db rev-parse HEAD)" = "0b70f1a968a6486da3f1c1e6ecd8061474c8857a"
+          db=".ci/form-db/flyway/sql"
+          base="$db/baseline/B20261020_001__adopt_production_schema.sql"
+          test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
+          forms="$db/versioned/V20261222_009__guild_forms.sql"
+          test "$(grep -c '^CREATE TABLE ' "$forms")" -eq 3
+          mkdir -p src/test/resources
+          { cat "$base"; printf '\n'; cat "$forms"; } > src/test/resources/form_schema.sql
+
+      - name: Verify versions, deadlines, decisions and isolation
+        env:
+          BRF_FORM_JDBC_INTEGRATION: "true"
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -Dtest=GuildFormMariaDbIntegrationTest test
