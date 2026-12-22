@@ -168,7 +168,7 @@ class UserRepositoryAdminUsersIntegrationTest {
         discordIdentity(foreignUser, 1333333333333333333L, "other_community_only", "Outside");
 
         var first = users.searchCommunityMembers(
-            community.getId(), "DISCORD", true, PageRequest.of(0, 1, Sort.by("id"))
+            community.getId(), "DISCORD", PageRequest.of(0, 1, Sort.by("id"))
         );
         assertEquals(2, first.getTotalElements());
         assertEquals(2, first.getTotalPages());
