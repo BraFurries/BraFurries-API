@@ -297,13 +297,17 @@ public class TeamRoleDiscordSyncService {
         Map<Long, Divergence> byDiscord = new LinkedHashMap<>();
         extra.forEach(id -> byDiscord.put(id, new Divergence(String.valueOf(id), null, null)));
         if (!extra.isEmpty()) {
+            // Holders' current Discord identity, not the platform account names.
             named.query("""
-                    SELECT ud.discord_user_id,u.id,
-                           COALESCE(NULLIF(u.display_name,''),NULLIF(u.username,''),ud.username) AS name
-                    FROM user_discord ud JOIN users u ON u.id=ud.user_id
+                    SELECT ud.discord_user_id,ud.user_id AS id,
+                           COALESCE((SELECT NULLIF(TRIM(m.display_name),'') FROM user_community_status m
+                                      WHERE m.user_id=ud.user_id AND m.community_id=:community
+                                      ORDER BY m.id LIMIT 1),
+                                    NULLIF(TRIM(ud.display_name),''),NULLIF(TRIM(ud.username),'')) AS name
+                    FROM user_discord ud
                     WHERE ud.discord_user_id IN (:ids)
                     """,
-                new MapSqlParameterSource("ids", extra),
+                new MapSqlParameterSource("ids", extra).addValue("community", actor.community().getId()),
                 rs -> {
                     long id = rs.getLong("discord_user_id");
                     byDiscord.put(id, new Divergence(String.valueOf(id), rs.getInt("id"), rs.getString("name")));

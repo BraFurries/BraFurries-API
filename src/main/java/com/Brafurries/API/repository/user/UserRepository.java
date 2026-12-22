@@ -177,9 +177,11 @@ public interface UserRepository extends JpaRepository<User, Integer>, JpaSpecifi
                 FROM UserCommunityStatus membership
                 WHERE membership.user = u
                   AND membership.community.id = :communityId
-                  AND membership.approved = true
                   AND membership.banned = false
                   AND membership.isPresent = true
+                  AND (:portariaEnabled = false
+                       OR membership.approvalRequired = false
+                       OR membership.approved = true)
             )
             AND (
                 :search IS NULL
@@ -212,9 +214,11 @@ public interface UserRepository extends JpaRepository<User, Integer>, JpaSpecifi
                 FROM UserCommunityStatus membership
                 WHERE membership.user = u
                   AND membership.community.id = :communityId
-                  AND membership.approved = true
                   AND membership.banned = false
                   AND membership.isPresent = true
+                  AND (:portariaEnabled = false
+                       OR membership.approvalRequired = false
+                       OR membership.approved = true)
             )
             AND (
                 :search IS NULL
@@ -243,6 +247,7 @@ public interface UserRepository extends JpaRepository<User, Integer>, JpaSpecifi
     Page<User> searchEligibleCommunityTeamCandidates(
         @Param("communityId") Integer communityId,
         @Param("search") String search,
+        @Param("portariaEnabled") boolean portariaEnabled,
         Pageable pageable
     );
 

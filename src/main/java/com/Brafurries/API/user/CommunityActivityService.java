@@ -80,6 +80,13 @@ public class CommunityActivityService {
     private final UserCommunityStatusRepository memberships;
     private final CommunityDiscordRepository discord;
     private final ObjectMapper objectMapper;
+    private CommunityMemberIdentityResolver identities;
+
+    /** Optional so existing unit tests keep their constructor; production always injects it. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setIdentities(CommunityMemberIdentityResolver identities) {
+        this.identities = identities;
+    }
 
     public CommunityActivityService(
         CommunityAuthorizationService authorization,
@@ -167,10 +174,12 @@ public class CommunityActivityService {
         Integer communityId
     ) {
         requireAuditAccess(authentication, communityId);
-        return auditLogs.findDistinctActorsByCommunityId(communityId).stream()
+        List<User> actors = auditLogs.findDistinctActorsByCommunityId(communityId);
+        Map<Integer, String> names = communityNames(communityId, actors.stream().map(User::getId).toList());
+        return actors.stream()
             .map(user -> new ActivityActorOption(
                 user.getId(),
-                displayName(user),
+                names.getOrDefault(user.getId(), displayName(user)),
                 user.getProfileImageUrl()
             ))
             .sorted(Comparator
@@ -263,12 +272,16 @@ public class CommunityActivityService {
             ? discord.findByCommunity(community).orElse(null)
             : null;
 
+        Set<Integer> named = new LinkedHashSet<>(userById.keySet());
+        rows.forEach(row -> { if (row.getActorUser() != null) named.add(row.getActorUser().getId()); });
+
         return new ResolutionContext(
             metadataByAuditId,
             roleById,
             demandById,
             userById,
-            discordLink
+            discordLink,
+            communityNames(community.getId(), named)
         );
     }
 
@@ -285,7 +298,9 @@ public class CommunityActivityService {
 
         ActivityActor actor = author == null
             ? new ActivityActor(null, "Sistema", null)
-            : new ActivityActor(author.getId(), displayName(author), author.getProfileImageUrl());
+            : new ActivityActor(author.getId(),
+                resolution.nameById().getOrDefault(author.getId(), displayName(author)),
+                author.getProfileImageUrl());
 
         JsonNode metadata = resolution.metadataByAuditId()
             .getOrDefault(row.getId(), objectMapper.createObjectNode());
@@ -442,7 +457,8 @@ public class CommunityActivityService {
             return "Usuário";
         }
         User user = resolution.userById().get(userId);
-        return user == null ? "Usuário #" + userId : displayName(user);
+        return user == null ? "Usuário #" + userId
+            : resolution.nameById().getOrDefault(userId, displayName(user));
     }
 
     private String discordLabel(String guildId, ResolutionContext resolution) {
@@ -601,6 +617,14 @@ public class CommunityActivityService {
         }
     }
 
+    /** Names as shown in this Community (Discord identity), never the platform account names. */
+    private Map<Integer, String> communityNames(Integer communityId, Collection<Integer> userIds) {
+        Map<Integer, String> names = new HashMap<>();
+        if (identities == null || userIds.isEmpty()) return names;
+        identities.resolve(communityId, userIds).forEach((id, identity) -> names.put(id, identity.displayName()));
+        return names;
+    }
+
     private String displayName(User user) {
         if (user.getDisplayName() != null && !user.getDisplayName().isBlank()) {
             return user.getDisplayName();
@@ -653,6 +677,7 @@ public class CommunityActivityService {
         Map<Integer, CommunityTeamRole> roleById,
         Map<Integer, CommunityTeamDemand> demandById,
         Map<Integer, User> userById,
-        CommunityDiscord discordLink
+        CommunityDiscord discordLink,
+        Map<Integer, String> nameById
     ) {}
 }

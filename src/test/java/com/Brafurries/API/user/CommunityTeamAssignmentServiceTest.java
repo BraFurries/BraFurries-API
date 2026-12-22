@@ -46,6 +46,8 @@ class CommunityTeamAssignmentServiceTest {
     @Mock CommunityAuthorizationService communityAuthorization;
     @Mock CommunityAuditLogRepository auditRepository;
     @Mock TeamRoleDiscordSyncService discordSync;
+    @Mock CommunityMemberIdentityResolver identities;
+    @Mock CommunityNetworkAvailabilityService networkAvailability;
     @Mock Authentication auth;
 
     private CommunityTeamAssignmentService service;
@@ -66,7 +68,9 @@ class CommunityTeamAssignmentServiceTest {
             memberService,
             communityAuthorization,
             auditRepository,
-            discordSync
+            discordSync,
+            identities,
+            networkAvailability
         );
 
         CommunityDiscord discord = new CommunityDiscord();
@@ -396,11 +400,12 @@ class CommunityTeamAssignmentServiceTest {
         when(users.searchEligibleCommunityTeamCandidates(
             eq(1),
             eq("fox"),
+            anyBoolean(),
             any(Pageable.class)
         )).thenReturn(new PageImpl<>(List.of(candidate)));
 
         TeamMemberCandidateResponse response =
-            service.listMemberCandidatesCommunity(auth, 1, 3, 0, 500, " fox ");
+            service.listMemberCandidatesCommunity(auth, 1, 3, 0, 500, " @fox ");
 
         assertEquals(1, response.items().size());
         assertEquals(7, response.items().getFirst().userId());

@@ -66,18 +66,22 @@ public class MemberDirectoryRepository {
                 row.getInt("ab"), row.getInt("tb")));
     }
 
+    // Moderators shown by their name in this Community, never the platform account names.
+    private static final String NAME_A = CommunityMemberIdentityResolver.displayNameSql("a.id", ":community");
+    private static final String NAME_R = CommunityMemberIdentityResolver.displayNameSql("r.id", ":community");
+
     public List<ModerationRecord> moderation(Integer community, Integer user, LocalDate today) {
         return jdbc.query("SELECT * FROM ("
             + "SELECT w.id, 'warn' type, CASE WHEN w.expired=0 THEN 'active' ELSE 'expired' END status, w.date, "
-            + "w.reason, NULL details, COALESCE(a.display_name,a.username) applied_by, NULL can_appeal, "
+            + "w.reason, NULL details, " + NAME_A + " applied_by, NULL can_appeal, "
             + "NULL valid_until, NULL registered_at, NULL revoked_at, NULL revoked_by, NULL revocation_reason "
             + "FROM user_warnings w LEFT JOIN users a ON a.id=w.applied_by "
             + "WHERE w.community_id=:community AND w.user_id=:user "
             + "UNION ALL "
             + "SELECT b.id, 'ban', CASE WHEN b.revoked_at IS NOT NULL THEN 'revoked' "
             + "WHEN b.valid_until IS NOT NULL AND b.valid_until<:today THEN 'expired' ELSE 'active' END, b.date, "
-            + "b.reason, b.reason_details, COALESCE(a.display_name,a.username), IF(b.can_appeal=1,1,0), "
-            + "b.valid_until, b.registered_at, b.revoked_at, COALESCE(r.display_name,r.username), b.revocation_reason "
+            + "b.reason, b.reason_details, " + NAME_A + ", IF(b.can_appeal=1,1,0), "
+            + "b.valid_until, b.registered_at, b.revoked_at, " + NAME_R + ", b.revocation_reason "
             + "FROM user_bans b LEFT JOIN users a ON a.id=b.applied_by LEFT JOIN users r ON r.id=b.revoked_by "
             + "WHERE b.community_id=:community AND b.user_id=:user) records ORDER BY date DESC, type, id DESC",
             params(community, null, today).addValue("user", user),

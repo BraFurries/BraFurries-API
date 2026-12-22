@@ -60,6 +60,13 @@ public class CommunityNetworkLifecycleService {
     private final CommunityNetworkMemberEventRepository networkMemberEventRepository;
     private final CommunityAuditLogRepository auditRepository;
     private final UserRepository userRepository;
+    private NeverAccessedUserNameSync neverAccessedNames;
+
+    /** Optional so existing unit tests keep their constructor; production always injects it. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setNeverAccessedNames(NeverAccessedUserNameSync neverAccessedNames) {
+        this.neverAccessedNames = neverAccessedNames;
+    }
     private final UserDiscordRepository userDiscordRepository;
     private final UserCommunityStatusRepository membershipRepository;
     private final CommunityNetworkAvailabilityService networkAvailability;
@@ -714,6 +721,10 @@ public class CommunityNetworkLifecycleService {
         identity = userDiscordRepository.save(identity);
 
         User user = identity.getUser();
+        if (neverAccessedNames != null) {
+            // People who never used the site carry their Discord names on the platform too.
+            neverAccessedNames.sync(user.getId(), member.username(), member.globalDisplayName());
+        }
         CommunityNetworkMemberStatus networkState = networkMembershipRepository
             .findByNetworkTypeAndExternalNetworkIdAndUserId(
                 DISCORD,
@@ -1288,7 +1299,13 @@ public class CommunityNetworkLifecycleService {
     }
 
     private UserDiscord createDiscordIdentity(long discordUserId, DiscordMemberSnapshot member) {
-        User user = userRepository.save(new User());
+        // A person first seen on Discord has never used the site: platform names follow Discord.
+        User fresh = new User();
+        String username = NeverAccessedUserNameSync.clip(member.username());
+        String displayName = NeverAccessedUserNameSync.clip(member.globalDisplayName());
+        fresh.setUsername(username);
+        fresh.setDisplayName(displayName == null ? username : displayName);
+        User user = userRepository.save(fresh);
         UserDiscord identity = new UserDiscord();
         identity.setUser(user);
         identity.setDiscordUserId(discordUserId);

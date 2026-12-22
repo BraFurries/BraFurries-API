@@ -1,5 +1,11 @@
 package com.Brafurries.API.user;
 
+import java.util.HashSet;
+
+import java.util.Set;
+
+import java.util.Map;
+
 import static com.Brafurries.API.user.dto.CommunityMemberNoteDtos.*;
 
 import com.Brafurries.API.entity.community.Community;
@@ -24,6 +30,7 @@ public class CommunityMemberNoteService {
     private final CommunityMemberNoteRepository notes;
     private final UserCommunityStatusRepository memberships;
     private final CommunityAuditLogRepository auditLogs;
+    private final CommunityMemberIdentityResolver identities;
 
     public CommunityMemberNoteService(
         CommunityAuthorizationService authorization,
@@ -31,10 +38,22 @@ public class CommunityMemberNoteService {
         UserCommunityStatusRepository memberships,
         CommunityAuditLogRepository auditLogs
     ) {
+        this(authorization, notes, memberships, auditLogs, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public CommunityMemberNoteService(
+        CommunityAuthorizationService authorization,
+        CommunityMemberNoteRepository notes,
+        UserCommunityStatusRepository memberships,
+        CommunityAuditLogRepository auditLogs,
+        CommunityMemberIdentityResolver identities
+    ) {
         this.authorization = authorization;
         this.notes = notes;
         this.memberships = memberships;
         this.auditLogs = auditLogs;
+        this.identities = identities;
     }
 
     @Transactional(readOnly = true)
@@ -52,9 +71,10 @@ public class CommunityMemberNoteService {
             );
         requireTargetMembership(actor.community(), userId);
 
-        return notes.findMemberNotes(communityId, userId, includeArchived)
-            .stream()
-            .map(this::response)
+        List<CommunityMemberNote> found = notes.findMemberNotes(communityId, userId, includeArchived);
+        Map<Integer, CommunityMemberIdentityResolver.Identity> names = names(communityId, found);
+        return found.stream()
+            .map(note -> response(note, names))
             .toList();
     }
 
@@ -82,7 +102,7 @@ public class CommunityMemberNoteService {
         note = notes.saveAndFlush(note);
 
         audit(actor, "MEMBER_NOTE_CREATED", note);
-        return response(note);
+        return response(note, names(note));
     }
 
     @Transactional
@@ -115,7 +135,7 @@ public class CommunityMemberNoteService {
         note = notes.saveAndFlush(note);
 
         audit(actor, "MEMBER_NOTE_UPDATED", note);
-        return response(note);
+        return response(note, names(note));
     }
 
     @Transactional
@@ -142,7 +162,7 @@ public class CommunityMemberNoteService {
             note = notes.saveAndFlush(note);
             audit(actor, "MEMBER_NOTE_ARCHIVED", note);
         }
-        return response(note);
+        return response(note, names(note));
     }
 
     private CommunityMemberNote requireNoteForUpdate(
@@ -194,14 +214,34 @@ public class CommunityMemberNoteService {
         return normalized;
     }
 
-    private CommunityMemberNoteResponse response(CommunityMemberNote note) {
+    private Map<Integer, CommunityMemberIdentityResolver.Identity> names(CommunityMemberNote note) {
+        if (identities == null) return Map.of();
+        return names(note.getCommunity().getId(), List.of(note));
+    }
+
+    /** Authors shown by their name in this Community (Discord identity), not platform names. */
+    private Map<Integer, CommunityMemberIdentityResolver.Identity> names(
+        Integer communityId, List<CommunityMemberNote> found
+    ) {
+        if (identities == null || found.isEmpty()) return Map.of();
+        Set<Integer> ids = new HashSet<>();
+        found.forEach(note -> {
+            ids.add(note.getAuthorUser().getId());
+            ids.add(note.getUpdatedByUser().getId());
+        });
+        return identities.resolve(communityId, ids);
+    }
+
+    private CommunityMemberNoteResponse response(
+        CommunityMemberNote note, Map<Integer, CommunityMemberIdentityResolver.Identity> names
+    ) {
         return new CommunityMemberNoteResponse(
             note.getId(),
             note.getUserId(),
             note.getAuthorUser().getId(),
-            displayName(note.getAuthorUser()),
+            displayName(note.getAuthorUser(), names),
             note.getUpdatedByUser().getId(),
-            displayName(note.getUpdatedByUser()),
+            displayName(note.getUpdatedByUser(), names),
             note.getContent(),
             note.getCreatedAt(),
             note.getUpdatedAt(),
@@ -209,7 +249,9 @@ public class CommunityMemberNoteService {
         );
     }
 
-    private String displayName(User user) {
+    private String displayName(User user, Map<Integer, CommunityMemberIdentityResolver.Identity> names) {
+        var identity = names.get(user.getId());
+        if (identity != null) return identity.displayName();
         if (user.getDisplayName() != null && !user.getDisplayName().isBlank()) {
             return user.getDisplayName();
         }

@@ -286,7 +286,7 @@ public class CommunityMemberService {
         return new CommunityMember(
             user.getId(),
             displayName(user, membership, identities),
-            user.getUsername(),
+            networkUsername(user, identities),
             user.getProfileImageUrl(),
             dataState,
             1,
@@ -352,7 +352,7 @@ public class CommunityMemberService {
         return new CommunityMemberDetail(
             user.getId(),
             displayName(user, membership, identities),
-            user.getUsername(),
+            networkUsername(user, identities),
             user.getProfileImageUrl(),
             dataState,
             1,
@@ -371,8 +371,10 @@ public class CommunityMemberService {
         );
     }
 
+    /** Discord username first (oldest account when there are several), platform only as fallback. */
     private String networkUsername(User user, List<UserDiscord> identities) {
         return identities.stream()
+            .sorted(Comparator.comparing(UserDiscord::getId, Comparator.nullsLast(Comparator.naturalOrder())))
             .map(UserDiscord::getUsername)
             .filter(Objects::nonNull)
             .filter(value -> !value.isBlank())
@@ -389,6 +391,7 @@ public class CommunityMemberService {
             return membership.getDisplayName();
         }
         String networkName = identities.stream()
+            .sorted(Comparator.comparing(UserDiscord::getId, Comparator.nullsLast(Comparator.naturalOrder())))
             .map(identity -> identity.getDisplayName() == null || identity.getDisplayName().isBlank()
                 ? identity.getUsername()
                 : identity.getDisplayName())

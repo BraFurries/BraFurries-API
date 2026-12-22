@@ -30,12 +30,19 @@ public class RecruitmentDecisionDeskRepository {
         }
     }
 
+    // People shown by their name in this Community (Discord identity), not platform names.
+    private static final String CANDIDATE_NAME =
+        com.Brafurries.API.user.CommunityMemberIdentityResolver.displayNameSql("a.candidate_user_id", "a.community_id");
+    private static final String EVALUATOR_NAME =
+        com.Brafurries.API.user.CommunityMemberIdentityResolver.displayNameSql(
+            "assessment.evaluator_user_id", "assessment.community_id");
+
     public List<QueueItem> queue(
         Integer communityId,Long processId,Integer managerId,Long beforeId
     ) {
         return jdbc.query(
             "SELECT a.id,a.process_id,a.process_version_id,a.candidate_user_id,"
-                + "p.title,a.status,a.submitted_at,u.username "
+                + "p.title,a.status,a.submitted_at," + CANDIDATE_NAME + " "
                 + "FROM recruitment_applications a "
                 + "JOIN recruitment_processes p "
                 + "ON p.community_id=a.community_id AND p.id=a.process_id "
@@ -53,7 +60,7 @@ public class RecruitmentDecisionDeskRepository {
     public QueueItem application(Integer communityId,Long processId,Long applicationId) {
         var items=jdbc.query(
             "SELECT a.id,a.process_id,a.process_version_id,a.candidate_user_id,"
-                + "p.title,a.status,a.submitted_at,u.username "
+                + "p.title,a.status,a.submitted_at," + CANDIDATE_NAME + " "
                 + "FROM recruitment_applications a "
                 + "JOIN recruitment_processes p "
                 + "ON p.community_id=a.community_id AND p.id=a.process_id "
@@ -156,7 +163,7 @@ public class RecruitmentDecisionDeskRepository {
     ) {
         return jdbc.query(
             "SELECT assessment.id,assessment.evaluator_user_id,assessment.score,"
-                + "assessment.opinion,assessment.staff_answers_json,assessment.submitted_at,u.username "
+                + "assessment.opinion,assessment.staff_answers_json,assessment.submitted_at," + EVALUATOR_NAME + " "
                 + "FROM recruitment_stage_assessments assessment "
                 + "JOIN recruitment_application_stages ras "
                 + "ON ras.community_id=assessment.community_id "
@@ -229,7 +236,7 @@ public class RecruitmentDecisionDeskRepository {
 
     public List<WaitlistEntry> waitlist(Integer communityId,Long processId) {
         return jdbc.query(
-            "SELECT a.id,a.candidate_user_id,u.username,a.waitlist_position,a.resolved_at "
+            "SELECT a.id,a.candidate_user_id," + CANDIDATE_NAME + ",a.waitlist_position,a.resolved_at "
                 + "FROM recruitment_applications a LEFT JOIN users u ON u.id=a.candidate_user_id "
                 + "WHERE a.community_id=? AND a.process_id=? AND a.status='WAITLISTED' "
                 + "ORDER BY a.waitlist_position,a.id",
