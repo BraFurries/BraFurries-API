@@ -24,6 +24,7 @@ class GuildManagementServiceTest {
     @Mock GuildConfigurationStore store;
     @Mock CoddyGuildManagementClient coddy;
     @Mock Authentication authentication;
+    @Mock GuildSettingsAuditor auditor;
     @InjectMocks GuildManagementService service;
     private GuildResources resources;
 
@@ -804,7 +805,7 @@ class GuildManagementServiceTest {
         GuildResources withVisitor = new GuildResources(resources.guildId(),
             List.of(new GuildRole("123", "Visitante", 1, false, true)), resources.channels(), resources.categories(), resources.botCapabilities());
         when(access.authorize(authentication, resources.guildId())).thenReturn(new AuthorizedGuild(42L, withVisitor));
-        PortariaConfig visitorConfig = new PortariaConfig(true, null, "123", null, null, true, 15, true, false, 0, false, 30, false, 0);
+        PortariaConfig visitorConfig = new PortariaConfig(true, null, "123", null, null, true, 15, true, false, 0, false, 30, false, 0, false, 24);
         when(store.readPortaria(guildId, null)).thenReturn(new PortariaResponse(visitorConfig, List.of(flow(1)), flow(1), List.of(), true, false));
 
         when(coddy.autoJoin(resources.guildId(), 42L)).thenReturn(new AutoJoinRolesConfig(true, List.of(123L)));
@@ -866,7 +867,18 @@ class GuildManagementServiceTest {
         assertEquals(List.of(), capture.getValue().channelIds()); assertEquals(List.of(), capture.getValue().entryChannelIds());
     }
     private static PortariaResponse response(List<PortariaFlow> flows, PortariaFlow selected, boolean configured, boolean ambiguous) {
-        PortariaConfig config = new PortariaConfig(true,null,null,null,null,true,15,true,false,0,false,30,false,0);
+        PortariaConfig config = new PortariaConfig(true,null,null,null,null,true,15,true,false,0,false,30,false,0,false,24);
         return new PortariaResponse(config, flows, selected, List.of(), configured, ambiguous);
+    }
+
+    @Test void recordsActivityOnlyAfterASuccessfulSave() {
+        when(store.readServerChannels(Long.parseLong(resources.guildId())))
+            .thenReturn(new ServerChannelsConfig("800000000000000001", List.of(), false, null));
+        service.updateBirthdayChannel(authentication, resources.guildId(), new BirthdayChannelRequest("800000000000000001"));
+        verify(auditor).record(authentication, resources.guildId(), "birthday-channel", null);
+
+        assertThrows(ResponseStatusException.class, () ->
+            service.updateBirthdayChannel(authentication, resources.guildId(), new BirthdayChannelRequest("800000000000000999")));
+        verifyNoMoreInteractions(auditor);
     }
 }

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -104,7 +105,8 @@ public final class GuildManagementDtos {
         boolean aprovacaoAcessoProvisorioAtivo, int aprovacaoAcessoProvisorioDuracaoDias,
         boolean formularioPortariaAtivo, boolean idadeMinimaContaFichaAtiva, int idadeMinimaContaFichaDias,
         boolean idadeMinimaContaAcessoProvisorioAtiva, int idadeMinimaContaAcessoProvisorioDias,
-        boolean idadeMinimaEntradaServidorAtiva, int idadeMinimaEntradaServidorAnos
+        boolean idadeMinimaEntradaServidorAtiva, int idadeMinimaEntradaServidorAnos,
+        boolean cooldownReprovacaoAtivo, int cooldownReprovacaoHoras
     ) {}
     public record PortariaEnabledRequest(@NotNull Boolean enabled) {}
     public record PortariaFlow(Integer id, String name, String type, String targetChannelId,
@@ -130,7 +132,22 @@ public final class GuildManagementDtos {
                                      boolean idadeMinimaContaAcessoProvisorioAtiva,
                                      @Min(0) int idadeMinimaContaAcessoProvisorioDias,
                                      boolean idadeMinimaEntradaServidorAtiva,
-                                     @Min(0) int idadeMinimaEntradaServidorAnos) {}
+                                     @Min(0) int idadeMinimaEntradaServidorAnos,
+                                     // Optional (null keeps the stored value): wait after a staff rejection.
+                                     Boolean cooldownReprovacaoAtivo,
+                                     @Min(1) @Max(720) Integer cooldownReprovacaoHoras) {
+        public EntryUpdateRequest(String acessoProvisorioRoleId, String visitanteRoleId, String maior18RoleId,
+                                  String menor18RoleId, boolean aprovacaoAcessoProvisorioAtivo,
+                                  int aprovacaoAcessoProvisorioDuracaoDias, boolean idadeMinimaContaFichaAtiva,
+                                  int idadeMinimaContaFichaDias, boolean idadeMinimaContaAcessoProvisorioAtiva,
+                                  int idadeMinimaContaAcessoProvisorioDias, boolean idadeMinimaEntradaServidorAtiva,
+                                  int idadeMinimaEntradaServidorAnos) {
+            this(acessoProvisorioRoleId, visitanteRoleId, maior18RoleId, menor18RoleId, aprovacaoAcessoProvisorioAtivo,
+                aprovacaoAcessoProvisorioDuracaoDias, idadeMinimaContaFichaAtiva, idadeMinimaContaFichaDias,
+                idadeMinimaContaAcessoProvisorioAtiva, idadeMinimaContaAcessoProvisorioDias,
+                idadeMinimaEntradaServidorAtiva, idadeMinimaEntradaServidorAnos, null, null);
+        }
+    }
     public record CreateFlowRequest(@NotBlank @Size(max = 255) String name, @NotBlank String targetChannelId) {}
     public record ResultUpdateRequest(String targetChannelId, String approvedTargetChannelId, String rejectedTargetChannelId,
                                       boolean rejectionFeedbackEnabled) {}

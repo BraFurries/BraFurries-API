@@ -157,6 +157,7 @@ public class CommunityActivityService {
         action("AI_TOKEN_ROTATED", ActivityCategory.COMMUNITY),
         action("AI_TOKEN_REMOVED", ActivityCategory.COMMUNITY),
         action("ECONOMY_CONFIG_UPDATED", ActivityCategory.COMMUNITY),
+        action("GUILD_SETTINGS_UPDATED", ActivityCategory.SERVER),
         action("ECONOMY_STORE_ITEM_CREATED", ActivityCategory.SERVER),
         action("ECONOMY_STORE_ITEM_UPDATED", ActivityCategory.SERVER),
         action("ECONOMY_STORE_ITEM_ARCHIVED", ActivityCategory.SERVER),
@@ -473,6 +474,18 @@ public class CommunityActivityService {
             case "RECRUITMENT_APPLICATION", "RECRUITMENT_APPLICATION_STAGE", "RECRUITMENT_CANDIDATE_ATTEMPT" ->
                 resolution.labels().getOrDefault("APPLICATION:" + leadingId(id), "uma inscrição");
             case "TEMPORARY_ROLE_GRANT" -> resolution.labels().getOrDefault("TEMP_ROLE:" + id, "um membro");
+            case "GUILD_SETTINGS" -> switch (id == null ? "" : id) {
+                case "birthday-channel" -> "o canal de aniversário";
+                case "birthday-message" -> "a mensagem de aniversário";
+                case "ai-channels" -> "os canais da IA";
+                case "bump" -> "o Bump";
+                case "staff-roles" -> "os cargos da equipe";
+                case "vip-roles" -> "os cargos VIP";
+                case "portaria" -> "a Portaria";
+                case "auto-join" -> "os cargos automáticos";
+                case "thread-automations" -> "as automações de tópicos";
+                default -> "configurações do servidor";
+            };
             case "COMMAND_INCIDENT_GROUP" -> {
                 String command = metadata == null ? null : textField(metadata, "commandName");
                 yield command == null ? "um erro do Coddy" : "o erro do /" + command;

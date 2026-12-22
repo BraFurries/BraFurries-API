@@ -800,6 +800,47 @@ jobs:
           chmod +x mvnw
           ./mvnw -B -Dtest=CoddyIncidentMariaDbIntegrationTest test
 
+  # Independent job: thread automations / birthday message use baseline tables only.
+  guild-automations-disposable-integration:
+    name: Guild automations on disposable MariaDB
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout API candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Checkout exact reviewed Database baseline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: 60f9b82251bf540c50d8bc6313be1c79fa89fe35 # Database #113 (baseline unchanged)
+          path: .ci/automations-db
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Assemble synthetic fixture from the exact baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .ci/automations-db rev-parse HEAD)" = "60f9b82251bf540c50d8bc6313be1c79fa89fe35"
+          base=".ci/automations-db/flyway/sql/baseline/B20261020_001__adopt_production_schema.sql"
+          test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
+          mkdir -p src/test/resources
+          cp "$base" src/test/resources/automations_schema.sql
+
+      - name: Verify Coddy-compatible storage of thread automations and birthday message
+        env:
+          BRF_AUTOMATIONS_JDBC_INTEGRATION: "true"
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -Dtest=GuildAutomationStoreMariaDbIntegrationTest test
+
   # Independent job: scheduled messages and themes against the reviewed migration.
   scheduler-disposable-integration:
     name: Scheduler on disposable MariaDB
