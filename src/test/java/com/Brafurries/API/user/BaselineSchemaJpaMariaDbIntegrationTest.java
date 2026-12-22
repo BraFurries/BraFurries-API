@@ -140,6 +140,7 @@ class BaselineSchemaJpaMariaDbIntegrationTest {
         northGuild.setUsersQuantity(800);
         northGuild.setMembershipSyncState("HEALTHY");
         northGuild.setLastBotJoinedAt(LocalDateTime.of(2026, 11, 10, 8, 0));
+        northGuild.setLastBotLeftAt(LocalDateTime.of(2026, 11, 1, 8, 0));
         guilds.saveAndFlush(northGuild);
 
         CommunityDiscord southGuild = new CommunityDiscord();
@@ -149,6 +150,7 @@ class BaselineSchemaJpaMariaDbIntegrationTest {
         southGuild.setActive(false);
         southGuild.setUsersQuantity(300);
         southGuild.setMembershipSyncState("RECONCILIATION_REQUIRED");
+        southGuild.setLastBotJoinedAt(LocalDateTime.of(2026, 12, 1, 8, 0)); // Later than the active one.
         guilds.saveAndFlush(southGuild);
         entityManager.clear();
 
@@ -173,13 +175,14 @@ class BaselineSchemaJpaMariaDbIntegrationTest {
         var other = coddyPresence.list(1, 20, "", "inactive", south.getId(), null, null);
         assertEquals(1, other.pagination().totalItems());
 
-        // North joined; South never did, so it stays last when ordering by entry either way.
+        // By entry, the active North comes before the inactive South, which joined later.
+        // South never left, so it stays last when ordering by exit either way.
         String lobo = "123456789012345678";
         String gato = "223456789012345678";
         for (String[] order : new String[][] {
             {null, null, lobo}, {"joined", "asc", lobo}, {"joined", "desc", lobo}, {"name", "asc", gato}, {"name", "desc", lobo},
             {"members", "asc", gato}, {"members", "desc", lobo}, {"status", "asc", gato}, {"status", "desc", lobo},
-            {"left", "desc", gato}}) {
+            {"left", "asc", lobo}, {"left", "desc", lobo}}) {
             var ordered = coddyPresence.list(1, 1, "", "all", null, order[0], order[1]);
             assertEquals(order[2], ordered.items().getFirst().guildId(), order[0] + " " + order[1]);
             assertEquals(2, ordered.pagination().totalItems());

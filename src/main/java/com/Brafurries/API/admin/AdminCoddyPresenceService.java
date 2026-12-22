@@ -8,6 +8,7 @@ import com.Brafurries.API.entity.community.CommunityDiscord;
 import com.Brafurries.API.repository.community.CommunityDiscordRepository;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.JoinType;
+import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -103,8 +104,8 @@ public class AdminCoddyPresenceService {
     }
 
     /**
-     * Never-registered dates stay last in both directions, and name and id keep pages stable
-     * between ties. Spring Data drops this order from the count query by itself.
+     * Ordering by entry keeps active servers first in both directions, and ties in any other column
+     * show the latest entry first. Never-registered dates stay last, and name and id keep pages stable. Spring Data drops this order from the count query by itself.
      */
     private static Specification<CommunityDiscord> sorted(String column, boolean ascending) {
         return (root, criteria, cb) -> {
@@ -115,10 +116,15 @@ public class AdminCoddyPresenceService {
                 case "left" -> root.get("lastBotLeftAt");
                 default -> root.get("lastBotJoinedAt");
             };
-            criteria.orderBy(
-                cb.asc(cb.<Integer>selectCase().when(cb.isNull(value), 1).otherwise(0)),
-                ascending ? cb.asc(value) : cb.desc(value),
-                cb.asc(root.get("name")), cb.asc(root.get("id")));
+            List<Order> order = new ArrayList<>();
+            if ("joined".equals(column)) order.add(cb.desc(root.get("active")));
+            order.add(cb.asc(cb.<Integer>selectCase().when(cb.isNull(value), 1).otherwise(0)));
+            order.add(ascending ? cb.asc(value) : cb.desc(value));
+            // MariaDB already puts nulls last when descending.
+            if (!"joined".equals(column)) order.add(cb.desc(root.get("lastBotJoinedAt")));
+            order.add(cb.asc(root.get("name")));
+            order.add(cb.asc(root.get("id")));
+            criteria.orderBy(order);
             return cb.conjunction();
         };
     }
