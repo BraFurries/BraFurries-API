@@ -15,8 +15,11 @@ public final class AdminCanonicalMetricsDtos {
         String sampledAt
     ) {}
 
-    public record CommandDay(String date, Long executions) {}
+    /** failures: unexpected command errors (coddy_command_incidents); null when not tracked that day. */
+    public record CommandDay(String date, Long executions, Long failures) {}
     public record CommandRanking(String command, long executions) {}
+    /** failurePercent = failures / (executions + failures); null when executions are not tracked. */
+    public record FailureRanking(String command, long failures, long affectedMembers, Long executions, Double failurePercent) {}
 
     public record Summary(
         Long brafurriesMembers,
@@ -28,7 +31,10 @@ public final class AdminCanonicalMetricsDtos {
         Long commandsExecuted,
         boolean commandCoverageComplete,
         Long previousCommandsExecuted,
-        Double commandsGrowthPercent
+        Double commandsGrowthPercent,
+        Long commandsFailed,
+        boolean failureCoverageComplete,
+        Double failurePercent
     ) {}
 
     public record Report(
@@ -41,6 +47,8 @@ public final class AdminCanonicalMetricsDtos {
         Summary summary,
         List<DailySnapshot> dailySnapshots,
         List<CommandDay> commandUsage,
-        List<CommandRanking> topCommands
+        List<CommandRanking> topCommands,
+        String failureTrackingSince,
+        List<FailureRanking> topFailures
     ) {}
 }
