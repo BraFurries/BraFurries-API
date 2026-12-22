@@ -15,6 +15,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -27,6 +28,11 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Service
 public class AdminCanonicalMetricsService {
+    /** coddy_command_incidents started recording on this UTC day (Database#113, Coddy#76). */
+    static final LocalDate FAILURE_TRACKING_SINCE=LocalDate.of(2026,12,22);
+    /** Coddy prunes incidents older than this many days. */
+    static final int FAILURE_RETENTION_DAYS=90;
+
     private final JdbcTemplate jdbc;
     private final PlatformAuthorizationService platform;
 
@@ -111,12 +117,54 @@ public class AdminCanonicalMetricsService {
             ),start.atStartOfDay(),today.plusDays(1).atStartOfDay());
         Map<String,Long> commandDays=new HashMap<>();
         for(CommandDay day:reported)commandDays.put(day.date(),day.executions());
+        // Unexpected failures are only known from tracking start and within retention.
+        LocalDate retained=today.minusDays(FAILURE_RETENTION_DAYS-1);
+        LocalDate failuresFrom=FAILURE_TRACKING_SINCE.isAfter(retained)?FAILURE_TRACKING_SINCE:retained;
+        boolean failuresTracked=!failuresFrom.isAfter(today);
+        LocalDateTime failureWindowStart=(start.isBefore(failuresFrom)?failuresFrom:start).atStartOfDay();
+        LocalDateTime windowEnd=today.plusDays(1).atStartOfDay();
+        Map<String,Long> failureDays=new HashMap<>();
+        if(failuresTracked) {
+            jdbc.query("""
+                SELECT DATE(occurred_at) AS day, COUNT(*) AS failures
+                  FROM coddy_command_incidents
+                 WHERE occurred_at>=? AND occurred_at<?
+                 GROUP BY DATE(occurred_at)
+                """,(RowCallbackHandler)rs->failureDays.put(
+                    rs.getDate("day").toLocalDate().toString(),rs.getLong("failures")),
+                failureWindowStart,windowEnd);
+        }
         List<CommandDay> usage=new ArrayList<>();
+        long failed=0, failedCovered=0, executedCovered=0;
         for(LocalDate date=start;!date.isAfter(today);date=date.plusDays(1)) {
             Long total=firstDay==null||date.isBefore(firstDay)
                 ? null : commandDays.getOrDefault(date.toString(),0L);
-            usage.add(new CommandDay(date.toString(),total));
+            Long failures=date.isBefore(failuresFrom)?null:failureDays.getOrDefault(date.toString(),0L);
+            if(failures!=null) {
+                failed+=failures;
+                if(total!=null) { failedCovered+=failures; executedCovered+=total; }
+            }
+            usage.add(new CommandDay(date.toString(),total,failures));
         }
+        Long commandsFailed=failuresTracked?failed:null;
+        boolean failuresComplete=!start.isBefore(failuresFrom);
+        Double failurePercent=failedCovered+executedCovered==0?null
+            : Math.round(failedCovered*10000.0/(failedCovered+executedCovered))/100.0;
+        List<FailureRanking> topFailures=!failuresTracked?List.of():jdbc.query("""
+            SELECT i.command_name, COUNT(*) AS failures, COUNT(DISTINCT i.discord_user_id) AS members,
+                   (SELECT COUNT(*) FROM stats_coddy_command_executions e
+                     WHERE e.command_name=i.command_name AND e.completed_at>=? AND e.completed_at<?) AS executions
+              FROM coddy_command_incidents i
+             WHERE i.occurred_at>=? AND i.occurred_at<?
+             GROUP BY i.command_name
+             ORDER BY failures DESC, i.command_name ASC LIMIT 10
+            """,(rs,i)->{
+                long fails=rs.getLong("failures");
+                Long execs=firstDay==null?null:rs.getLong("executions");
+                Double percent=execs==null?null:Math.round(fails*10000.0/(fails+execs))/100.0;
+                return new FailureRanking(rs.getString("command_name"),fails,rs.getLong("members"),execs,percent);
+            },
+            failureWindowStart,windowEnd,failureWindowStart,windowEnd);
         List<CommandRanking> top=first==null?List.of():jdbc.query("""
             SELECT command_name,COUNT(*) AS uses
               FROM stats_coddy_command_executions
@@ -134,7 +182,8 @@ public class AdminCanonicalMetricsService {
             delta(last==null?null:last.coddyReach(),before==null?null:before.coddyReach()),
             last==null||last.reconciledServers()==null?0:last.reconciledServers(),
             last==null||last.activeServers()==null?0:last.activeServers(),
-            executions,complete,previous,growth
+            executions,complete,previous,growth,
+            commandsFailed,failuresComplete,failurePercent
         );
 
         Date firstSnapshot=jdbc.queryForObject("""
@@ -145,7 +194,8 @@ public class AdminCanonicalMetricsService {
             first==null?null:first+"Z",
             firstSnapshot==null?null:firstSnapshot.toString(),
             last==null?null:last.sampledAt(),
-            summary,timeline,usage,top);
+            summary,timeline,usage,top,
+            failuresTracked?failuresFrom.toString():null,topFailures);
     }
 
     private long countCommands(LocalDate from,LocalDate toExclusive) {

@@ -17,6 +17,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
+import java.sql.ResultSet;
+import static com.Brafurries.API.admin.dto.AdminCanonicalMetricsDtos.*;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -65,5 +68,35 @@ class AdminCanonicalMetricsServiceTest {
         assertFalse(report.summary().commandCoverageComplete());
         assertNull(report.summary().commandsGrowthPercent());
         assertNotNull(report.commandTrackingSince());
+    }
+
+    @Test void failuresBeforeTrackingAreUnknownAndRateUsesOnlyCoveredDays() throws Exception {
+        when(platform.officialCommunityId()).thenReturn(7);
+        LocalDate today=LocalDate.now(java.time.ZoneOffset.UTC);
+        when(jdbc.queryForObject(contains("SELECT MIN(completed_at)"),eq(Timestamp.class)))
+            .thenReturn(Timestamp.valueOf(today.minusDays(100).atStartOfDay()));
+        when(jdbc.queryForObject(contains("SELECT COUNT(*) FROM stats_coddy_command_executions"),
+            eq(Long.class),any(LocalDateTime.class),any(LocalDateTime.class))).thenReturn(98L);
+        lenient().when(jdbc.query(contains("SELECT DATE(completed_at) AS day"),
+            any(RowMapper.class),any(LocalDateTime.class),any(LocalDateTime.class)))
+            .thenReturn(List.of(new CommandDay(today.toString(),98L,null)));
+        ResultSet row=mock(ResultSet.class);
+        when(row.getDate("day")).thenReturn(Date.valueOf(today));
+        when(row.getLong("failures")).thenReturn(2L);
+        lenient().doAnswer(call->{ ((RowCallbackHandler)call.getArgument(1)).processRow(row); return null; })
+            .when(jdbc).query(contains("FROM coddy_command_incidents"),any(RowCallbackHandler.class),
+                any(LocalDateTime.class),any(LocalDateTime.class));
+
+        var report=service.read("7d");
+        var todayPoint=report.commandUsage().getLast();
+        assertEquals(98L,todayPoint.executions());
+        assertEquals(2L,todayPoint.failures());
+        assertEquals(2L,report.summary().commandsFailed());
+        assertEquals(2.0,report.summary().failurePercent());
+        long unknown=report.commandUsage().stream().filter(d->d.failures()==null).count();
+        long tracked=java.time.temporal.ChronoUnit.DAYS.between(AdminCanonicalMetricsService.FAILURE_TRACKING_SINCE,today)+1;
+        assertEquals(Math.max(0,7-tracked),unknown);
+        assertEquals(unknown==0,report.summary().failureCoverageComplete());
+        assertEquals(AdminCanonicalMetricsService.FAILURE_TRACKING_SINCE.toString(),report.failureTrackingSince());
     }
 }
