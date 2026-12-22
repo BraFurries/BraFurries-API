@@ -2,15 +2,9 @@ package com.Brafurries.API.user;
 
 import static com.Brafurries.API.user.dto.GuildWebhookDtos.*;
 
-import com.Brafurries.API.auth.common.AccountActor;
 import com.Brafurries.API.entity.community.CommunityAuditLog;
-import com.Brafurries.API.entity.community.CommunityDiscord;
-import com.Brafurries.API.entity.user.User;
-import com.Brafurries.API.repository.community.CommunityAuditLogRepository;
-import com.Brafurries.API.repository.community.CommunityDiscordRepository;
-import com.Brafurries.API.repository.user.UserRepository;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.Brafurries.API.user.GuildActorService.GuildActor;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
@@ -35,31 +29,24 @@ public class GuildWebhookService {
     private static final int MAX_AVATAR_DATA_URL = 700_000;
 
     private final GuildManagementAccessService access;
+    private final GuildActorService actors;
     private final CoddyWebhookClient coddy;
-    private final CommunityDiscordRepository links;
-    private final CommunityAuditLogRepository audits;
-    private final UserRepository users;
-    private final ObjectMapper json;
+    private final GuildMessageStore store;
 
-    public GuildWebhookService(GuildManagementAccessService access, CoddyWebhookClient coddy,
-                               CommunityDiscordRepository links, CommunityAuditLogRepository audits,
-                               UserRepository users, ObjectMapper json) {
+    public GuildWebhookService(GuildManagementAccessService access, GuildActorService actors,
+                               CoddyWebhookClient coddy, GuildMessageStore store) {
         this.access = access;
+        this.actors = actors;
         this.coddy = coddy;
-        this.links = links;
-        this.audits = audits;
-        this.users = users;
-        this.json = json;
+        this.store = store;
     }
-
-    private record Scope(String guildId, Long discordUserId, CommunityDiscord link, User actor) {}
 
     public WebhooksState list(Authentication auth, String guildId) {
         return coddy.list(guildId, access.authorize(auth, guildId).discordUserId());
     }
 
     public Webhook create(Authentication auth, String guildId, CreateWebhookRequest request) {
-        Scope scope = scope(auth, guildId);
+        GuildActor scope = actors.authorize(auth, guildId);
         requireSnowflake(request.channelId());
         String name = webhookName(request.name());
         String avatar = blankToNull(request.avatar());
@@ -79,7 +66,7 @@ public class GuildWebhookService {
     }
 
     public void delete(Authentication auth, String guildId, String webhookId) {
-        Scope scope = scope(auth, guildId);
+        GuildActor scope = actors.authorize(auth, guildId);
         requireSnowflake(webhookId);
         Map<String, Object> metadata = metadata("delete", scope);
         metadata.put("webhookId", webhookId);
@@ -92,52 +79,81 @@ public class GuildWebhookService {
     }
 
     public WebhookDelivery send(Authentication auth, String guildId, String webhookId, WebhookMessageRequest request) {
-        Scope scope = scope(auth, guildId);
+        GuildActor scope = actors.authorize(auth, guildId);
         requireSnowflake(webhookId);
         WebhookMessageRequest message = validated(request);
+        return deliver(scope, webhookId, message, store.startDelivery(scope.guild(), null, null, null,
+            Long.parseLong(webhookId), scope.user().getId(), "SENDING", null, Instant.now()));
+    }
+
+    /** Sends an already validated message and records the outcome of a started delivery. */
+    WebhookDelivery deliver(GuildActor scope, String webhookId, WebhookMessageRequest message, long deliveryId) {
         // The content itself is not stored: messageId identifies what was published.
         Map<String, Object> metadata = metadata("send", scope);
         metadata.put("webhookId", webhookId);
+        metadata.put("deliveryId", deliveryId);
         metadata.put("embedCount", message.embeds().size());
         metadata.put("allowMentions", message.allowMentions());
         if (message.username() != null) metadata.put("username", message.username());
-        return audited(scope, "WEBHOOK_MESSAGE_SENT", metadata, () -> {
-            WebhookDelivery delivery = coddy.send(guildId, scope.discordUserId(), webhookId, message);
-            metadata.put("channelId", delivery.channelId());
-            metadata.put("messageId", delivery.messageId());
-            return delivery;
-        });
+        WebhookDelivery sent;
+        try {
+            sent = audited(scope, "WEBHOOK_MESSAGE_SENT", metadata, () -> {
+                WebhookDelivery delivery = coddy.send(scope.guildId(), scope.discordUserId(), webhookId, message);
+                metadata.put("channelId", delivery.channelId());
+                metadata.put("messageId", delivery.messageId());
+                return delivery;
+            });
+        } catch (GuildOperationException ex) {
+            finish(deliveryId, ex.rejected() ? "REJECTED" : "UNCONFIRMED", null, ex.code());
+            throw ex;
+        }
+        finish(deliveryId, "SENT", sent, null);
+        return sent;
     }
 
-    private Scope scope(Authentication auth, String guildId) {
-        Long discordUserId = access.authorize(auth, guildId).discordUserId();
-        CommunityDiscord link = links.findByGuildId(Long.parseLong(guildId))
-            .filter(item -> Boolean.TRUE.equals(item.getActive()))
-            .orElseThrow(() -> new ResponseStatusException(
-                HttpStatus.NOT_FOUND, "Servidor não vinculado a uma Community ativa"));
-        User actor = AccountActor.find(users, auth)
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuário não autenticado"));
-        return new Scope(guildId, discordUserId, link, actor);
+    private void finish(long deliveryId, String status, WebhookDelivery sent, String code) {
+        try {
+            store.finishDelivery(deliveryId, status, sent == null ? null : Long.valueOf(sent.channelId()),
+                sent == null ? null : Long.valueOf(sent.messageId()), code, Instant.now());
+        } catch (RuntimeException ex) {
+            // The effect is already decided; the row later expires as UNCONFIRMED.
+            LOGGER.error("Delivery {} could not be recorded as {}", deliveryId, status, ex);
+        }
+    }
+
+    public SentMessage readMessage(Authentication auth, String guildId, String channelId, String messageId) {
+        requireSnowflake(channelId);
+        requireSnowflake(messageId);
+        return coddy.readMessage(guildId, access.authorize(auth, guildId).discordUserId(), channelId, messageId);
+    }
+
+    /** Name, avatar and mentions belong to the original sending and cannot change. */
+    public SentMessage editMessage(Authentication auth, String guildId, String channelId, String messageId,
+                                   WebhookMessageRequest request) {
+        GuildActor scope = actors.authorize(auth, guildId);
+        requireSnowflake(channelId);
+        requireSnowflake(messageId);
+        WebhookMessageRequest valid = validated(request);
+        WebhookMessageRequest message = new WebhookMessageRequest(valid.content(), null, null, false, valid.embeds());
+        Map<String, Object> metadata = metadata("edit", scope);
+        metadata.put("channelId", channelId);
+        metadata.put("messageId", messageId);
+        return audited(scope, "WEBHOOK_MESSAGE_EDITED", metadata,
+            () -> coddy.editMessage(guildId, scope.discordUserId(), channelId, messageId, message));
     }
 
     /**
      * Records the attempt before the external effect, so no Discord change can
      * exist without an author even if the process stops halfway.
      */
-    private <T> T audited(Scope scope, String action, Map<String, Object> metadata, Supplier<T> effect) {
-        CommunityAuditLog audit = new CommunityAuditLog();
-        audit.setCommunity(scope.link().getCommunity());
-        audit.setActorUser(scope.actor());
-        audit.setAction("WEBHOOK_ACTION_UNCONFIRMED");
-        audit.setTargetType("DISCORD_GUILD");
-        audit.setTargetId(scope.guildId());
-        audit.setMetadata(serialize(metadata));
-        CommunityAuditLog saved = audits.save(audit);
+    private <T> T audited(GuildActor scope, String action, Map<String, Object> metadata, Supplier<T> effect) {
+        CommunityAuditLog saved = actors.audit(
+            scope, "WEBHOOK_ACTION_UNCONFIRMED", "DISCORD_GUILD", scope.guildId(), metadata);
         T result;
         try {
             result = effect.get();
-        } catch (ResponseStatusException ex) {
-            if (ex.getStatusCode().is4xxClientError()) settle(saved, "WEBHOOK_ACTION_REJECTED", metadata);
+        } catch (GuildOperationException ex) {
+            if (ex.rejected()) settle(saved, "WEBHOOK_ACTION_REJECTED", metadata);
             throw ex;
         }
         settle(saved, action, metadata);
@@ -146,31 +162,22 @@ public class GuildWebhookService {
 
     private void settle(CommunityAuditLog audit, String action, Map<String, Object> metadata) {
         try {
-            audit.setAction(action);
-            audit.setMetadata(serialize(metadata));
-            audits.save(audit);
+            actors.settle(audit, action, metadata);
         } catch (RuntimeException ex) {
             // The effect is already decided; failing here would invite a duplicate.
             LOGGER.error("Webhook audit {} could not be settled as {}", audit.getId(), action, ex);
         }
     }
 
-    private static Map<String, Object> metadata(String operation, Scope scope) {
+    private static Map<String, Object> metadata(String operation, GuildActor scope) {
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("operation", operation);
         metadata.put("guildId", scope.guildId());
         return metadata;
     }
 
-    private String serialize(Map<String, Object> metadata) {
-        try {
-            return json.writeValueAsString(metadata);
-        } catch (JsonProcessingException ex) {
-            throw new IllegalStateException("Webhook audit metadata", ex);
-        }
-    }
-
     static WebhookMessageRequest validated(WebhookMessageRequest request) {
+        if (request == null) throw invalid("Escreva uma mensagem ou adicione um embed");
         String content = text(request.content(), 2000, "A mensagem");
         List<Embed> source = request.embeds() == null ? List.of() : request.embeds();
         if (source.size() > 10) throw invalid("Use no máximo 10 embeds por mensagem");
@@ -267,7 +274,7 @@ public class GuildWebhookService {
         return name;
     }
 
-    private static void requireSnowflake(String value) {
+    static void requireSnowflake(String value) {
         if (value == null || !value.matches("[1-9]\\d{0,18}")) throw invalid("Identificador do Discord inválido");
     }
 

@@ -11,6 +11,7 @@ import com.Brafurries.API.entity.community.CommunityDiscord;
 import com.Brafurries.API.entity.user.User;
 import com.Brafurries.API.repository.community.CommunityAuditLogRepository;
 import com.Brafurries.API.repository.community.CommunityDiscordRepository;
+import com.Brafurries.API.repository.user.UserDiscordRepository;
 import com.Brafurries.API.repository.user.UserRepository;
 import com.Brafurries.API.user.GuildManagementAccessService.AuthorizedGuild;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -34,6 +35,8 @@ class GuildWebhookServiceTest {
     private final Authentication auth = new UsernamePasswordAuthenticationToken("staff@example.test", "n/a", List.of());
     private final CommunityDiscord link = new CommunityDiscord();
     private final List<String> savedActions = new ArrayList<>();
+    private final GuildMessageStore store = mock(GuildMessageStore.class);
+    private final UserDiscordRepository discordAccounts = mock(UserDiscordRepository.class);
     private GuildWebhookService service;
 
     @BeforeEach void setUp() {
@@ -54,7 +57,10 @@ class GuildWebhookServiceTest {
             savedActions.add(row.getAction());
             return row;
         });
-        service = new GuildWebhookService(access, coddy, links, audits, users, new ObjectMapper());
+        when(store.startDelivery(eq(123L), isNull(), isNull(), isNull(), eq(900L), eq(7), eq("SENDING"), isNull(), any()))
+            .thenReturn(55L);
+        service = new GuildWebhookService(access,
+            new GuildActorService(access, links, audits, users, discordAccounts, new ObjectMapper()), coddy, store);
     }
 
     private static WebhookMessageRequest message(String content, Embed... embeds) {
@@ -78,6 +84,17 @@ class GuildWebhookServiceTest {
         });
         assertEquals("888", service.send(auth, "123", "900", message("Olá")).messageId());
         assertEquals(List.of("WEBHOOK_ACTION_UNCONFIRMED", "WEBHOOK_MESSAGE_SENT"), savedActions);
+        verify(store).finishDelivery(eq(55L), eq("SENT"), eq(777L), eq(888L), isNull(), any());
+    }
+
+    @Test void editingKeepsIdentityAndMentionsOutOfTheRequest() {
+        when(coddy.editMessage(eq("123"), eq(42L), eq("777"), eq("888"), any()))
+            .thenReturn(new SentMessage("900", "777", "anuncios", "888", "Raposa", "Nova", List.of()));
+        service.editMessage(auth, "123", "777", "888",
+            new WebhookMessageRequest("Nova", "Outro nome", "https://example.test/a.png", true, List.of()));
+        verify(coddy).editMessage("123", 42L, "777", "888",
+            new WebhookMessageRequest("Nova", null, null, false, List.of()));
+        assertEquals("WEBHOOK_MESSAGE_EDITED", savedActions.getLast());
     }
 
     @Test void auditNeverStoresTheMessageContent() {
@@ -89,13 +106,15 @@ class GuildWebhookServiceTest {
 
     @Test void rejectionAndUncertainDeliveryAreAuditedDifferently() {
         when(coddy.send(any(), any(), any(), any()))
-            .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
-            .thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE));
+            .thenThrow(new GuildOperationException(HttpStatus.FORBIDDEN, "guild_access_denied", "x"))
+            .thenThrow(new GuildOperationException(HttpStatus.SERVICE_UNAVAILABLE, "discord_uncertain", "x"));
         assertThrows(ResponseStatusException.class, () -> service.send(auth, "123", "900", message("Olá")));
         assertEquals(List.of("WEBHOOK_ACTION_UNCONFIRMED", "WEBHOOK_ACTION_REJECTED"), savedActions);
+        verify(store).finishDelivery(eq(55L), eq("REJECTED"), isNull(), isNull(), eq("guild_access_denied"), any());
         savedActions.clear();
         assertThrows(ResponseStatusException.class, () -> service.send(auth, "123", "900", message("Olá")));
         assertEquals(List.of("WEBHOOK_ACTION_UNCONFIRMED"), savedActions);
+        verify(store).finishDelivery(eq(55L), eq("UNCONFIRMED"), isNull(), isNull(), eq("discord_uncertain"), any());
         verify(coddy, times(2)).send(any(), any(), any(), any());
     }
 

@@ -3,6 +3,7 @@ package com.Brafurries.API.user;
 import static com.Brafurries.API.user.dto.ThemeDtos.*;
 
 import jakarta.validation.Valid;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
@@ -13,9 +14,45 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/user/me/guilds/{guildId}/themes")
 public class ThemeControlPlaneController {
     private final ThemeControlPlaneService service;
+    private final ThemeScheduleService schedules;
 
-    public ThemeControlPlaneController(ThemeControlPlaneService service) {
+    public ThemeControlPlaneController(ThemeControlPlaneService service, ThemeScheduleService schedules) {
         this.service = service;
+        this.schedules = schedules;
+    }
+
+    @GetMapping("/schedules")
+    public List<ThemeScheduleResponse> schedules(Authentication authentication, @PathVariable String guildId) {
+        return schedules.list(authentication, guildId);
+    }
+
+    @PostMapping("/schedules")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ThemeScheduleResponse schedule(
+        Authentication authentication,
+        @PathVariable String guildId,
+        @Valid @RequestBody ThemeScheduleRequest request
+    ) {
+        return schedules.create(authentication, guildId, request);
+    }
+
+    @PostMapping("/schedules/{scheduleId}/resume")
+    public ThemeScheduleResponse resumeSchedule(
+        Authentication authentication,
+        @PathVariable String guildId,
+        @PathVariable long scheduleId
+    ) {
+        return schedules.resume(authentication, guildId, scheduleId);
+    }
+
+    @DeleteMapping("/schedules/{scheduleId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancelSchedule(
+        Authentication authentication,
+        @PathVariable String guildId,
+        @PathVariable long scheduleId
+    ) {
+        schedules.cancel(authentication, guildId, scheduleId);
     }
 
     @GetMapping

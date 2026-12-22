@@ -34,6 +34,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
     "jwt.base-key=brf-loopback-test-key-not-a-real-secret-32bytes",
     "app.bot.status-token=brf-loopback-test-only-token",
     "spring.task.scheduling.enabled=false",
+    "app.guild-automation.enabled=false",
     "app.announcements.discord.enabled=false",
     "app.announcements.telegram.enabled=false",
     "discord_token=",

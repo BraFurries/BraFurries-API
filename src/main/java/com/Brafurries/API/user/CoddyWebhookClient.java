@@ -16,7 +16,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Coddy executes the Discord effects. A 4xx means nothing happened; a 503 means
@@ -78,9 +77,23 @@ public class CoddyWebhookClient {
             .body(request), WebhookDelivery.class);
     }
 
+    public SentMessage readMessage(String guildId, Long actorId, String channelId, String messageId) {
+        return call("message.read", http.get()
+            .uri(baseUrl + "/guilds/{guildId}/webhook-messages/{channelId}/{messageId}/{actorId}",
+                guildId, channelId, messageId, actorId), SentMessage.class);
+    }
+
+    public SentMessage editMessage(String guildId, Long actorId, String channelId, String messageId,
+                                   WebhookMessageRequest request) {
+        return call("message.edit", http.put()
+            .uri(baseUrl + "/guilds/{guildId}/webhook-messages/{channelId}/{messageId}/{actorId}",
+                guildId, channelId, messageId, actorId)
+            .body(request), SentMessage.class);
+    }
+
     private <T> T call(String operation, RestClient.RequestHeadersSpec<?> request, Class<T> type) {
         if (token == null || token.isBlank()) {
-            throw error(HttpStatus.SERVICE_UNAVAILABLE, "Autenticação interna do Coddy indisponível");
+            throw error(HttpStatus.SERVICE_UNAVAILABLE, "coddy_auth_missing", "Autenticação interna do Coddy indisponível");
         }
         try {
             T body = request.headers(headers -> headers.setBearerAuth(token)).retrieve().body(type);
@@ -104,39 +117,48 @@ public class CoddyWebhookClient {
         }
     }
 
-    private static ResponseStatusException translate(String code) {
+    private static GuildOperationException translate(String code) {
         return switch (code) {
-            case "guild_access_denied" -> error(HttpStatus.FORBIDDEN, "Sem permissão para gerenciar este servidor");
-            case "actor_missing_manage_webhooks" -> error(HttpStatus.FORBIDDEN,
+            case "guild_access_denied" -> error(HttpStatus.FORBIDDEN, code, "Sem permissão para gerenciar este servidor");
+            case "actor_missing_manage_webhooks" -> error(HttpStatus.FORBIDDEN, code,
                 "Você precisa da permissão Gerenciar Webhooks neste canal do Discord");
-            case "actor_missing_mention_everyone" -> error(HttpStatus.FORBIDDEN,
+            case "actor_missing_mention_everyone" -> error(HttpStatus.FORBIDDEN, code,
                 "Você precisa da permissão de mencionar todos neste canal do Discord para notificar pessoas");
-            case "bot_missing_manage_webhooks" -> error(HttpStatus.CONFLICT,
+            case "bot_missing_manage_webhooks" -> error(HttpStatus.CONFLICT, code,
                 "O Coddy precisa da permissão Gerenciar Webhooks neste canal do Discord");
-            case "guild_not_found" -> error(HttpStatus.NOT_FOUND, "Servidor não encontrado no Coddy");
-            case "channel_not_found" -> error(HttpStatus.NOT_FOUND, "Canal não encontrado no servidor");
-            case "webhook_not_found" -> error(HttpStatus.NOT_FOUND,
+            case "guild_not_found" -> error(HttpStatus.NOT_FOUND, code, "Servidor não encontrado no Coddy");
+            case "channel_not_found" -> error(HttpStatus.NOT_FOUND, code, "Canal não encontrado no servidor");
+            case "webhook_not_found" -> error(HttpStatus.NOT_FOUND, code,
                 "Webhook não encontrado; ele pode ter sido excluído no Discord");
-            case "channel_webhook_limit" -> error(HttpStatus.CONFLICT,
+            case "channel_webhook_limit" -> error(HttpStatus.CONFLICT, code,
                 "Este canal atingiu o limite de webhooks do Discord");
-            case "discord_rate_limited" -> error(HttpStatus.CONFLICT,
+            case "discord_rate_limited" -> error(HttpStatus.CONFLICT, code,
                 "O Discord limitou os envios; aguarde um pouco e tente novamente");
-            case "invalid_webhook_name" -> error(HttpStatus.UNPROCESSABLE_ENTITY,
+            case "invalid_webhook_name" -> error(HttpStatus.UNPROCESSABLE_ENTITY, code,
                 "Nome inválido: use de 1 a 80 caracteres, sem as palavras Discord ou Clyde");
-            case "invalid_avatar" -> error(HttpStatus.UNPROCESSABLE_ENTITY, "Imagem inválida: use PNG, JPEG ou GIF");
-            case "invalid_url" -> error(HttpStatus.UNPROCESSABLE_ENTITY, "Os links precisam começar com http:// ou https://");
-            case "invalid_message", "invalid_embed", "invalid_identifier", "invalid_webhook", "discord_rejected" ->
-                error(HttpStatus.UNPROCESSABLE_ENTITY, "O Discord não aceitou estes dados; revise os textos e links");
+            case "invalid_avatar" -> error(HttpStatus.UNPROCESSABLE_ENTITY, code, "Imagem inválida: use PNG, JPEG ou GIF");
+            case "invalid_url" -> error(HttpStatus.UNPROCESSABLE_ENTITY, code, "Os links precisam começar com http:// ou https://");
+            case "invalid_message", "invalid_embed", "invalid_identifier", "invalid_webhook", "discord_rejected" -> error(HttpStatus.UNPROCESSABLE_ENTITY, code, "O Discord não aceitou estes dados; revise os textos e links");
+            case "message_not_found" -> error(HttpStatus.NOT_FOUND, code,
+                "Mensagem não encontrada; só dá para editar mensagens enviadas pelos webhooks do Coddy");
+            // Coddy answered before touching Discord.
+            case "bot_not_ready" -> error(HttpStatus.SERVICE_UNAVAILABLE, code,
+                "O Coddy está iniciando; tente de novo em instantes");
             default -> uncertain();
         };
     }
 
-    private static ResponseStatusException uncertain() {
-        return error(HttpStatus.SERVICE_UNAVAILABLE,
+    /** User-facing text for a stored error code. */
+    static String describe(String code) {
+        return translate(code).getReason();
+    }
+
+    private static GuildOperationException uncertain() {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "discord_uncertain",
             "Não foi possível confirmar a operação com o Coddy; confira no Discord antes de repetir");
     }
 
-    private static ResponseStatusException error(HttpStatus status, String message) {
-        return new ResponseStatusException(status, message);
+    private static GuildOperationException error(HttpStatus status, String code, String message) {
+        return new GuildOperationException(status, code, message);
     }
 }

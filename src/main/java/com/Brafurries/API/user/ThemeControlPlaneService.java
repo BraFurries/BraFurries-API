@@ -263,6 +263,9 @@ public class ThemeControlPlaneService {
         }
 
         if (theme.deletedAt() == null) {
+            if (store.hasOpenSchedule(guild, themeId)) {
+                throw conflict("Cancele a programação deste tema antes de excluí-lo");
+            }
             User actor = authenticatedUser(authentication);
             transactions.executeWithoutResult(status -> {
                 if (!store.softDeleteTheme(guild, themeId)) {
@@ -389,21 +392,24 @@ public class ThemeControlPlaneService {
         if (request == null || !Boolean.TRUE.equals(request.confirmed())) {
             throw invalid("Confirmação explícita para aplicar o Theme é obrigatória");
         }
-        long guild = parseGuildId(guildId);
         String key = validateIdempotencyKey(idempotencyKey);
-        User actor = authenticatedUser(authentication);
+        return applyAs(guildId, authorized.discordUserId(), authenticatedUser(authentication), themeId, key);
+    }
 
+    /** Applies in the name of a person already authorized. Repeating the key never repeats the effect. */
+    ThemeOperationResponse applyAs(String guildId, Long discordUserId, User actor, long themeId, String key) {
+        long guild = parseGuildId(guildId);
         OperationStored existing = store.findOperationByKey(guild, key);
         if (existing != null) {
             validateOperationRetry(
                 existing,
                 "APPLY",
                 themeId,
-                authorized.discordUserId(),
+                discordUserId,
                 null
             );
             auditRequestedIfNeeded(guild, existing, actor);
-            return dispatchIfPending(guildId, authorized.discordUserId(), existing);
+            return dispatchIfPending(guildId, discordUserId, existing);
         }
 
         ThemeStored theme = requireTheme(guild, themeId);
@@ -418,7 +424,7 @@ public class ThemeControlPlaneService {
             operation = transactions.execute(status -> store.createApplyApplication(
                 guild,
                 themeId,
-                authorized.discordUserId(),
+                discordUserId,
                 actor.getId(),
                 key,
                 frozen
@@ -437,11 +443,11 @@ public class ThemeControlPlaneService {
             operation,
             "APPLY",
             themeId,
-            authorized.discordUserId(),
+            discordUserId,
             null
         );
         auditRequestedIfNeeded(guild, operation, actor);
-        return dispatchIfPending(guildId, authorized.discordUserId(), operation);
+        return dispatchIfPending(guildId, discordUserId, operation);
     }
 
     public ThemeApplicationsResponse applications(
@@ -502,24 +508,29 @@ public class ThemeControlPlaneService {
         if (request == null || !Boolean.TRUE.equals(request.confirmed())) {
             throw invalid("Confirmação explícita para restaurar o Theme é obrigatória");
         }
-        long guild = parseGuildId(guildId);
         String key = validateIdempotencyKey(idempotencyKey);
-        User actor = authenticatedUser(authentication);
+        return restoreAs(guildId, authorized.discordUserId(), authenticatedUser(authentication), applicationId,
+            Boolean.TRUE.equals(request.force()), key);
+    }
 
+    /** Restores in the name of a person already authorized. Repeating the key never repeats the effect. */
+    ThemeOperationResponse restoreAs(String guildId, Long discordUserId, User actor, long applicationId,
+                                     boolean force, String key) {
+        long guild = parseGuildId(guildId);
         OperationStored existing = store.findOperationByKey(guild, key);
         if (existing != null) {
             validateOperationRetry(
                 existing,
                 "RESTORE",
                 null,
-                authorized.discordUserId(),
-                Boolean.TRUE.equals(request.force())
+                discordUserId,
+                force
             );
             if (existing.applicationId() != applicationId) {
                 throw conflict("Idempotency-Key pertence a outra aplicação de Theme");
             }
             auditRequestedIfNeeded(guild, existing, actor);
-            return dispatchIfPending(guildId, authorized.discordUserId(), existing);
+            return dispatchIfPending(guildId, discordUserId, existing);
         }
 
         ApplicationStored active = store.findActiveApplication(guild);
@@ -535,10 +546,10 @@ public class ThemeControlPlaneService {
             operation = store.createRestoreOperation(
                 guild,
                 applicationId,
-                authorized.discordUserId(),
+                discordUserId,
                 actor.getId(),
                 key,
-                Boolean.TRUE.equals(request.force())
+                force
             );
         } catch (DuplicateKeyException duplicate) {
             operation = store.findOperationByKey(guild, key);
@@ -550,11 +561,11 @@ public class ThemeControlPlaneService {
             operation,
             "RESTORE",
             null,
-            authorized.discordUserId(),
-            Boolean.TRUE.equals(request.force())
+            discordUserId,
+            force
         );
         auditRequestedIfNeeded(guild, operation, actor);
-        return dispatchIfPending(guildId, authorized.discordUserId(), operation);
+        return dispatchIfPending(guildId, discordUserId, operation);
     }
 
     private ThemeOperationResponse dispatchIfPending(
@@ -837,6 +848,11 @@ public class ThemeControlPlaneService {
         if (sha256 != null) asset.put("sha256", sha256);
         if (sizeBytes != null) asset.put("sizeBytes", sizeBytes);
         return asset;
+    }
+
+    /** A theme that could be applied now, as far as its own definition goes. */
+    void requireApplicable(long guildId, long themeId) {
+        requireCompleteAssets(requireTheme(guildId, themeId));
     }
 
     private void requireCompleteAssets(ThemeStored theme) {

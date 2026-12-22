@@ -154,6 +154,24 @@ public final class ThemeDtos {
 
     public record ThemeApplicationsResponse(List<ThemeApplicationResponse> applications) {}
 
+    /**
+     * Local America/Sao_Paulo date-times ("2026-12-24T18:00"). Without applyAt, only the
+     * return of the theme already applied is scheduled.
+     */
+    public record ThemeScheduleRequest(@NotNull Long themeId, String applyAt, String restoreAt) {}
+
+    /** status: SCHEDULED, APPLIED, PAUSED, COMPLETED, FAILED or CANCELLED. */
+    public record ThemeScheduleResponse(
+        long id,
+        long themeId,
+        String themeName,
+        Instant applyAt,
+        Instant restoreAt,
+        String status,
+        String problem,
+        String ownerName
+    ) {}
+
     public record RollbackAssetUploadRequest(
         @NotBlank String assetType,
         @NotBlank String contentType,
