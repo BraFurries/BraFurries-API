@@ -767,7 +767,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: BraFurries/BraFurries-Database
-          ref: 3ae8d58989beb073b8fdae5fe5387c1d605a4fa0 # Database #113 (V20261222_007)
+          ref: 60f9b82251bf540c50d8bc6313be1c79fa89fe35 # Database #113 (V20261222_008)
           path: .ci/incidents-db
           persist-credentials: false
 
@@ -782,11 +782,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C .ci/incidents-db rev-parse HEAD)" = "3ae8d58989beb073b8fdae5fe5387c1d605a4fa0"
+          test "$(git -C .ci/incidents-db rev-parse HEAD)" = "60f9b82251bf540c50d8bc6313be1c79fa89fe35"
           db=".ci/incidents-db/flyway/sql"
           base="$db/baseline/B20261020_001__adopt_production_schema.sql"
           test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
-          migration="$db/versioned/V20261222_007__coddy_command_incidents.sql"
+          migration="$db/versioned/V20261222_008__coddy_command_incidents.sql"
           test "$(grep -c '^CREATE TABLE ' "$migration")" -eq 1
           mkdir -p src/test/resources
           { cat "$base"; printf '\n'; cat "$migration"; } > src/test/resources/incidents_schema.sql
