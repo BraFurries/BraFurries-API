@@ -264,7 +264,39 @@ class CommerceArtworkFileServiceTest {
         when(storage.thumbnail(any(byte[].class)))
             .thenReturn(new CommerceArtworkFileStorage.Thumbnail(new byte[]{2},1,1));
         assertArrayEquals(new byte[]{2},service.preview(auth,14L,55L).bytes());
+        assertArrayEquals(new byte[]{2},service.preview(auth,14L,55L).bytes());
+        verify(storage,times(1)).read(14L,"original","hash");
+        verify(storage,times(1)).thumbnail(any(byte[].class));
         verify(storage,never()).uploadThumbnail(anyLong(),anyLong(),any(byte[].class));
+    }
+
+    @Test
+    void cachedPreviewStillRequiresAuthorizationAndCurrentSelection() {
+        when(jdbc.queryForList(contains("AND is_preview=1"),eq(14L),eq(55L)))
+            .thenReturn(List.of(Map.of("mediaType","image/png","previewKey","thumb","previewHash","hash")));
+        when(storage.readThumbnail(14L,55L,"thumb","hash")).thenReturn(new byte[]{1});
+        assertArrayEquals(new byte[]{1},service.preview(auth,14L,55L).bytes());
+        assertArrayEquals(new byte[]{1},service.preview(auth,14L,55L).bytes());
+        verify(storage,times(1)).readThumbnail(14L,55L,"thumb","hash");
+        when(authorization.require(auth,PlatformPermission.ARTWORKS_MANAGE))
+            .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN));
+        assertEquals(HttpStatus.FORBIDDEN,assertThrows(ResponseStatusException.class,
+            ()->service.preview(auth,14L,55L)).getStatusCode());
+        verify(jdbc,times(2)).queryForList(contains("AND is_preview=1"),eq(14L),eq(55L));
+    }
+
+    @Test
+    void cacheNeverServesRemovedOrReplacedPreview() {
+        when(jdbc.queryForList(contains("AND is_preview=1"),eq(14L),eq(55L)))
+            .thenReturn(List.of(Map.of("mediaType","image/png","previewKey","thumb","previewHash","hash")))
+            .thenReturn(List.of(Map.of("mediaType","image/png","previewKey","new","previewHash","newHash")))
+            .thenReturn(List.of());
+        when(storage.readThumbnail(14L,55L,"thumb","hash")).thenReturn(new byte[]{1});
+        when(storage.readThumbnail(14L,55L,"new","newHash")).thenReturn(new byte[]{2});
+        assertArrayEquals(new byte[]{1},service.preview(auth,14L,55L).bytes());
+        assertArrayEquals(new byte[]{2},service.preview(auth,14L,55L).bytes());
+        assertEquals(HttpStatus.NOT_FOUND,assertThrows(ResponseStatusException.class,
+            ()->service.preview(auth,14L,55L)).getStatusCode());
     }
 
     @Test
