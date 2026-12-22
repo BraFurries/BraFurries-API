@@ -7,7 +7,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Clock of scheduled messages and themes. Every round is safe to repeat after a restart.
+ * Clock of scheduled messages, themes and raffles. Every round is safe to repeat after a restart.
  * app.guild-automation.enabled=false stops it without a new version; nothing is lost, but messages
  * more than one hour late are skipped when it returns.
  */
@@ -17,16 +17,19 @@ public class GuildAutomationJob {
     private static final Logger LOGGER = LoggerFactory.getLogger(GuildAutomationJob.class);
     private final GuildMessageService messages;
     private final ThemeScheduleService themes;
+    private final RaffleService raffles;
 
-    public GuildAutomationJob(GuildMessageService messages, ThemeScheduleService themes) {
+    public GuildAutomationJob(GuildMessageService messages, ThemeScheduleService themes, RaffleService raffles) {
         this.messages = messages;
         this.themes = themes;
+        this.raffles = raffles;
     }
 
     @Scheduled(fixedDelay = 20_000, initialDelay = 30_000)
     public void run() {
         guarded("messages", messages::dispatchDue);
         guarded("themes", themes::advance);
+        guarded("raffles", raffles::advance);
     }
 
     private static void guarded(String name, Runnable work) {
