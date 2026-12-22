@@ -107,7 +107,8 @@ class SessionHandoffMariaDbIntegrationTest {
 
         assertSame(session, service.exchange(CODDY, new ExchangeRequest(code, VERIFIER)));
         verify(auth).issueSession(alice, true);
-        verify(auth).requireSessionEligible(alice);
+        // Once when issuing, once again when exchanging.
+        verify(auth, times(2)).requireSessionEligible(alice);
 
         assertEquals(HttpStatus.UNAUTHORIZED, status(() -> service.exchange(CODDY, new ExchangeRequest(code, VERIFIER))));
         verify(auth, times(1)).issueSession(any(), anyBoolean());
