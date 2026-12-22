@@ -151,6 +151,8 @@ public class CommunityActivityService {
         action("ECONOMY_STORE_ITEM_UPDATED", ActivityCategory.SERVER),
         action("ECONOMY_STORE_ITEM_ARCHIVED", ActivityCategory.SERVER),
         action("ECONOMY_BALANCE_ADJUSTED", ActivityCategory.SERVER),
+        action("COMMAND_INCIDENTS_STATUS_CHANGED", ActivityCategory.SERVER),
+        action("COMMAND_INCIDENT_NOTIFICATION_REQUESTED", ActivityCategory.SERVER),
         action("RECRUITMENT_PENDING_DECISIONS_VIEWED", ActivityCategory.VIEWS),
         action("RECRUITMENT_PENDING_REVIEWS_VIEWED", ActivityCategory.VIEWS),
         action("RECRUITMENT_APPLICATION_VIEWED", ActivityCategory.VIEWS),
@@ -461,6 +463,10 @@ public class CommunityActivityService {
             case "RECRUITMENT_APPLICATION", "RECRUITMENT_APPLICATION_STAGE", "RECRUITMENT_CANDIDATE_ATTEMPT" ->
                 resolution.labels().getOrDefault("APPLICATION:" + leadingId(id), "uma inscrição");
             case "TEMPORARY_ROLE_GRANT" -> resolution.labels().getOrDefault("TEMP_ROLE:" + id, "um membro");
+            case "COMMAND_INCIDENT_GROUP" -> {
+                String command = metadata == null ? null : textField(metadata, "commandName");
+                yield command == null ? "um erro do Coddy" : "o erro do /" + command;
+            }
             case "ECONOMY_STORE_ITEM" -> {
                 String itemName = metadata == null ? null : textField(metadata, "itemName");
                 yield itemName == null ? "um item" : "o item “" + itemName + "”";
