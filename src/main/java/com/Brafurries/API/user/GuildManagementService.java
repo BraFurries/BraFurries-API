@@ -25,10 +25,22 @@ public class GuildManagementService {
     private final GuildConfigurationStore store;
     private final CoddyGuildManagementClient coddy;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final GuildSettingsAuditor auditor;
 
     public GuildManagementService(GuildManagementAccessService access, GuildConfigurationStore store,
                                   CoddyGuildManagementClient coddy) {
-        this.access = access; this.store = store; this.coddy = coddy;
+        this(access, store, coddy, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public GuildManagementService(GuildManagementAccessService access, GuildConfigurationStore store,
+                                  CoddyGuildManagementClient coddy, GuildSettingsAuditor auditor) {
+        this.access = access; this.store = store; this.coddy = coddy; this.auditor = auditor;
+    }
+
+    /** Activity entry for a saved settings area (no-op in unit tests without an auditor). */
+    private void audit(Authentication auth, String guildId, String area) {
+        if (auditor != null) auditor.record(auth, guildId, area, null);
     }
 
     public GuildResources resources(Authentication auth, String guildId) { return access.authorize(auth, guildId).resources(); }
@@ -42,6 +54,7 @@ public class GuildManagementService {
         AuthorizedGuild guild = access.authorize(auth, guildId);
         validateOptionalTextChannel(guild.resources(), request == null ? null : request.channelId());
         store.writeBirthdayChannel(Long.parseLong(guildId), request == null ? null : request.channelId());
+        audit(auth, guildId, "birthday-channel");
         return store.readServerChannels(Long.parseLong(guildId));
     }
 
@@ -55,6 +68,7 @@ public class GuildManagementService {
         if (request.channelLimitEnabled() && ids.isEmpty()) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
             "A limitação por canal está ativa. Selecione ao menos um canal da IA ou desative a limitação.");
         store.writeAiChannels(Long.parseLong(guildId), request.channelLimitEnabled(), ids);
+        audit(auth, guildId, "ai-channels");
         return store.readServerChannels(Long.parseLong(guildId));
     }
 
@@ -62,6 +76,7 @@ public class GuildManagementService {
         AuthorizedGuild guild = access.authorize(auth, guildId);
         validateOptionalTextChannel(guild.resources(), request == null ? null : request.channelId());
         store.writeBumpProcessingChannel(Long.parseLong(guildId), request == null ? null : request.channelId());
+        audit(auth, guildId, "bump");
         return store.readServerChannels(Long.parseLong(guildId));
     }
 
@@ -75,6 +90,7 @@ public class GuildManagementService {
         AuthorizedGuild guild = access.authorize(auth, guildId);
         validateOptionalTextChannel(guild.resources(), request == null ? null : request.channelId());
         store.writeBumpProcessingChannel(Long.parseLong(guildId), request == null ? null : request.channelId());
+        audit(auth, guildId, "bump");
         return bumpResponse(Long.parseLong(guildId));
     }
 
@@ -92,6 +108,7 @@ public class GuildManagementService {
         long id = Long.parseLong(guildId);
         if (request.sourceChannelId() != null) store.writeBumpProcessingChannel(id, request.sourceChannelId());
         store.writeBumpWarning(id, request.enabled(), request.targetChannelId(), writeMessages(messages));
+        audit(auth, guildId, "bump");
         return bumpResponse(id);
     }
 
@@ -123,6 +140,7 @@ public class GuildManagementService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Configuração de economia da guild não foi inicializada");
         store.writeBumpRoleReward(id, role);
         if (store.hasEconomyConfig(id)) store.writeBumpCoinReward(id, coins);
+        audit(auth, guildId, "bump");
         return bumpResponse(id);
     }
 
@@ -146,6 +164,7 @@ public class GuildManagementService {
         if (request.enabled() && !coins && !(request.roleId() != null && roleDays))
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Ranking mensal ativo exige recompensa efetiva");
         store.writeBumpMonthlyRanking(Long.parseLong(guildId), request, rewards);
+        audit(auth, guildId, "bump");
         return bumpResponse(Long.parseLong(guildId));
     }
 
@@ -164,6 +183,7 @@ public class GuildManagementService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "roleId deve ser numérico e positivo");
         requireRoles(guild.resources(), ids);
         store.writeStaffRoleIds(Long.parseLong(guildId), ids);
+        audit(auth, guildId, "staff-roles");
         return new StaffRolesResponse(ids, guild.resources().roles().stream().filter(role -> ids.contains(role.id())).toList());
     }
 
@@ -182,6 +202,7 @@ public class GuildManagementService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "roleId deve ser numérico e positivo");
         requireRoles(guild.resources(), ids);
         store.writeVipRoleIds(Long.parseLong(guildId), ids);
+        audit(auth, guildId, "vip-roles");
         return new StaffRolesResponse(ids, guild.resources().roles().stream().filter(role -> ids.contains(role.id())).toList());
     }
 
@@ -199,6 +220,7 @@ public class GuildManagementService {
             rollbackVisitorAutoJoin(guild, guildId, autoJoinMutation, failure);
             throw failure;
         }
+        audit(auth, guildId, "portaria");
         return store.readPortaria(Long.parseLong(guildId), null).config();
     }
 
@@ -209,6 +231,7 @@ public class GuildManagementService {
         }
         long parsedGuildId = Long.parseLong(guildId);
         store.writePortariaEnabled(parsedGuildId, request.enabled());
+        audit(auth, guildId, "portaria");
         return store.readPortaria(parsedGuildId, null);
     }
 
@@ -225,6 +248,7 @@ public class GuildManagementService {
             request.visitanteRoleId(), request.maior18RoleId(), request.menor18RoleId()));
         if (request.visitanteRoleId() != null && !request.visitanteRoleId().isBlank()) ensureVisitorAutoJoin(guild, guildId, request.visitanteRoleId());
         store.writeEntry(Long.parseLong(guildId), request);
+        audit(auth, guildId, "portaria");
         return store.readPortaria(Long.parseLong(guildId), flowId);
     }
 
@@ -232,6 +256,7 @@ public class GuildManagementService {
         AuthorizedGuild guild = access.authorize(auth, guildId);
         requireTextChannels(guild.resources(), List.of(request.targetChannelId()));
         int id = store.createPortariaFlow(Long.parseLong(guildId), request);
+        audit(auth, guildId, "portaria");
         return store.readPortaria(Long.parseLong(guildId), id);
     }
 
@@ -263,6 +288,7 @@ public class GuildManagementService {
     public PortariaResponse updateForm(Authentication auth, String guildId, int flowId, FormUpdateRequest request) {
         access.authorize(auth, guildId);
         store.writeForm(Long.parseLong(guildId), flowId, request);
+        audit(auth, guildId, "portaria");
         return store.readPortaria(Long.parseLong(guildId), flowId);
     }
 
@@ -272,6 +298,7 @@ public class GuildManagementService {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Canal de fichas obrigatório");
         requireTextChannels(guild.resources(), nullableValues(request.targetChannelId(), request.approvedTargetChannelId(), request.rejectedTargetChannelId()));
         store.writeResult(Long.parseLong(guildId), flowId, request);
+        audit(auth, guildId, "portaria");
         return store.readPortaria(Long.parseLong(guildId), flowId);
     }
 
@@ -375,7 +402,9 @@ public class GuildManagementService {
     public AutoJoinRolesResponse addAutoJoin(Authentication auth, String guildId, String roleId) {
         AuthorizedGuild guild = access.authorize(auth, guildId);
         requireSnowflake(roleId);
-        return autoJoinResponse(guild, guildId, coddy.addAutoJoin(guildId, guild.discordUserId(), roleId));
+        AutoJoinRolesConfig saved = coddy.addAutoJoin(guildId, guild.discordUserId(), roleId);
+        audit(auth, guildId, "auto-join");
+        return autoJoinResponse(guild, guildId, saved);
     }
 
     public AutoJoinRolesResponse removeAutoJoin(Authentication auth, String guildId, String roleId) {
@@ -384,13 +413,17 @@ public class GuildManagementService {
         AutoJoinRolesConfig current = coddy.autoJoin(guildId, guild.discordUserId());
         if (portariaVisitorRole(guildId) != null && roleId.equals(portariaVisitorRole(guildId)))
             throw portariaConflict();
-        return autoJoinResponse(guild, guildId, coddy.removeAutoJoin(guildId, guild.discordUserId(), roleId));
+        AutoJoinRolesConfig saved = coddy.removeAutoJoin(guildId, guild.discordUserId(), roleId);
+        audit(auth, guildId, "auto-join");
+        return autoJoinResponse(guild, guildId, saved);
     }
 
     public AutoJoinRolesResponse updateAutoJoin(Authentication auth, String guildId, boolean enabled) {
         AuthorizedGuild guild = access.authorize(auth, guildId);
         if (!enabled && portariaVisitorRole(guildId) != null) throw portariaConflict();
-        return autoJoinResponse(guild, guildId, coddy.updateAutoJoinEnabled(guildId, guild.discordUserId(), enabled));
+        AutoJoinRolesConfig saved = coddy.updateAutoJoinEnabled(guildId, guild.discordUserId(), enabled);
+        audit(auth, guildId, "auto-join");
+        return autoJoinResponse(guild, guildId, saved);
     }
 
     private AutoJoinRolesResponse autoJoinResponse(AuthorizedGuild guild, String guildId, AutoJoinRolesConfig config) {
@@ -428,6 +461,7 @@ public class GuildManagementService {
         }
         int publications = store.deletePortariaFlow(parsedGuildId, flowId);
         PortariaResponse state = store.readPortaria(parsedGuildId, null);
+        audit(auth, guildId, "portaria");
         return new DeleteFlowResult(flowId, publications, state.configured(), warnings);
     }
 
