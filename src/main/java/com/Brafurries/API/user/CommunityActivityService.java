@@ -34,6 +34,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +47,7 @@ public class CommunityActivityService {
     private static final int MAX_LIMIT = 100;
     private static final String EMPTY_ACTION_SENTINEL = "__NO_ACTIVITY_ACTION__";
 
+    // Every action written to community_audit_log, with the category shown in Activity.
     private static final Map<String, ActionDefinition> ACTIONS = Map.ofEntries(
         action("TEAM_ROLE_CREATED", ActivityCategory.TEAM),
         action("TEAM_ROLE_UPDATED", ActivityCategory.TEAM),
@@ -56,6 +58,8 @@ public class CommunityActivityService {
         action("TEAM_DEMAND_DELETED", ActivityCategory.TEAM),
         action("TEAM_MEMBER_ASSIGNED", ActivityCategory.TEAM),
         action("TEAM_MEMBER_REMOVED", ActivityCategory.TEAM),
+        action("TEAM_ROLE_DISCORD_LINKED", ActivityCategory.TEAM),
+        action("TEAM_ROLE_DISCORD_UNLINKED", ActivityCategory.TEAM),
         action("COMMUNITY_CAPABILITY_GRANTED", ActivityCategory.ACCESS),
         action("COMMUNITY_CAPABILITY_REVOKED", ActivityCategory.ACCESS),
         action("TEAM_ROLE_CAPABILITY_GRANTED", ActivityCategory.ACCESS),
@@ -63,13 +67,101 @@ public class CommunityActivityService {
         action("MEMBER_NOTE_CREATED", ActivityCategory.NOTES),
         action("MEMBER_NOTE_UPDATED", ActivityCategory.NOTES),
         action("MEMBER_NOTE_ARCHIVED", ActivityCategory.NOTES),
-        systemAction("COMMUNITY_OWNER_SYNCHRONIZED", ActivityCategory.COMMUNITY),
-        systemAction("COMMUNITY_OWNER_UNRESOLVED", ActivityCategory.COMMUNITY),
+        action("RECRUITMENT_PROCESS_CREATED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_PROCESS_IMPORTED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_PROCESS_RENAMED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_PROCESS_PUBLISHED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_PROCESS_CANCELLED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_PROCESS_ARCHIVED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_PROCESS_PURGED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_DRAFT_UPDATED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_DRAFT_DELETED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_TERMS_UPDATED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_ELIGIBILITY_UPDATED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_ATTEMPT_POLICY_UPDATED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_GRADE_POLICY_UPDATED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_DECISION_POLICY_UPDATED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_ENROLLMENT_OPENED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_ENROLLMENT_CLOSED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_STAGE_ADDED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_STAGE_UPDATED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_STAGE_REMOVED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_STAGES_REORDERED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_DECIDER_ASSIGNED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_DECIDER_REVOKED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_REVIEWER_ASSIGNED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_REVIEWER_REVOKED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_APPLICATION_SUBMITTED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_APPLICATION_ARCHIVED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_CANDIDATE_ATTEMPT_STARTED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_CANDIDATE_ATTEMPT_SUBMITTED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_ASSESSMENT_SUBMITTED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_BALLOT_CAST", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_STAGE_DECIDED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_RESULT_PUBLISHED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_WAITLIST_PROMOTED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_WAITLIST_REORDERED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_REAPPLY_COOLDOWN_SET", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_REAPPLY_COOLDOWN_CLEARED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_EXAM_BLOCK_APPEAL_REQUESTED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_EXAM_BLOCK_APPEAL_DENIED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_EXAM_ATTEMPT_REINSTATED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_EXAM_FOCUS_WARNING_ACKNOWLEDGED", ActivityCategory.RECRUITMENT),
+        action("RECRUITMENT_OBJECTIVE_ATTEMPT_GRADED", ActivityCategory.RECRUITMENT),
+        action("MODERATION_STAFF_ROLES_UPDATED", ActivityCategory.MODERATION),
+        action("COLLABORATIVE_MODERATION_UPDATED", ActivityCategory.MODERATION),
+        action("PORTARIA_BYPASS_CREATED", ActivityCategory.MODERATION),
+        action("PORTARIA_BYPASS_UPDATED", ActivityCategory.MODERATION),
+        action("PORTARIA_BYPASS_REMOVED", ActivityCategory.MODERATION),
+        action("PORTARIA_CLARIFICATION_CONFIG", ActivityCategory.MODERATION),
+        action("BACKUP_SETTINGS_UPDATED", ActivityCategory.SERVER),
+        action("BACKUP_CREATE_REQUESTED", ActivityCategory.SERVER),
+        action("BACKUP_RESTORE_REQUESTED", ActivityCategory.SERVER),
+        action("BACKUP_DELETED", ActivityCategory.SERVER),
+        action("THEME_CREATED", ActivityCategory.SERVER),
+        action("THEME_UPDATED", ActivityCategory.SERVER),
+        action("THEME_DELETED", ActivityCategory.SERVER),
+        action("THEME_APPLY_REQUESTED", ActivityCategory.SERVER),
+        action("THEME_RESTORE_REQUESTED", ActivityCategory.SERVER),
+        action("TEMPORARY_ROLE_GRANTED", ActivityCategory.SERVER),
+        action("TEMPORARY_ROLE_RENEWED", ActivityCategory.SERVER),
+        action("TEMPORARY_ROLE_CANCELLED", ActivityCategory.SERVER),
         action("XP_CONFIG_UPDATED", ActivityCategory.COMMUNITY),
+        action("VIP_CONFIG_UPDATED", ActivityCategory.COMMUNITY),
         action("AI_CONFIG_UPDATED", ActivityCategory.COMMUNITY),
         action("AI_TOKEN_ROTATED", ActivityCategory.COMMUNITY),
         action("AI_TOKEN_REMOVED", ActivityCategory.COMMUNITY),
-        action("VIP_CONFIG_UPDATED", ActivityCategory.COMMUNITY)
+        action("RECRUITMENT_PENDING_DECISIONS_VIEWED", ActivityCategory.VIEWS),
+        action("RECRUITMENT_PENDING_REVIEWS_VIEWED", ActivityCategory.VIEWS),
+        action("RECRUITMENT_APPLICATION_VIEWED", ActivityCategory.VIEWS),
+        action("RECRUITMENT_APPLICATION_HISTORY_VIEWED", ActivityCategory.VIEWS),
+        action("RECRUITMENT_MANAGER_QUEUE_VIEWED", ActivityCategory.VIEWS),
+        action("RECRUITMENT_MANAGER_APPLICATION_VIEWED", ActivityCategory.VIEWS),
+        action("RECRUITMENT_MANAGER_EVIDENCE_VIEWED", ActivityCategory.VIEWS),
+        action("RECRUITMENT_VOTE_TALLY_VIEWED", ActivityCategory.VIEWS),
+        action("RECRUITMENT_GRADE_SUMMARY_VIEWED", ActivityCategory.VIEWS),
+        action("RECRUITMENT_CANDIDATE_GRADE_VIEWED", ActivityCategory.VIEWS),
+        action("RECRUITMENT_CANDIDATE_GRADE_HISTORY_VIEWED", ActivityCategory.VIEWS),
+        action("RECRUITMENT_EXAM_BLOCK_REVIEW_VIEWED", ActivityCategory.VIEWS),
+        systemAction("COMMUNITY_OWNER_SYNCHRONIZED", ActivityCategory.COMMUNITY),
+        systemAction("COMMUNITY_OWNER_UNRESOLVED", ActivityCategory.COMMUNITY),
+        systemAction("RECRUITMENT_APPLICATION_AUTO_ARCHIVED", ActivityCategory.RECRUITMENT),
+        systemAction("RECRUITMENT_STAGE_AUTO_DECIDED", ActivityCategory.RECRUITMENT),
+        systemAction("RECRUITMENT_OBJECTIVE_STAGE_FINALIZED", ActivityCategory.RECRUITMENT),
+        systemAction("RECRUITMENT_VOTE_DECISION_FINALIZED", ActivityCategory.RECRUITMENT),
+        systemAction("RECRUITMENT_BALLOTS_CONSOLIDATED", ActivityCategory.RECRUITMENT),
+        systemAction("RECRUITMENT_EXAM_ATTEMPT_BLOCKED", ActivityCategory.RECRUITMENT),
+        systemAction("RECRUITMENT_EXAM_COPY_PREVENTED", ActivityCategory.RECRUITMENT),
+        systemAction("RECRUITMENT_EXAM_FOCUS_LOST", ActivityCategory.RECRUITMENT),
+        systemAction("PORTARIA_BYPASS_EXPIRED", ActivityCategory.MODERATION),
+        systemAction("BACKUP_CREATE_COMPLETED", ActivityCategory.SERVER),
+        systemAction("BACKUP_RESTORE_COMPLETED", ActivityCategory.SERVER),
+        systemAction("THEME_APPLIED", ActivityCategory.SERVER),
+        systemAction("THEME_APPLY_PARTIAL", ActivityCategory.SERVER),
+        systemAction("THEME_APPLY_FAILED", ActivityCategory.SERVER),
+        systemAction("THEME_RESTORED", ActivityCategory.SERVER),
+        systemAction("THEME_RESTORE_PARTIAL", ActivityCategory.SERVER),
+        systemAction("THEME_RESTORE_FAILED", ActivityCategory.SERVER)
     );
     private static final List<String> KNOWN_ACTIONS = ACTIONS.keySet().stream().sorted().toList();
 
@@ -272,6 +364,7 @@ public class CommunityActivityService {
             ? discord.findByCommunity(community).orElse(null)
             : null;
 
+        Map<String, String> labels = targetLabels(community.getId(), rows);
         Set<Integer> named = new LinkedHashSet<>(userById.keySet());
         rows.forEach(row -> { if (row.getActorUser() != null) named.add(row.getActorUser().getId()); });
 
@@ -281,7 +374,8 @@ public class CommunityActivityService {
             demandById,
             userById,
             discordLink,
-            communityNames(community.getId(), named)
+            communityNames(community.getId(), named),
+            labels
         );
     }
 
@@ -312,7 +406,8 @@ public class CommunityActivityService {
             row.getId(),
             row.getAction(),
             category.name(),
-            row.getCreatedAt(),
+            // Stored in UTC; sent with its offset so the browser shows local time.
+            row.getCreatedAt() == null ? null : row.getCreatedAt().atOffset(java.time.ZoneOffset.UTC),
             actor,
             target,
             details,
@@ -342,7 +437,11 @@ public class CommunityActivityService {
             }
             case "MEMBER_NOTE" -> "Nota interna #" + id;
             case "DISCORD_GUILD" -> discordLabel(id, resolution);
-            default -> type + " #" + id;
+            case "RECRUITMENT" -> resolution.labels().getOrDefault("RECRUITMENT:" + id, "Recrutamento");
+            case "RECRUITMENT_APPLICATION", "RECRUITMENT_APPLICATION_STAGE", "RECRUITMENT_CANDIDATE_ATTEMPT" ->
+                resolution.labels().getOrDefault("APPLICATION:" + leadingId(id), "uma inscrição");
+            case "TEMPORARY_ROLE_GRANT" -> resolution.labels().getOrDefault("TEMP_ROLE:" + id, "um membro");
+            default -> TARGET_NOUNS.getOrDefault(type, "item administrativo");
         };
 
         return new ActivityTarget(type, id, label);
@@ -617,6 +716,99 @@ public class CommunityActivityService {
         }
     }
 
+    /** Readable nouns for targets without their own lookup (never raw codes or ids). */
+    private static final Map<String, String> TARGET_NOUNS = Map.ofEntries(
+        Map.entry("DISCORD_THEME", "um tema"),
+        Map.entry("THEME_APPLICATION", "um tema"),
+        Map.entry("BACKUP_SNAPSHOT", "um backup"),
+        Map.entry("BACKUP_RESTORE", "uma restauração de backup"),
+        Map.entry("RECRUITMENT_STAGE", "uma etapa do recrutamento"),
+        Map.entry("RECRUITMENT_STAGE_DECIDER", "uma etapa do recrutamento"),
+        Map.entry("RECRUITMENT_STAGE_REVIEWER", "uma etapa do recrutamento"),
+        Map.entry("RECRUITMENT_EXAM_REVIEW", "uma prova do recrutamento"),
+        Map.entry("RECRUITMENT_OBJECTIVE_GRADE", "uma prova do recrutamento")
+    );
+
+    private JdbcTemplate jdbc;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setJdbc(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /** "12:34" → "12" (application-stage targets carry the application first). */
+    private static String leadingId(String id) {
+        int colon = id.indexOf(':');
+        return colon < 0 ? id : id.substring(0, colon);
+    }
+
+    /**
+     * Names for recruitment processes, applications (candidate) and temporary role grants
+     * (member), always scoped to this Community.
+     */
+    private Map<String, String> targetLabels(Integer communityId, List<CommunityAuditLog> rows) {
+        Map<String, String> labels = new HashMap<>();
+        if (jdbc == null) return labels;
+        Set<Long> processes = new LinkedHashSet<>();
+        Set<Long> applications = new LinkedHashSet<>();
+        Set<Long> grants = new LinkedHashSet<>();
+        for (CommunityAuditLog row : rows) {
+            String type = row.getTargetType();
+            String id = row.getTargetId();
+            if (type == null || id == null) continue;
+            Long value = longValue("RECRUITMENT_APPLICATION_STAGE".equals(type)
+                || "RECRUITMENT_CANDIDATE_ATTEMPT".equals(type) ? leadingId(id) : id);
+            if (value == null) continue;
+            switch (type) {
+                case "RECRUITMENT" -> processes.add(value);
+                case "RECRUITMENT_APPLICATION", "RECRUITMENT_APPLICATION_STAGE",
+                     "RECRUITMENT_CANDIDATE_ATTEMPT" -> applications.add(value);
+                case "TEMPORARY_ROLE_GRANT" -> grants.add(value);
+                default -> { }
+            }
+        }
+        var named = new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(jdbc);
+        if (!processes.isEmpty()) {
+            named.query("SELECT id,title FROM recruitment_processes WHERE community_id=:c AND id IN (:ids)",
+                new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("c", communityId)
+                    .addValue("ids", processes),
+                rs -> { labels.put("RECRUITMENT:" + rs.getLong("id"), rs.getString("title")); });
+        }
+        if (!applications.isEmpty()) {
+            Map<Long, Integer> candidates = new HashMap<>();
+            named.query("SELECT id,candidate_user_id FROM recruitment_applications WHERE community_id=:c AND id IN (:ids)",
+                new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("c", communityId)
+                    .addValue("ids", applications),
+                rs -> { candidates.put(rs.getLong("id"), rs.getInt("candidate_user_id")); });
+            Map<Integer, String> names = communityNames(communityId, candidates.values());
+            candidates.forEach((application, user) -> labels.put("APPLICATION:" + application,
+                "a inscrição de " + names.getOrDefault(user, "um candidato")));
+        }
+        if (!grants.isEmpty()) {
+            Map<Long, Integer> owners = new HashMap<>();
+            named.query("""
+                    SELECT g.id,ud.user_id FROM user_temp_roles g
+                    JOIN community_discord cd ON cd.id=g.disc_community_id AND cd.community_id=:c
+                    JOIN user_discord ud ON ud.id=g.disc_user_id
+                    WHERE g.id IN (:ids)
+                    """,
+                new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("c", communityId)
+                    .addValue("ids", grants),
+                rs -> { owners.put(rs.getLong("id"), rs.getInt("user_id")); });
+            Map<Integer, String> names = communityNames(communityId, owners.values());
+            owners.forEach((grant, user) -> labels.put("TEMP_ROLE:" + grant, names.getOrDefault(user, "um membro")));
+        }
+        return labels;
+    }
+
+    private static Long longValue(String raw) {
+        try {
+            return raw == null ? null : Long.valueOf(raw.trim());
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
     /** Names as shown in this Community (Discord identity), never the platform account names. */
     private Map<Integer, String> communityNames(Integer communityId, Collection<Integer> userIds) {
         Map<Integer, String> names = new HashMap<>();
@@ -653,7 +845,11 @@ public class CommunityActivityService {
         TEAM,
         ACCESS,
         NOTES,
+        RECRUITMENT,
+        MODERATION,
+        SERVER,
         COMMUNITY,
+        VIEWS,
         OTHER
     }
 
@@ -678,6 +874,7 @@ public class CommunityActivityService {
         Map<Integer, CommunityTeamDemand> demandById,
         Map<Integer, User> userById,
         CommunityDiscord discordLink,
-        Map<Integer, String> nameById
+        Map<Integer, String> nameById,
+        Map<String, String> labels
     ) {}
 }
