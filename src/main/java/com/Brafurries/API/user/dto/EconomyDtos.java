@@ -1,0 +1,113 @@
+package com.Brafurries.API.user.dto;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import java.util.List;
+
+/** Coddy economy managed from the site (guild settings, community store, member balances). */
+public final class EconomyDtos {
+
+    private EconomyDtos() {
+    }
+
+    /** Percent chance (0–100) of each roulette multiplier; the rest is a loss. */
+    public record BetOdds(@NotNull Double triple, @NotNull Double doubled, @NotNull Double single) {
+    }
+
+    /** Coins earned by chatting. coinsPerMessage = 0 turns it off. */
+    public record MessageRewards(
+        @NotNull Integer coinsPerMessage,
+        @NotNull Integer dailyCap,
+        @NotNull Integer cooldownSeconds
+    ) {
+    }
+
+    public record EconomyConfig(
+        boolean enabled,
+        String currencyName,
+        String currencySymbol,
+        int birthdayCoins,
+        double transferTaxPercent,
+        BetOdds betOdds,
+        MessageRewards messageRewards
+    ) {
+    }
+
+    public record EconomyConfigUpdateRequest(
+        @NotNull Boolean enabled,
+        @NotNull String currencyName,
+        String currencySymbol,
+        @NotNull Integer birthdayCoins,
+        @NotNull Double transferTaxPercent,
+        @NotNull @Valid BetOdds betOdds,
+        @NotNull @Valid MessageRewards messageRewards
+    ) {
+    }
+
+    /** ITEM: plain item. TEMPORARY_ROLE: service handled by Coddy. LEGACY_SERVICE: code-registered service. */
+    public enum StoreItemKind { ITEM, TEMPORARY_ROLE, LEGACY_SERVICE }
+
+    public record StoreItem(
+        int id,
+        String name,
+        String description,
+        int price,
+        String imageUrl,
+        Integer stockTotal,
+        Integer stockAvailable,
+        boolean allowMultiple,
+        boolean active,
+        StoreItemKind kind,
+        String roleId,
+        Long durationSeconds,
+        int ownersCount
+    ) {
+    }
+
+    public record StoreItemsResponse(List<StoreItem> items) {
+    }
+
+    public record StoreItemRequest(
+        @NotNull String name,
+        String description,
+        @NotNull Integer price,
+        String imageUrl,
+        Integer stockTotal,
+        @NotNull Boolean allowMultiple,
+        @NotNull Boolean active,
+        @NotNull StoreItemKind kind,
+        String roleId,
+        Long durationSeconds
+    ) {
+    }
+
+    public record MemberBalance(
+        int userId,
+        String displayName,
+        String username,
+        int balance,
+        int rank
+    ) {
+    }
+
+    public record BalancesResponse(
+        List<MemberBalance> items,
+        int page,
+        int pageSize,
+        long total,
+        long circulating
+    ) {
+    }
+
+    public enum BalanceOperation { SET, ADD }
+
+    public record BalanceAdjustmentRequest(
+        @NotNull BalanceOperation operation,
+        @NotNull Integer amount,
+        @NotNull String reason
+    ) {
+    }
+
+    public record BalanceAdjustmentResponse(int userId, int previousBalance, int balance) {
+    }
+}

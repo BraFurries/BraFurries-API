@@ -277,6 +277,25 @@ class CommunityActivityServiceTest {
     }
 
     @Test
+    void economyActionsAreCataloguedAndNameTheStoreItem() {
+        when(authorization.resolve(auth, 10)).thenReturn(context(owner, true, false));
+        LocalDateTime stored = LocalDateTime.of(2026, 12, 22, 12, 0);
+        CommunityAuditLog created = audit(401L, "ECONOMY_STORE_ITEM_CREATED", "ECONOMY_STORE_ITEM", "7",
+            "{\"guildId\":\"1\",\"itemName\":\"Adesivo\"}", stored);
+        CommunityAuditLog config = audit(402L, "ECONOMY_CONFIG_UPDATED", "DISCORD_GUILD", "1", "{}", stored);
+        when(auditLogs.findCommunityActivity(
+            eq(10), isNull(), isNull(), isNull(), isNull(), isNull(),
+            eq("ALL"), anyCollection(), anyCollection(), eq(false), any(Pageable.class)
+        )).thenReturn(List.of(created, config));
+
+        ActivityPage page = service.list(auth, 10, null, null, null, null, null, 30);
+
+        assertEquals("SERVER", page.items().get(0).category());
+        assertEquals("o item “Adesivo”", page.items().get(0).target().displayName());
+        assertEquals("COMMUNITY", page.items().get(1).category());
+    }
+
+    @Test
     void unknownActionFallsBackWithoutPublishingMetadata() throws Exception {
         when(authorization.resolve(auth, 10)).thenReturn(context(owner, true, false));
         CommunityAuditLog row = audit(
