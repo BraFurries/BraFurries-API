@@ -708,3 +708,48 @@ jobs:
         run: |
           chmod +x mvnw
           ./mvnw -B -Dtest=SessionHandoffMariaDbIntegrationTest test
+
+  # Independent job: Coddy economy managed from the site against the reviewed migration.
+  economy-disposable-integration:
+    name: Economy on disposable MariaDB
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout API candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Checkout exact reviewed Database economy schema
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: e8a43af363d5e66969295ce6db0b2b4ed5aa0bce # Database #110 (V20261222_005)
+          path: .ci/economy-db
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Assemble synthetic fixture using exact Database migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .ci/economy-db rev-parse HEAD)" = "e8a43af363d5e66969295ce6db0b2b4ed5aa0bce"
+          db=".ci/economy-db/flyway/sql"
+          base="$db/baseline/B20261020_001__adopt_production_schema.sql"
+          test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
+          migration="$db/versioned/V20261222_005__economy_site_management.sql"
+          test "$(grep -c '^CREATE TABLE ' "$migration")" -eq 1
+          test "$(grep -c '^ALTER TABLE ' "$migration")" -eq 2
+          mkdir -p src/test/resources
+          { cat "$base"; printf '\n'; cat "$migration"; } > src/test/resources/economy_schema.sql
+
+      - name: Verify settings, store, services and balances
+        env:
+          BRF_ECONOMY_JDBC_INTEGRATION: "true"
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -Dtest=EconomyMariaDbIntegrationTest test

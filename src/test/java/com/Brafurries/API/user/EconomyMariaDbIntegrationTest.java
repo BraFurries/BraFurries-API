@@ -1,0 +1,300 @@
+package com.Brafurries.API.user;
+
+import static com.Brafurries.API.user.dto.EconomyDtos.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+import com.Brafurries.API.entity.community.Community;
+import com.Brafurries.API.entity.community.CommunityAuditLog;
+import com.Brafurries.API.entity.community.CommunityDiscord;
+import com.Brafurries.API.entity.user.User;
+import com.Brafurries.API.repository.community.CommunityAuditLogRepository;
+import com.Brafurries.API.repository.community.CommunityDiscordRepository;
+import com.Brafurries.API.repository.user.UserRepository;
+import com.Brafurries.API.user.GuildManagementAccessService.AuthorizedGuild;
+import com.Brafurries.API.user.dto.GuildManagementDtos.BotCapabilities;
+import com.Brafurries.API.user.dto.GuildManagementDtos.GuildResources;
+import com.Brafurries.API.user.dto.GuildManagementDtos.GuildRole;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.mockito.ArgumentCaptor;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.server.ResponseStatusException;
+import org.testcontainers.containers.MariaDBContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+/**
+ * Economy SQL against the Database-owned schema (baseline + V20261222_005) at
+ * an exact reviewed SHA, in a private disposable container with synthetic data.
+ */
+@EnabledIfEnvironmentVariable(named = "BRF_ECONOMY_JDBC_INTEGRATION", matches = "true")
+@Testcontainers
+class EconomyMariaDbIntegrationTest {
+    private static final String GUILD = "880000000000000001";
+    private static final long GUILD_ID = Long.parseLong(GUILD);
+
+    @Container
+    static MariaDBContainer<?> database = new MariaDBContainer<>("mariadb:10.6.28")
+        .withDatabaseName("brf_economy_disposable")
+        .withUsername("brf_economy_synthetic")
+        .withPassword("brf_economy_synthetic_password")
+        .withInitScript("economy_schema.sql");
+
+    private JdbcTemplate jdbc;
+    private CommunityAuditLogRepository audits;
+    private EconomyService service;
+    private final Authentication auth = mock(Authentication.class);
+    private int community;
+    private int ana;
+    private int bia;
+    private int outsider;
+
+    private static GuildRole role(String id, String name, boolean editable, Boolean sensitive, Boolean byActor) {
+        return new GuildRole(id, name, 10, false, editable, sensitive, byActor);
+    }
+
+    @BeforeEach
+    void setUp() {
+        SingleConnectionDataSource dataSource = new SingleConnectionDataSource(
+            database.getJdbcUrl(), database.getUsername(), database.getPassword(), true);
+        jdbc = new JdbcTemplate(dataSource);
+        for (String table : List.of("user_inventory", "community_store", "user_economy", "config_economy",
+            "user_community_status", "user_discord", "community_discord", "communities", "users")) {
+            jdbc.update("DELETE FROM " + table + " WHERE 1=1");
+        }
+        jdbc.update("INSERT INTO communities (name) VALUES ('Synthetic economy')");
+        community = jdbc.queryForObject("SELECT MAX(id) FROM communities", Integer.class);
+        jdbc.update("INSERT INTO community_discord (community_id, guild_id, name, active) VALUES (?, ?, 'g', 1)",
+            community, GUILD_ID);
+        ana = user("ana_platform", "Ana na comunidade", "ana_discord", 900000000000000001L);
+        bia = user("bia_platform", null, "bia_discord", 900000000000000002L);
+        outsider = user("fora_platform", null, "fora_discord", 900000000000000003L);
+        jdbc.update("DELETE FROM user_community_status WHERE user_id = ?", outsider);
+
+        GuildManagementAccessService access = mock(GuildManagementAccessService.class);
+        GuildResources resources = new GuildResources(GUILD, List.of(
+            role("501", "Destaque", true, false, true),
+            role("502", "Admin", true, true, true),
+            role("503", "Acima do bot", false, false, true),
+            role("504", "Acima de mim", true, false, false),
+            role("505", "Sensibilidade desconhecida", true, null, true)
+        ), List.of(), List.of(), new BotCapabilities(true, true, true, List.of()));
+        when(access.authorize(auth, GUILD)).thenReturn(new AuthorizedGuild(1L, resources));
+
+        Community entity = new Community();
+        entity.setId(community);
+        CommunityDiscord link = new CommunityDiscord();
+        link.setCommunity(entity);
+        link.setGuildId(GUILD_ID);
+        CommunityDiscordRepository links = mock(CommunityDiscordRepository.class);
+        when(links.findByGuildId(GUILD_ID)).thenReturn(Optional.of(link));
+        audits = mock(CommunityAuditLogRepository.class);
+        User actor = new User();
+        actor.setId(ana);
+
+        service = new EconomyService(access, links, audits, mock(UserRepository.class), jdbc, new ObjectMapper(),
+            new DataSourceTransactionManager(dataSource)) {
+            @Override
+            User actor(Authentication authentication) {
+                return actor;
+            }
+        };
+    }
+
+    private int user(String username, String communityName, String discordName, long snowflake) {
+        jdbc.update("INSERT INTO users (username, display_name) VALUES (?, ?)", username, username);
+        int id = jdbc.queryForObject("SELECT MAX(id) FROM users", Integer.class);
+        jdbc.update("INSERT INTO user_discord (user_id, discord_user_id, username, display_name) VALUES (?, ?, ?, ?)",
+            id, snowflake, discordName, discordName);
+        jdbc.update("INSERT INTO user_community_status (user_id, community_id, display_name, member_since) VALUES (?, ?, ?, UTC_TIMESTAMP())",
+            id, community, communityName);
+        return id;
+    }
+
+    private HttpStatus status(Runnable call) {
+        ResponseStatusException error = assertThrows(ResponseStatusException.class, call::run);
+        return HttpStatus.valueOf(error.getStatusCode().value());
+    }
+
+    private EconomyConfigUpdateRequest config(double tax, double triple, int perMessage, int cap) {
+        return new EconomyConfigUpdateRequest(true, " Patinhas ", "🐾", 50, tax,
+            new BetOdds(triple, 15.0, 30.0), new MessageRewards(perMessage, cap, 45));
+    }
+
+    @Test
+    void settingsUseLegacyDefaultsThenUpsertWithoutTouchingBumpColumns() {
+        EconomyConfig initial = service.getConfig(auth, GUILD);
+        assertEquals(EconomyService.defaultConfig(), initial);
+
+        EconomyConfig saved = service.updateConfig(auth, GUILD, config(2.555, 5, 3, 300));
+        assertEquals("Patinhas", saved.currencyName());
+        assertEquals("🐾", saved.currencySymbol());
+        assertEquals(2.56, saved.transferTaxPercent());
+        assertEquals(new MessageRewards(3, 300, 45), saved.messageRewards());
+        assertEquals(1, jdbc.queryForObject(
+            "SELECT COUNT(*) FROM config_economy WHERE server_guild_id = ? AND bump_reward_enabled = 0 "
+                + "AND bump_points IS NULL AND economy_enabled = 1", Integer.class, GUILD_ID));
+
+        jdbc.update("UPDATE config_economy SET bump_reward_enabled = 1, bump_points = 10");
+        service.updateConfig(auth, GUILD, config(0, 5, 0, 0));
+        assertEquals(1, jdbc.queryForObject(
+            "SELECT COUNT(*) FROM config_economy WHERE bump_reward_enabled = 1 AND bump_points = 10 AND message_points = 0",
+            Integer.class));
+
+        ArgumentCaptor<CommunityAuditLog> audit = ArgumentCaptor.forClass(CommunityAuditLog.class);
+        verify(audits, times(2)).save(audit.capture());
+        assertEquals("ECONOMY_CONFIG_UPDATED", audit.getValue().getAction());
+
+        // Saving the same values again writes nothing.
+        service.updateConfig(auth, GUILD, config(0, 5, 0, 0));
+        verify(audits, times(2)).save(any());
+    }
+
+    @Test
+    void settingsRejectInvalidValues() {
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.updateConfig(auth, GUILD, config(51, 5, 0, 0))));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.updateConfig(auth, GUILD, config(0, 60, 0, 0))));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.updateConfig(auth, GUILD, config(0, 5, 5, 0))));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM config_economy", Integer.class));
+    }
+
+    @Test
+    void storeItemsLifecycleWithStockAndArchive() {
+        StoreItem created = service.createItem(auth, GUILD, new StoreItemRequest(
+            " Adesivo ", "Um adesivo", 100, "https://cdn.example/a.png", 10, false, true, StoreItemKind.ITEM, null, null));
+        assertEquals("Adesivo", created.name());
+        assertEquals(10, created.stockTotal());
+        assertEquals(10, created.stockAvailable());
+
+        jdbc.update("UPDATE community_store SET quantity_available = 7 WHERE id = ?", created.id());
+        StoreItem grown = service.updateItem(auth, GUILD, created.id(), new StoreItemRequest(
+            "Adesivo", null, 120, null, 15, true, false, StoreItemKind.ITEM, null, null));
+        assertEquals(12, grown.stockAvailable());
+        assertFalse(grown.active());
+        assertTrue(grown.allowMultiple());
+
+        StoreItem unlimited = service.updateItem(auth, GUILD, created.id(), new StoreItemRequest(
+            "Adesivo", null, 120, null, null, true, true, StoreItemKind.ITEM, null, null));
+        assertNull(unlimited.stockTotal());
+        assertNull(unlimited.stockAvailable());
+
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.updateItem(auth, GUILD, created.id(),
+            new StoreItemRequest("Adesivo", null, 120, null, null, true, true, StoreItemKind.TEMPORARY_ROLE, "501", 3600L))));
+
+        service.archiveItem(auth, GUILD, created.id());
+        assertTrue(service.listStore(auth, GUILD, false).items().isEmpty());
+        assertEquals(1, service.listStore(auth, GUILD, true).items().size());
+        assertEquals(1, jdbc.queryForObject(
+            "SELECT COUNT(*) FROM community_store WHERE archived_at IS NOT NULL AND active = 0", Integer.class));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.updateItem(auth, GUILD, created.id(),
+            new StoreItemRequest("Adesivo", null, 1, null, null, false, true, StoreItemKind.ITEM, null, null))));
+    }
+
+    @Test
+    void temporaryRoleServicesOnlySellSafeRoles() {
+        StoreItem service1 = service.createItem(auth, GUILD, new StoreItemRequest(
+            "Destaque por 1 dia", null, 500, null, 99, false, true, StoreItemKind.TEMPORARY_ROLE, "501", 86_400L));
+        assertEquals(StoreItemKind.TEMPORARY_ROLE, service1.kind());
+        assertEquals("501", service1.roleId());
+        assertEquals(86_400L, service1.durationSeconds());
+        assertNull(service1.stockTotal());
+        assertEquals(1, jdbc.queryForObject(
+            "SELECT COUNT(*) FROM community_store WHERE service_type='TEMPORARY_ROLE' AND service_guild_id=? "
+                + "AND is_service = b'1' AND quantity_total = 0", Integer.class, GUILD_ID));
+
+        for (String roleId : List.of("502", "503", "504", "505", "999", GUILD)) {
+            assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.createItem(auth, GUILD, new StoreItemRequest(
+                "Cargo", null, 10, null, null, false, true, StoreItemKind.TEMPORARY_ROLE, roleId, 3600L))), roleId);
+        }
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.createItem(auth, GUILD, new StoreItemRequest(
+            "Cargo", null, 10, null, null, false, true, StoreItemKind.TEMPORARY_ROLE, "501", 30L))));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.createItem(auth, GUILD, new StoreItemRequest(
+            "Legado", null, 10, null, null, false, true, StoreItemKind.LEGACY_SERVICE, null, null))));
+    }
+
+    @Test
+    void legacyServicesKeepTheirShapeAndOtherCommunitiesAreInvisible() {
+        jdbc.update("INSERT INTO community_store (community_id, owner_user_id, item_name, item_price, is_service, duration) "
+            + "VALUES (?, NULL, 'VIP legado', 300, b'1', 2592000)", community);
+        int legacy = jdbc.queryForObject("SELECT MAX(id) FROM community_store", Integer.class);
+        jdbc.update("INSERT INTO communities (name) VALUES ('Outra')");
+        int other = jdbc.queryForObject("SELECT MAX(id) FROM communities", Integer.class);
+        jdbc.update("INSERT INTO community_store (community_id, owner_user_id, item_name, item_price) VALUES (?, NULL, 'Alheio', 1)", other);
+        int foreign = jdbc.queryForObject("SELECT MAX(id) FROM community_store", Integer.class);
+
+        List<StoreItem> items = service.listStore(auth, GUILD, true).items();
+        assertEquals(1, items.size());
+        assertEquals(StoreItemKind.LEGACY_SERVICE, items.get(0).kind());
+
+        StoreItem renamed = service.updateItem(auth, GUILD, legacy, new StoreItemRequest(
+            "VIP mensal", "30 dias", 350, null, 5, true, true, StoreItemKind.LEGACY_SERVICE, "501", 60L));
+        assertEquals("VIP mensal", renamed.name());
+        assertEquals(2_592_000L, renamed.durationSeconds());
+        assertNull(renamed.roleId());
+
+        assertEquals(HttpStatus.NOT_FOUND, status(() -> service.archiveItem(auth, GUILD, foreign)));
+        jdbc.update("DELETE FROM community_store WHERE community_id = ?", other);
+        jdbc.update("DELETE FROM communities WHERE id = ?", other);
+    }
+
+    @Test
+    void balancesRankByGuildWithCommunityNamesAndSearch() {
+        jdbc.update("INSERT INTO user_economy (server_guild_id, user_id, bank_balance) VALUES (?, ?, 50), (?, ?, 200)",
+            GUILD_ID, ana, GUILD_ID, bia);
+
+        BalancesResponse all = service.listBalances(auth, GUILD, null, 0);
+        assertEquals(2, all.total());
+        assertEquals(250, all.circulating());
+        assertEquals("bia_discord", all.items().get(0).displayName());
+        assertEquals(1, all.items().get(0).rank());
+        assertEquals("Ana na comunidade", all.items().get(1).displayName());
+        assertEquals("ana_discord", all.items().get(1).username());
+        assertEquals(2, all.items().get(1).rank());
+
+        BalancesResponse found = service.listBalances(auth, GUILD, "@ana_disc", 0);
+        assertEquals(1, found.total());
+        assertEquals(2, found.items().get(0).rank());
+        assertEquals(0, service.listBalances(auth, GUILD, "100%_", 0).total());
+    }
+
+    @Test
+    void adjustmentsAreAuditedNeverNegativeAndOnlyForMembers() {
+        jdbc.update("INSERT INTO user_economy (server_guild_id, user_id, bank_balance) VALUES (?, ?, 50)", GUILD_ID, ana);
+
+        BalanceAdjustmentResponse added = service.adjustBalance(auth, GUILD, ana,
+            new BalanceAdjustmentRequest(BalanceOperation.ADD, 25, "Prêmio do evento"));
+        assertEquals(50, added.previousBalance());
+        assertEquals(75, added.balance());
+
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.adjustBalance(auth, GUILD, ana,
+            new BalanceAdjustmentRequest(BalanceOperation.ADD, -100, "Correção"))));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.adjustBalance(auth, GUILD, ana,
+            new BalanceAdjustmentRequest(BalanceOperation.SET, 10, "x"))));
+
+        BalanceAdjustmentResponse created = service.adjustBalance(auth, GUILD, bia,
+            new BalanceAdjustmentRequest(BalanceOperation.SET, 300, "Saldo inicial"));
+        assertEquals(0, created.previousBalance());
+        assertEquals(300, created.balance());
+
+        assertEquals(HttpStatus.NOT_FOUND, status(() -> service.adjustBalance(auth, GUILD, outsider,
+            new BalanceAdjustmentRequest(BalanceOperation.SET, 1, "Não é membro"))));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM user_economy WHERE user_id = ?", Integer.class, outsider));
+
+        ArgumentCaptor<CommunityAuditLog> audit = ArgumentCaptor.forClass(CommunityAuditLog.class);
+        verify(audits, times(2)).save(audit.capture());
+        assertEquals("ECONOMY_BALANCE_ADJUSTED", audit.getAllValues().get(0).getAction());
+        assertEquals(String.valueOf(ana), audit.getAllValues().get(0).getTargetId());
+        assertTrue(audit.getAllValues().get(0).getMetadata().contains("\"previousBalance\":50"));
+        assertTrue(audit.getAllValues().get(0).getMetadata().contains("Prêmio do evento"));
+    }
+}
