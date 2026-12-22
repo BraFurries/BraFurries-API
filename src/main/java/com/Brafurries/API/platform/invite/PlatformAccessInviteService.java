@@ -309,8 +309,8 @@ public class PlatformAccessInviteService {
                     """, community, role.id(), userId);
                 jdbc.update("""
                     INSERT INTO community_audit_log
-                        (community_id,actor_user_id,actor_type,action,target_type,target_id,metadata)
-                    VALUES (?,?,'HUMAN','TEAM_MEMBER_ASSIGNED','TEAM_ROLE_ASSIGNMENT',?,?)
+                        (community_id,actor_user_id,actor_type,action,target_type,target_id,metadata,created_at)
+                    VALUES (?,?,'HUMAN','TEAM_MEMBER_ASSIGNED','TEAM_ROLE_ASSIGNMENT',?,?,UTC_TIMESTAMP(6))
                     """, community, issuer, role.id() + ":" + userId,
                     "{\"roleId\":" + role.id() + ",\"userId\":" + userId + ",\"accessInviteId\":" + id + "}");
             }

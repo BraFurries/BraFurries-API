@@ -254,6 +254,29 @@ class CommunityActivityServiceTest {
     }
 
     @Test
+    void catalogCategorizesNewActionsAndSendsUtcOffset() {
+        when(authorization.resolve(auth, 10)).thenReturn(context(owner, true, false));
+        LocalDateTime stored = LocalDateTime.of(2026, 12, 22, 0, 11);
+        CommunityAuditLog linked = audit(301L, "TEAM_ROLE_DISCORD_LINKED", "TEAM_ROLE", "42", "{}", stored);
+        CommunityAuditLog viewed = audit(302L, "RECRUITMENT_PENDING_DECISIONS_VIEWED", "RECRUITMENT", "10", "{}", stored);
+        CommunityAuditLog backup = audit(303L, "BACKUP_CREATE_COMPLETED", "BACKUP_SNAPSHOT", "7", "{}", stored);
+        when(auditLogs.findCommunityActivity(
+            eq(10), isNull(), isNull(), isNull(), isNull(), isNull(),
+            eq("ALL"), anyCollection(), anyCollection(), eq(false), any(Pageable.class)
+        )).thenReturn(List.of(linked, viewed, backup));
+
+        ActivityPage page = service.list(auth, 10, null, null, null, null, null, 30);
+
+        assertEquals("TEAM", page.items().get(0).category());
+        assertEquals("VIEWS", page.items().get(1).category());
+        assertEquals("Recrutamento", page.items().get(1).target().displayName());
+        assertEquals("SERVER", page.items().get(2).category());
+        assertTrue(page.items().get(2).systemGenerated());
+        assertEquals("um backup", page.items().get(2).target().displayName());
+        assertEquals(java.time.OffsetDateTime.of(stored, java.time.ZoneOffset.UTC), page.items().get(0).createdAt());
+    }
+
+    @Test
     void unknownActionFallsBackWithoutPublishingMetadata() throws Exception {
         when(authorization.resolve(auth, 10)).thenReturn(context(owner, true, false));
         CommunityAuditLog row = audit(
@@ -274,7 +297,7 @@ class CommunityActivityServiceTest {
 
         assertEquals("OTHER", page.items().getFirst().category());
         assertEquals("SOME_FUTURE_ACTION", page.items().getFirst().action());
-        assertEquals("FUTURE_TARGET #abc", page.items().getFirst().target().displayName());
+        assertEquals("item administrativo", page.items().getFirst().target().displayName());
         assertFalse(serialized.contains("never-publish"));
         assertFalse(serialized.contains("secret"));
     }

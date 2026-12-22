@@ -81,8 +81,16 @@ public class CommunityActivityController {
         if (raw == null || raw.isBlank()) {
             return null;
         }
+        String value = raw.trim();
         try {
-            return LocalDateTime.parse(raw.trim());
+            // Browsers send their local day boundaries with an offset; audit times are UTC.
+            return java.time.OffsetDateTime.parse(value)
+                .withOffsetSameInstant(java.time.ZoneOffset.UTC).toLocalDateTime();
+        } catch (java.time.format.DateTimeParseException ignored) {
+            // Legacy clients: naive date-times are taken as UTC.
+        }
+        try {
+            return LocalDateTime.parse(value);
         } catch (java.time.format.DateTimeParseException exception) {
             throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.BAD_REQUEST,

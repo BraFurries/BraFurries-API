@@ -17,7 +17,7 @@ public final class CommunityActivityDtos {
         Long id,
         String action,
         String category,
-        LocalDateTime createdAt,
+        java.time.OffsetDateTime createdAt,
         ActivityActor actor,
         ActivityTarget target,
         ActivityDetails details,
