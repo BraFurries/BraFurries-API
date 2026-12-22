@@ -30,15 +30,17 @@ class AdminCoddyPresenceControllerTest {
             .param("pageSize", "15")
             .param("status", "inactive")
             .param("search", "Nome")
-            .param("communityId", "12"))
+            .param("communityId", "12")
+            .param("sort", "members")
+            .param("direction", "asc"))
             .andExpect(status().isOk());
-        verify(service).list(2, 15, "Nome", "inactive", 12);
+        verify(service).list(2, 15, "Nome", "inactive", 12, "members", "asc");
     }
 
     @Test
     void usesSafePaginationDefaults() throws Exception {
         mvc.perform(get("/admin/coddy-presence")).andExpect(status().isOk());
-        verify(service).list(1, 20, null, null, null);
+        verify(service).list(1, 20, null, null, null, null, null);
     }
 
     @Test

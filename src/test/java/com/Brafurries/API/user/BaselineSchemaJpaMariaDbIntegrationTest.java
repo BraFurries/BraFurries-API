@@ -154,27 +154,39 @@ class BaselineSchemaJpaMariaDbIntegrationTest {
 
         // One-to-one community fetch, count query and deterministic pagination
         // are all exercised on MariaDB with the Database-owned schema.
-        var first = coddyPresence.list(1, 1, "", "all", null);
+        var first = coddyPresence.list(1, 1, "", "all", null, null, null);
         assertEquals(2, first.pagination().totalItems());
         assertEquals(2, first.pagination().totalPages());
         assertEquals("123456789012345678", first.items().getFirst().guildId());
         assertEquals(1, first.items().size());
 
-        var byGuildId = coddyPresence.list(1, 20, "123456789012345678", "active", null);
+        var byGuildId = coddyPresence.list(1, 20, "123456789012345678", "active", null, null, null);
         assertEquals(1, byGuildId.pagination().totalItems());
         assertEquals(north.getId(), byGuildId.items().getFirst().communityId());
 
-        var byTenantName = coddyPresence.list(1, 20, "South Tenant", "all", null);
+        var byTenantName = coddyPresence.list(1, 20, "South Tenant", "all", null, null, null);
         assertEquals(1, byTenantName.pagination().totalItems());
         assertEquals(south.getId(), byTenantName.items().getFirst().communityId());
 
-        var scoped = coddyPresence.list(1, 20, "", "inactive", north.getId());
+        var scoped = coddyPresence.list(1, 20, "", "inactive", north.getId(), null, null);
         assertEquals(0, scoped.pagination().totalItems());
-        var other = coddyPresence.list(1, 20, "", "inactive", south.getId());
+        var other = coddyPresence.list(1, 20, "", "inactive", south.getId(), null, null);
         assertEquals(1, other.pagination().totalItems());
 
+        // North joined; South never did, so it stays last when ordering by entry either way.
+        String lobo = "123456789012345678";
+        String gato = "223456789012345678";
+        for (String[] order : new String[][] {
+            {null, null, lobo}, {"joined", "asc", lobo}, {"joined", "desc", lobo}, {"name", "asc", gato}, {"name", "desc", lobo},
+            {"members", "asc", gato}, {"members", "desc", lobo}, {"status", "asc", gato}, {"status", "desc", lobo},
+            {"left", "desc", gato}}) {
+            var ordered = coddyPresence.list(1, 1, "", "all", null, order[0], order[1]);
+            assertEquals(order[2], ordered.items().getFirst().guildId(), order[0] + " " + order[1]);
+            assertEquals(2, ordered.pagination().totalItems());
+        }
+
         // The search term is literal; % must not match arbitrary servers.
-        assertEquals(0, coddyPresence.list(1, 20, "%", "all", null).pagination().totalItems());
+        assertEquals(0, coddyPresence.list(1, 20, "%", "all", null, null, null).pagination().totalItems());
     }
 
     @Test
@@ -230,8 +242,8 @@ class BaselineSchemaJpaMariaDbIntegrationTest {
         var summary = coddyReach.read();
         assertEquals(2L, summary.uniqueMembers());
         assertEquals(2L, summary.reconciledServers());
-        assertEquals(2L, coddyPresence.list(1, 20, "", "active", null).summary().estimatedReach());
-        assertEquals(2L, coddyPresence.list(1, 20, "", "active", null).summary().reconciledServers());
+        assertEquals(2L, coddyPresence.list(1, 20, "", "active", null, null, null).summary().estimatedReach());
+        assertEquals(2L, coddyPresence.list(1, 20, "", "active", null, null, null).summary().reconciledServers());
     }
 
     private void createTrackedPresence(Community community, long guildId, User user, boolean present) {
