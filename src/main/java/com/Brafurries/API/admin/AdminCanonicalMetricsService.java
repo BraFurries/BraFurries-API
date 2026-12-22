@@ -113,7 +113,7 @@ public class AdminCanonicalMetricsService {
              WHERE completed_at>=? AND completed_at<?
              GROUP BY DATE(completed_at) ORDER BY day
             """,(rs,i)->new CommandDay(
-                rs.getDate("day").toLocalDate().toString(),rs.getLong("executions")
+                rs.getDate("day").toLocalDate().toString(),rs.getLong("executions"),null
             ),start.atStartOfDay(),today.plusDays(1).atStartOfDay());
         Map<String,Long> commandDays=new HashMap<>();
         for(CommandDay day:reported)commandDays.put(day.date(),day.executions());
