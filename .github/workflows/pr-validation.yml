@@ -754,6 +754,50 @@ jobs:
           chmod +x mvnw
           ./mvnw -B -Dtest=EconomyMariaDbIntegrationTest test
 
+  # Independent job: Coddy command incidents against the reviewed migration.
+  command-incidents-disposable-integration:
+    name: Command incidents on disposable MariaDB
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout API candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Checkout exact reviewed Database command incidents schema
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: 60f9b82251bf540c50d8bc6313be1c79fa89fe35 # Database #113 (V20261222_008)
+          path: .ci/incidents-db
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Assemble synthetic fixture using exact Database migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .ci/incidents-db rev-parse HEAD)" = "60f9b82251bf540c50d8bc6313be1c79fa89fe35"
+          db=".ci/incidents-db/flyway/sql"
+          base="$db/baseline/B20261020_001__adopt_production_schema.sql"
+          test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
+          migration="$db/versioned/V20261222_008__coddy_command_incidents.sql"
+          test "$(grep -c '^CREATE TABLE ' "$migration")" -eq 1
+          mkdir -p src/test/resources
+          { cat "$base"; printf '\n'; cat "$migration"; } > src/test/resources/incidents_schema.sql
+
+      - name: Verify grouping, tenant scope, resolution and notification requests
+        env:
+          BRF_INCIDENTS_JDBC_INTEGRATION: "true"
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -Dtest=CoddyIncidentMariaDbIntegrationTest test
+
   # Independent job: scheduled messages and themes against the reviewed migration.
   scheduler-disposable-integration:
     name: Scheduler on disposable MariaDB
