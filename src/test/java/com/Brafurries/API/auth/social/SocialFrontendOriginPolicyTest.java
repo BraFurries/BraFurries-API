@@ -50,4 +50,25 @@ class SocialFrontendOriginPolicyTest {
             policy.resolve("HTTPS://BRAFURRIES--PR94.WEB.APP/")
         );
     }
+
+    @Test
+    void acceptsCoddySiteOrigins() {
+        assertEquals("https://coddy.brafurries.com.br", policy.resolve("https://coddy.brafurries.com.br"));
+        assertEquals("http://localhost:4300", policy.resolve("http://localhost:4300"));
+        assertEquals(
+            "https://brafurries-coddy--pr3-abc123.web.app",
+            policy.resolve("https://brafurries-coddy--pr3-abc123.web.app")
+        );
+    }
+
+    @Test
+    void sessionHandoffTargetsAreOnlyExactCoddyOrigins() {
+        org.junit.jupiter.api.Assertions.assertTrue(policy.isSessionHandoffTarget("https://coddy.brafurries.com.br"));
+        org.junit.jupiter.api.Assertions.assertTrue(policy.isSessionHandoffTarget("https://brafurries-coddy--pr3.web.app"));
+        org.junit.jupiter.api.Assertions.assertFalse(policy.isSessionHandoffTarget("https://brafurries.com.br"));
+        org.junit.jupiter.api.Assertions.assertFalse(policy.isSessionHandoffTarget("https://coddy.brafurries.com.br/"));
+        org.junit.jupiter.api.Assertions.assertFalse(policy.isSessionHandoffTarget("https://coddy.brafurries.com.br.evil.example"));
+        org.junit.jupiter.api.Assertions.assertFalse(policy.isSessionHandoffTarget("https://brafurries-coddy--pr3.web.app:8443"));
+        org.junit.jupiter.api.Assertions.assertFalse(policy.isSessionHandoffTarget(null));
+    }
 }

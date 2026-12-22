@@ -107,12 +107,22 @@ public class AuthService {
 
         // A new login is an independent session. Password/security changes
         // revoke all refresh credentials explicitly in their own flows.
+        return issueSession(user, request.rememberMe() == null || request.rememberMe());
+    }
+
+    /**
+     * Issues a new, independent session (access token and, when persistent, a
+     * refresh token) for an already authenticated account. Callers own the
+     * authentication decision, call {@link #requireSessionEligible(User)} and
+     * hold the User row lock when the decision depends on its security state.
+     */
+    public LoginResponse issueSession(User user, boolean persistent) {
         List<String> roles = apiUserRoleRepository.findRoleNamesByUserId(user.getId());
         List<String> permissions = apiRolePermissionRepository.findPermissionNamesByUserId(user.getId());
         String accessToken = tokenService.generateAccessToken(user.getId(), user.getEmail(), roles, permissions, user.getAuthVersion());
 
         String refreshToken = null;
-        if (request.rememberMe() == null || request.rememberMe()) {
+        if (persistent) {
             refreshToken = tokenService.generateToken(64);
 
             UserRefreshToken refreshEntity = new UserRefreshToken();
@@ -425,6 +435,11 @@ public class AuthService {
                 ex
             );
         }
+    }
+
+    /** Same account checks as a password login: not consolidated, e-mail confirmed. */
+    public void requireSessionEligible(User user) {
+        ensureAccountConfirmed(user);
     }
 
     private void ensureAccountConfirmed(User user) {
