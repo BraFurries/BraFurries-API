@@ -58,7 +58,7 @@ class AdminCoddyPresenceServiceTest {
             .thenReturn(1L, 2L);
 
         var response = new AdminCoddyPresenceService(guilds, reach)
-            .list(1, 20, "123456789012345678", "active", 11);
+            .list(1, 20, "123456789012345678", "active", 11, null, null);
 
         assertEquals(4L, response.summary().knownServers());
         assertEquals(3L, response.summary().activeServers());
@@ -80,22 +80,25 @@ class AdminCoddyPresenceServiceTest {
         verify(guilds).findAll(any(Specification.class), pagination.capture());
         assertEquals(0, pagination.getValue().getPageNumber());
         assertEquals(20, pagination.getValue().getPageSize());
-        assertEquals("active: DESC,name: ASC,id: ASC", pagination.getValue().getSort().toString());
     }
 
     @Test
     void rejectsInvalidFiltersWithoutReadingGuilds() {
         var service = new AdminCoddyPresenceService(guilds, reach);
         assertEquals(400, assertThrows(ResponseStatusException.class,
-            () -> service.list(1, 20, "", "suspended", null)).getStatusCode().value());
+            () -> service.list(1, 20, "", "suspended", null, null, null)).getStatusCode().value());
         assertEquals(400, assertThrows(ResponseStatusException.class,
-            () -> service.list(0, 20, "", "active", null)).getStatusCode().value());
+            () -> service.list(0, 20, "", "active", null, null, null)).getStatusCode().value());
         assertEquals(400, assertThrows(ResponseStatusException.class,
-            () -> service.list(1, 101, "", "active", null)).getStatusCode().value());
+            () -> service.list(1, 101, "", "active", null, null, null)).getStatusCode().value());
         assertEquals(400, assertThrows(ResponseStatusException.class,
-            () -> service.list(1, 20, "", "active", 0)).getStatusCode().value());
+            () -> service.list(1, 20, "", "active", 0, null, null)).getStatusCode().value());
         assertEquals(400, assertThrows(ResponseStatusException.class,
-            () -> service.list(1, 20, "x".repeat(101), "all", null)).getStatusCode().value());
+            () -> service.list(1, 20, "x".repeat(101), "all", null, null, null)).getStatusCode().value());
+        assertEquals(400, assertThrows(ResponseStatusException.class,
+            () -> service.list(1, 20, "", "all", null, "guildId", "asc")).getStatusCode().value());
+        assertEquals(400, assertThrows(ResponseStatusException.class,
+            () -> service.list(1, 20, "", "all", null, "name", "sideways")).getStatusCode().value());
         verify(guilds, never()).findAll(any(Specification.class), any(Pageable.class));
     }
 }

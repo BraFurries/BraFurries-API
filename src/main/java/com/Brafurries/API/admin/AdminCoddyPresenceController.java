@@ -26,8 +26,10 @@ public class AdminCoddyPresenceController {
         @RequestParam(defaultValue = "20") int pageSize,
         @RequestParam(required = false) String search,
         @RequestParam(required = false) String status,
-        @RequestParam(required = false) Integer communityId
+        @RequestParam(required = false) Integer communityId,
+        @RequestParam(required = false) String sort,
+        @RequestParam(required = false) String direction
     ) {
-        return service.list(page, pageSize, search, status, communityId);
+        return service.list(page, pageSize, search, status, communityId, sort, direction);
     }
 }

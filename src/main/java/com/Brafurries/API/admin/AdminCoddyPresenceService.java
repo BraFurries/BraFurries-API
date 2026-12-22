@@ -6,6 +6,7 @@ import com.Brafurries.API.admin.dto.AdminCoddyPresenceDtos.Summary;
 import com.Brafurries.API.admin.dto.AdminDtos.AdminPagination;
 import com.Brafurries.API.entity.community.CommunityDiscord;
 import com.Brafurries.API.repository.community.CommunityDiscordRepository;
+import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Instant;
@@ -14,8 +15,8 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -28,6 +29,8 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Service
 public class AdminCoddyPresenceService {
+    private static final Set<String> SORTS = Set.of("name", "members", "status", "joined", "left");
+
     private final CommunityDiscordRepository guilds;
     private final AdminCoddyReachService reachService;
 
@@ -37,7 +40,8 @@ public class AdminCoddyPresenceService {
     }
 
     @Transactional(readOnly = true)
-    public Response list(int page, int pageSize, String search, String status, Integer communityId) {
+    public Response list(int page, int pageSize, String search, String status, Integer communityId,
+                         String sort, String direction) {
         if (page < 1 || pageSize < 1 || pageSize > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pagina ou tamanho invalido");
         }
@@ -58,11 +62,19 @@ public class AdminCoddyPresenceService {
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Status de presenca invalido");
         };
 
+        String column = sort == null || sort.isBlank() ? "joined" : sort.trim();
+        if (!SORTS.contains(column)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ordenacao invalida");
+        }
+        boolean ascending = switch (direction == null ? "" : direction.trim().toLowerCase(Locale.ROOT)) {
+            case "", "desc" -> false;
+            case "asc" -> true;
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Direcao de ordenacao invalida");
+        };
+
         var pageResult = guilds.findAll(
-            filter(query, activeFilter, communityId),
-            PageRequest.of(page - 1, pageSize, Sort.by(
-                Sort.Order.desc("active"), Sort.Order.asc("name"), Sort.Order.asc("id")
-            ))
+            filter(query, activeFilter, communityId).and(sorted(column, ascending)),
+            PageRequest.of(page - 1, pageSize)
         );
 
         LocalDateTime nowUtc = LocalDateTime.now(ZoneOffset.UTC);
@@ -88,6 +100,27 @@ public class AdminCoddyPresenceService {
             pageResult.getContent().stream().map(this::toServer).toList(),
             new AdminPagination(page, pageSize, pageResult.getTotalElements(), pageResult.getTotalPages())
         );
+    }
+
+    /**
+     * Never-registered dates stay last in both directions, and name and id keep pages stable
+     * between ties. Spring Data drops this order from the count query by itself.
+     */
+    private static Specification<CommunityDiscord> sorted(String column, boolean ascending) {
+        return (root, criteria, cb) -> {
+            Expression<?> value = switch (column) {
+                case "name" -> root.get("name");
+                case "members" -> cb.coalesce(root.<Integer>get("usersQuantity"), 0);
+                case "status" -> root.get("active");
+                case "left" -> root.get("lastBotLeftAt");
+                default -> root.get("lastBotJoinedAt");
+            };
+            criteria.orderBy(
+                cb.asc(cb.<Integer>selectCase().when(cb.isNull(value), 1).otherwise(0)),
+                ascending ? cb.asc(value) : cb.desc(value),
+                cb.asc(root.get("name")), cb.asc(root.get("id")));
+            return cb.conjunction();
+        };
     }
 
     private Specification<CommunityDiscord> filter(String search, Boolean active, Integer communityId) {
