@@ -39,6 +39,15 @@ class GuildManagementDtosTest {
             assertTrue(validator.validate(new StaffRolesRequest(List.of())).isEmpty());
             assertFalse(validator.validate(new EntryUpdateRequest(null, null, null, null,
                 true, 0, false, -1, false, -1, false, -1)).isEmpty());
+            // Rejection cooldown: optional, but when sent must be 1..720 hours.
+            assertTrue(validator.validate(new EntryUpdateRequest(null, null, null, null,
+                true, 15, false, 0, false, 30, false, 0, null, null)).isEmpty());
+            assertTrue(validator.validate(new EntryUpdateRequest(null, null, null, null,
+                true, 15, false, 0, false, 30, false, 0, true, 720)).isEmpty());
+            for (int hours : new int[] {0, 721}) {
+                assertFalse(validator.validate(new EntryUpdateRequest(null, null, null, null,
+                    true, 15, false, 0, false, 30, false, 0, true, hours)).isEmpty());
+            }
         }
     }
 

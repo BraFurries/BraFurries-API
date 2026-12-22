@@ -497,13 +497,15 @@ public class GuildConfigurationStore {
                    aprovacao_acesso_provisorio_ativo, aprovacao_acesso_provisorio_duracao_dias,
                    formulario_portaria_ativo, idade_minima_conta_ficha_ativa, idade_minima_conta_ficha_dias,
                    idade_minima_conta_acesso_provisorio_ativa, idade_minima_conta_acesso_provisorio_dias,
-                   idade_minima_entrada_servidor_ativa, idade_minima_entrada_servidor_anos
+                   idade_minima_entrada_servidor_ativa, idade_minima_entrada_servidor_anos,
+                   cooldown_reprovacao_ativo, cooldown_reprovacao_horas
             FROM portaria_base_config WHERE server_guild_id = ?
             """, rs -> rs.next() ? new PortariaConfig(
                 rs.getBoolean(1),
                 snowflake(rs.getObject(2)), snowflake(rs.getObject(3)), snowflake(rs.getObject(4)), snowflake(rs.getObject(5)),
                 rs.getBoolean(6), rs.getInt(7), rs.getBoolean(8), rs.getBoolean(9), rs.getInt(10),
-                rs.getBoolean(11), rs.getInt(12), rs.getBoolean(13), rs.getInt(14)) : emptyConfig(), guildId);
+                rs.getBoolean(11), rs.getInt(12), rs.getBoolean(13), rs.getInt(14),
+                rs.getBoolean(15), rs.getInt(16)) : emptyConfig(), guildId);
         List<PortariaFlow> flows = jdbc.query("""
             SELECT id, name, type, target_channel_id, approved_target_channel_id,
                    rejected_target_channel_id, rejection_feedback_enabled
@@ -528,12 +530,15 @@ public class GuildConfigurationStore {
               menor_18_role_id=?, aprovacao_acesso_provisorio_ativo=?, aprovacao_acesso_provisorio_duracao_dias=?,
               idade_minima_conta_ficha_ativa=?, idade_minima_conta_ficha_dias=?,
               idade_minima_conta_acesso_provisorio_ativa=?, idade_minima_conta_acesso_provisorio_dias=?,
-              idade_minima_entrada_servidor_ativa=?, idade_minima_entrada_servidor_anos=? WHERE server_guild_id=?
+              idade_minima_entrada_servidor_ativa=?, idade_minima_entrada_servidor_anos=?,
+              cooldown_reprovacao_ativo=COALESCE(?, cooldown_reprovacao_ativo),
+              cooldown_reprovacao_horas=COALESCE(?, cooldown_reprovacao_horas) WHERE server_guild_id=?
             """, nullableLong(request.acessoProvisorioRoleId()), nullableLong(request.visitanteRoleId()),
             nullableLong(request.maior18RoleId()), nullableLong(request.menor18RoleId()), request.aprovacaoAcessoProvisorioAtivo(),
             request.aprovacaoAcessoProvisorioDuracaoDias(), request.idadeMinimaContaFichaAtiva(), request.idadeMinimaContaFichaDias(),
             request.idadeMinimaContaAcessoProvisorioAtiva(), request.idadeMinimaContaAcessoProvisorioDias(),
-            request.idadeMinimaEntradaServidorAtiva(), request.idadeMinimaEntradaServidorAnos(), guildId);
+            request.idadeMinimaEntradaServidorAtiva(), request.idadeMinimaEntradaServidorAnos(),
+            request.cooldownReprovacaoAtivo(), request.cooldownReprovacaoHoras(), guildId);
     }
 
     @Transactional
@@ -574,7 +579,7 @@ public class GuildConfigurationStore {
         if (count == null || count == 0) throw new org.springframework.web.server.ResponseStatusException(
             org.springframework.http.HttpStatus.NOT_FOUND, "Fluxo da Portaria não encontrado neste servidor");
     }
-    private static PortariaConfig emptyConfig() { return new PortariaConfig(false,null,null,null,null,true,15,true,false,0,false,30,false,0); }
+    private static PortariaConfig emptyConfig() { return new PortariaConfig(false,null,null,null,null,true,15,true,false,0,false,30,false,0,false,24); }
     private static String snowflake(Object value) { return value == null ? null : value.toString(); }
     private static LocalDateTime localDateTime(Timestamp value) { return value == null ? null : value.toLocalDateTime(); }
     private static Long nullableLong(String value) { return value == null || value.isBlank() ? null : Long.valueOf(value); }
