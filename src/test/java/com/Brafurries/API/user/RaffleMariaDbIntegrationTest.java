@@ -157,7 +157,7 @@ class RaffleMariaDbIntegrationTest {
         assertEquals("Brilhante", raffle.prizeRoleName());
         assertEquals(24, raffle.prizeRoleHours());
         assertEquals("Pessoa 0", raffle.createdByName());
-        assertEquals(HttpStatus.BAD_REQUEST, status(() -> raffles.create(ana, GUILD, request(1, 0, 0, "556"))));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> raffles.create(ana, GUILD, request(1, 0, 0, "556"))));
         assertEquals(HttpStatus.BAD_REQUEST, status(() -> raffles.create(ana, GUILD, request(21, 0, 0, null))));
         jdbc.update("INSERT INTO config_economy (server_guild_id, economy_enabled) VALUES (?, 0)", GUILD_ID);
         assertEquals(HttpStatus.CONFLICT, status(() -> raffles.create(ana, GUILD, request(1, 10, 0, null))));
