@@ -664,3 +664,47 @@ jobs:
         run: |
           chmod +x mvnw
           ./mvnw -B -Dtest=TeamRoleDiscordSyncMariaDbIntegrationTest test
+
+  # Independent job: one-time session handoff codes against the reviewed migration.
+  session-handoff-disposable-integration:
+    name: Session handoff on disposable MariaDB
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout API candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Checkout exact reviewed Database session handoff schema
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: 40fb547581c7f80d73a6c49d315cbf55dc7c9e02 # Database #109 (V20261222_004)
+          path: .ci/session-handoff-db
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Assemble synthetic fixture using exact Database migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .ci/session-handoff-db rev-parse HEAD)" = "40fb547581c7f80d73a6c49d315cbf55dc7c9e02"
+          db=".ci/session-handoff-db/flyway/sql"
+          base="$db/baseline/B20261020_001__adopt_production_schema.sql"
+          test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
+          migration="$db/versioned/V20261222_004__user_session_handoff_codes.sql"
+          test "$(grep -c '^CREATE TABLE ' "$migration")" -eq 1
+          mkdir -p src/test/resources
+          { cat "$base"; printf '\n'; cat "$migration"; } > src/test/resources/session_handoff_schema.sql
+
+      - name: Verify single use, PKCE, origin binding, expiry and rate limit
+        env:
+          BRF_SESSION_HANDOFF_JDBC_INTEGRATION: "true"
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -Dtest=SessionHandoffMariaDbIntegrationTest test

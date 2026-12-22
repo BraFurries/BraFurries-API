@@ -211,7 +211,12 @@ public class SecurityConfig {
                 Arrays.stream(allowedOrigins.split(","))
                     .map(String::trim)
                     .filter(origin -> !origin.isEmpty()),
-                Stream.of(SocialFrontendOriginPolicy.FIREBASE_PREVIEW_ORIGIN_PATTERN)
+                Stream.of(
+                    SocialFrontendOriginPolicy.FIREBASE_PREVIEW_ORIGIN_PATTERN,
+                    SocialFrontendOriginPolicy.CODDY_ORIGIN,
+                    SocialFrontendOriginPolicy.CODDY_PREVIEW_ORIGIN_PATTERN,
+                    SocialFrontendOriginPolicy.CODDY_LOCAL_ORIGIN
+                )
             )
             .distinct()
             .toList();

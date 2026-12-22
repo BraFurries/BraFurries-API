@@ -12,9 +12,15 @@ public class SocialFrontendOriginPolicy {
 
     public static final String SESSION_ATTRIBUTE = "brafurries.oauth.frontend-origin";
     public static final String FIREBASE_PREVIEW_ORIGIN_PATTERN = "https://brafurries--*.web.app";
+    /** Dedicated Coddy site (same API, separate Firebase Hosting site). */
+    public static final String CODDY_ORIGIN = "https://coddy.brafurries.com.br";
+    public static final String CODDY_PREVIEW_ORIGIN_PATTERN = "https://brafurries-coddy--*.web.app";
+    public static final String CODDY_LOCAL_ORIGIN = "http://localhost:4300";
 
     private static final Pattern FIREBASE_PREVIEW_HOST =
         Pattern.compile("^brafurries--[a-z0-9-]+\\.web\\.app$");
+    private static final Pattern CODDY_PREVIEW_HOST =
+        Pattern.compile("^brafurries-coddy--[a-z0-9-]+\\.web\\.app$");
 
     private final String defaultFrontendOrigin;
 
@@ -33,7 +39,32 @@ public class SocialFrontendOriginPolicy {
         return defaultFrontendOrigin;
     }
 
+    /**
+     * Origins that may receive a session handed off from an existing BraFurries
+     * session (exact origin, already normalized). Only the Coddy site for now.
+     */
+    public boolean isSessionHandoffTarget(String candidate) {
+        return normalizeOrigin(candidate)
+            .filter(origin -> origin.equals(candidate))
+            .filter(this::isCoddyOrigin)
+            .isPresent();
+    }
+
+    private boolean isCoddyOrigin(String origin) {
+        if (origin.equals(CODDY_ORIGIN) || origin.equals(CODDY_LOCAL_ORIGIN)) {
+            return true;
+        }
+        URI uri = URI.create(origin);
+        return "https".equals(uri.getScheme())
+            && uri.getPort() == -1
+            && uri.getHost() != null
+            && CODDY_PREVIEW_HOST.matcher(uri.getHost()).matches();
+    }
+
     private boolean isAllowed(String origin) {
+        if (isCoddyOrigin(origin)) {
+            return true;
+        }
         if (origin.equals(defaultFrontendOrigin)
             || origin.equals("https://brafurries.com.br")
             || origin.equals("https://www.brafurries.com.br")
