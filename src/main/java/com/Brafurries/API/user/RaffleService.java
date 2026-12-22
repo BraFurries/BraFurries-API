@@ -1,5 +1,6 @@
 package com.Brafurries.API.user;
 
+import static com.Brafurries.API.user.GuildInput.*;
 import static com.Brafurries.API.user.dto.GuildManagementDtos.*;
 import static com.Brafurries.API.user.dto.RaffleDtos.*;
 
@@ -11,27 +12,22 @@ import com.Brafurries.API.user.RaffleStore.RaffleWrite;
 import com.Brafurries.API.user.RaffleStore.WinnerRow;
 import java.security.SecureRandom;
 import java.time.Clock;
-import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Raffles of a guild. Coddy publishes the message and records entries; everything that decides a
@@ -256,9 +252,7 @@ public class RaffleService {
         String prize = text(r.prize(), 1, 200, "Descreva o prêmio em até 200 caracteres");
         String description = r.description() == null || r.description().isBlank() ? null
             : text(r.description(), 1, 1500, "A descrição pode ter até 1500 caracteres");
-        GuildChannel channel = Optional.ofNullable(authorized.resources().channels()).orElse(List.of()).stream()
-            .filter(item -> item.id().equals(r.channelId()) && Set.of("text", "news").contains(item.type()))
-            .findFirst().orElseThrow(() -> invalid("Escolha um canal de texto do servidor"));
+        GuildChannel channel = textChannel(authorized, r.channelId());
         int winners = range(r.winnerCount(), 1, 20, "Escolha de 1 a 20 vencedores");
         int price = range(r.entryPrice() == null ? 0 : r.entryPrice(), 0, MAX_COINS, "A entrada pode custar até 1.000.000");
         int coins = range(r.prizeCoins() == null ? 0 : r.prizeCoins(), 0, MAX_COINS, "O prêmio pode ter até 1.000.000 moedas");
@@ -286,31 +280,10 @@ public class RaffleService {
     }
 
     private Instant endsAt(String local) {
-        Instant value;
-        try {
-            value = LocalDateTime.parse(local == null ? "" : local).atZone(GuildMessageService.ZONE).toInstant();
-        } catch (DateTimeException ex) {
-            throw invalid("Escolha uma data e um horário válidos");
-        }
+        Instant value = localTime(local);
         Instant now = clock.instant();
         if (value.isBefore(now.plus(Duration.ofMinutes(1)))) throw invalid("Escolha uma data e um horário no futuro");
         if (value.isAfter(now.plus(Duration.ofDays(90)))) throw invalid("O sorteio pode ficar aberto por até 90 dias");
-        return value;
-    }
-
-    private static GuildRole role(AuthorizedGuild authorized, String id) {
-        return authorized.resources().roles().stream().filter(item -> item.id().equals(id)).findFirst()
-            .orElseThrow(() -> invalid("Cargo não encontrado no servidor"));
-    }
-
-    private static int range(Integer value, int min, int max, String message) {
-        if (value == null || value < min || value > max) throw invalid(message);
-        return value;
-    }
-
-    private static String text(String raw, int min, int max, String message) {
-        String value = raw == null ? "" : raw.trim();
-        if (value.length() < min || value.length() > max) throw invalid(message);
         return value;
     }
 
@@ -354,17 +327,5 @@ public class RaffleService {
         metadata.put("name", title);
         metadata.putAll(extra);
         actors.audit(actor, action, "RAFFLE", String.valueOf(id), metadata);
-    }
-
-    private static ResponseStatusException invalid(String message) {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
-    }
-
-    private static ResponseStatusException conflict(String message) {
-        return new ResponseStatusException(HttpStatus.CONFLICT, message);
-    }
-
-    private static ResponseStatusException notFound(String message) {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND, message);
     }
 }
