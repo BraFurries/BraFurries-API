@@ -131,6 +131,11 @@ public class CommunityActivityService {
         action("AI_CONFIG_UPDATED", ActivityCategory.COMMUNITY),
         action("AI_TOKEN_ROTATED", ActivityCategory.COMMUNITY),
         action("AI_TOKEN_REMOVED", ActivityCategory.COMMUNITY),
+        action("ECONOMY_CONFIG_UPDATED", ActivityCategory.COMMUNITY),
+        action("ECONOMY_STORE_ITEM_CREATED", ActivityCategory.SERVER),
+        action("ECONOMY_STORE_ITEM_UPDATED", ActivityCategory.SERVER),
+        action("ECONOMY_STORE_ITEM_ARCHIVED", ActivityCategory.SERVER),
+        action("ECONOMY_BALANCE_ADJUSTED", ActivityCategory.SERVER),
         action("RECRUITMENT_PENDING_DECISIONS_VIEWED", ActivityCategory.VIEWS),
         action("RECRUITMENT_PENDING_REVIEWS_VIEWED", ActivityCategory.VIEWS),
         action("RECRUITMENT_APPLICATION_VIEWED", ActivityCategory.VIEWS),
@@ -441,6 +446,10 @@ public class CommunityActivityService {
             case "RECRUITMENT_APPLICATION", "RECRUITMENT_APPLICATION_STAGE", "RECRUITMENT_CANDIDATE_ATTEMPT" ->
                 resolution.labels().getOrDefault("APPLICATION:" + leadingId(id), "uma inscrição");
             case "TEMPORARY_ROLE_GRANT" -> resolution.labels().getOrDefault("TEMP_ROLE:" + id, "um membro");
+            case "ECONOMY_STORE_ITEM" -> {
+                String itemName = metadata == null ? null : textField(metadata, "itemName");
+                yield itemName == null ? "um item" : "o item “" + itemName + "”";
+            }
             default -> TARGET_NOUNS.getOrDefault(type, "item administrativo");
         };
 
