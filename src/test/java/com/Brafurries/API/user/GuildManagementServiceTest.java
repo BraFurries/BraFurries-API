@@ -805,7 +805,7 @@ class GuildManagementServiceTest {
         GuildResources withVisitor = new GuildResources(resources.guildId(),
             List.of(new GuildRole("123", "Visitante", 1, false, true)), resources.channels(), resources.categories(), resources.botCapabilities());
         when(access.authorize(authentication, resources.guildId())).thenReturn(new AuthorizedGuild(42L, withVisitor));
-        PortariaConfig visitorConfig = new PortariaConfig(true, null, "123", null, null, true, 15, true, false, 0, false, 30, false, 0, false, 24);
+        PortariaConfig visitorConfig = new PortariaConfig(true, null, "123", null, null, true, 15, true, false, 0, false, 30, false, 0, false, 24, false, null, null);
         when(store.readPortaria(guildId, null)).thenReturn(new PortariaResponse(visitorConfig, List.of(flow(1)), flow(1), List.of(), true, false));
 
         when(coddy.autoJoin(resources.guildId(), 42L)).thenReturn(new AutoJoinRolesConfig(true, List.of(123L)));
@@ -867,7 +867,7 @@ class GuildManagementServiceTest {
         assertEquals(List.of(), capture.getValue().channelIds()); assertEquals(List.of(), capture.getValue().entryChannelIds());
     }
     private static PortariaResponse response(List<PortariaFlow> flows, PortariaFlow selected, boolean configured, boolean ambiguous) {
-        PortariaConfig config = new PortariaConfig(true,null,null,null,null,true,15,true,false,0,false,30,false,0,false,24);
+        PortariaConfig config = new PortariaConfig(true,null,null,null,null,true,15,true,false,0,false,30,false,0,false,24,false,null,null);
         return new PortariaResponse(config, flows, selected, List.of(), configured, ambiguous);
     }
 
@@ -880,5 +880,24 @@ class GuildManagementServiceTest {
         assertThrows(ResponseStatusException.class, () ->
             service.updateBirthdayChannel(authentication, resources.guildId(), new BirthdayChannelRequest("800000000000000999")));
         verifyNoMoreInteractions(auditor);
+    }
+
+    @Test void approvalWelcomeNeedsAChannelOfThisServerAndAMessageWhenEnabled() {
+        String guild = resources.guildId();
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, assertThrows(ResponseStatusException.class, () ->
+            service.updateApprovalWelcome(authentication, guild, null, new ApprovalWelcomeRequest(true, null, "Oi {membro}"))).getStatusCode());
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, assertThrows(ResponseStatusException.class, () ->
+            service.updateApprovalWelcome(authentication, guild, null, new ApprovalWelcomeRequest(true, "800000000000000001", "   "))).getStatusCode());
+        assertThrows(ResponseStatusException.class, () ->
+            service.updateApprovalWelcome(authentication, guild, null, new ApprovalWelcomeRequest(true, "800000000000000999", "Oi {membro}")));
+        verify(store, never()).writeApprovalWelcome(anyLong(), anyBoolean(), any(), any());
+
+        service.updateApprovalWelcome(authentication, guild, null, new ApprovalWelcomeRequest(true, "800000000000000001", "  Bem-vindo(a), {membro}!  "));
+        verify(store).writeApprovalWelcome(Long.parseLong(guild), true, "800000000000000001", "Bem-vindo(a), {membro}!");
+        verify(auditor).record(authentication, guild, "portaria", null);
+
+        // Turning it off keeps the text for later.
+        service.updateApprovalWelcome(authentication, guild, null, new ApprovalWelcomeRequest(false, null, "Bem-vindo(a), {membro}!"));
+        verify(store).writeApprovalWelcome(Long.parseLong(guild), false, null, "Bem-vindo(a), {membro}!");
     }
 }

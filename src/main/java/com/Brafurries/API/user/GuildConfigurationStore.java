@@ -498,14 +498,16 @@ public class GuildConfigurationStore {
                    formulario_portaria_ativo, idade_minima_conta_ficha_ativa, idade_minima_conta_ficha_dias,
                    idade_minima_conta_acesso_provisorio_ativa, idade_minima_conta_acesso_provisorio_dias,
                    idade_minima_entrada_servidor_ativa, idade_minima_entrada_servidor_anos,
-                   cooldown_reprovacao_ativo, cooldown_reprovacao_horas
+                   cooldown_reprovacao_ativo, cooldown_reprovacao_horas,
+                   boas_vindas_aprovacao_ativa, boas_vindas_aprovacao_canal_id, boas_vindas_aprovacao_mensagem
             FROM portaria_base_config WHERE server_guild_id = ?
             """, rs -> rs.next() ? new PortariaConfig(
                 rs.getBoolean(1),
                 snowflake(rs.getObject(2)), snowflake(rs.getObject(3)), snowflake(rs.getObject(4)), snowflake(rs.getObject(5)),
                 rs.getBoolean(6), rs.getInt(7), rs.getBoolean(8), rs.getBoolean(9), rs.getInt(10),
                 rs.getBoolean(11), rs.getInt(12), rs.getBoolean(13), rs.getInt(14),
-                rs.getBoolean(15), rs.getInt(16)) : emptyConfig(), guildId);
+                rs.getBoolean(15), rs.getInt(16),
+                rs.getBoolean(17), snowflake(rs.getObject(18)), rs.getString(19)) : emptyConfig(), guildId);
         List<PortariaFlow> flows = jdbc.query("""
             SELECT id, name, type, target_channel_id, approved_target_channel_id,
                    rejected_target_channel_id, rejection_feedback_enabled
@@ -520,6 +522,15 @@ public class GuildConfigurationStore {
             FROM form_questions WHERE flow_id = ? ORDER BY position, id
             """, (rs, row) -> new PortariaQuestion(rs.getInt(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getBoolean(5)), selected.id());
         return new PortariaResponse(config, flows, selected, questions, !flows.isEmpty(), flows.size() > 1 && selected == null);
+    }
+
+    @Transactional
+    public void writeApprovalWelcome(long guildId, boolean enabled, String channelId, String message) {
+        jdbc.update("INSERT INTO portaria_base_config (server_guild_id) VALUES (?) ON DUPLICATE KEY UPDATE server_guild_id = VALUES(server_guild_id)", guildId);
+        jdbc.update(
+            "UPDATE portaria_base_config SET boas_vindas_aprovacao_ativa=?, boas_vindas_aprovacao_canal_id=?, "
+                + "boas_vindas_aprovacao_mensagem=? WHERE server_guild_id=?",
+            enabled, nullableLong(channelId), message, guildId);
     }
 
     @Transactional
@@ -579,7 +590,7 @@ public class GuildConfigurationStore {
         if (count == null || count == 0) throw new org.springframework.web.server.ResponseStatusException(
             org.springframework.http.HttpStatus.NOT_FOUND, "Fluxo da Portaria não encontrado neste servidor");
     }
-    private static PortariaConfig emptyConfig() { return new PortariaConfig(false,null,null,null,null,true,15,true,false,0,false,30,false,0,false,24); }
+    private static PortariaConfig emptyConfig() { return new PortariaConfig(false,null,null,null,null,true,15,true,false,0,false,30,false,0,false,24,false,null,null); }
     private static String snowflake(Object value) { return value == null ? null : value.toString(); }
     private static LocalDateTime localDateTime(Timestamp value) { return value == null ? null : value.toLocalDateTime(); }
     private static Long nullableLong(String value) { return value == null || value.isBlank() ? null : Long.valueOf(value); }

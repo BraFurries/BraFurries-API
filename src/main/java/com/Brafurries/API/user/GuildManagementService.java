@@ -252,6 +252,24 @@ public class GuildManagementService {
         return store.readPortaria(Long.parseLong(guildId), flowId);
     }
 
+    public PortariaResponse updateApprovalWelcome(Authentication auth, String guildId, Integer flowId,
+                                                  ApprovalWelcomeRequest request) {
+        AuthorizedGuild guild = access.authorize(auth, guildId);
+        if (request == null || request.enabled() == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Configuração de boas-vindas obrigatória");
+        String channelId = request.channelId() == null || request.channelId().isBlank() ? null : request.channelId().trim();
+        String message = request.message() == null || request.message().isBlank() ? null : request.message().trim();
+        validateOptionalTextChannel(guild.resources(), channelId);
+        if (request.enabled() && (channelId == null || message == null))
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "Para ativar as boas-vindas, escolha o canal e escreva a mensagem");
+        if (message != null && message.length() > 1500)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A mensagem pode ter até 1500 caracteres");
+        store.writeApprovalWelcome(Long.parseLong(guildId), request.enabled(), channelId, message);
+        audit(auth, guildId, "portaria");
+        return store.readPortaria(Long.parseLong(guildId), flowId);
+    }
+
     public PortariaResponse createFlow(Authentication auth, String guildId, CreateFlowRequest request) {
         AuthorizedGuild guild = access.authorize(auth, guildId);
         requireTextChannels(guild.resources(), List.of(request.targetChannelId()));
