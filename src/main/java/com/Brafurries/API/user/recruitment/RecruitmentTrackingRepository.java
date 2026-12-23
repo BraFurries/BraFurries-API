@@ -5,7 +5,10 @@ import static com.Brafurries.API.user.recruitment.RecruitmentTrackingDtos.*;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -26,12 +29,13 @@ public class RecruitmentTrackingRepository {
     }
 
     public List<OwnApplication> own(Integer communityId, Integer userId, Long beforeId) {
-        return jdbc.query(
+        List<OwnApplication> rows = jdbc.query(
             "SELECT a.id,a.process_id,p.title,a.submitted_at,"
                 + "CASE WHEN a.status IN ('APPROVED','WAITLISTED','REJECTED') THEN a.status ELSE 'RECEIVED' END,"
                 + "CASE WHEN a.status='REJECTED' AND p.reapply_cooldown_days IS NOT NULL "
                 + "AND a.resolved_at IS NOT NULL "
-                + "THEN DATE_ADD(a.resolved_at,INTERVAL p.reapply_cooldown_days DAY) END "
+                + "THEN DATE_ADD(a.resolved_at,INTERVAL p.reapply_cooldown_days DAY) END,"
+                + "CASE WHEN a.status IN ('APPROVED','WAITLISTED','REJECTED') THEN a.resolved_at END "
                 + "FROM recruitment_applications a "
                 + "JOIN recruitment_processes p ON p.community_id=a.community_id AND p.id=a.process_id "
                 + "WHERE a.community_id=? AND a.candidate_user_id=? AND a.status<>'ARCHIVED' "
@@ -40,9 +44,66 @@ public class RecruitmentTrackingRepository {
             (rs, row) -> new OwnApplication(
                 rs.getLong(1), rs.getLong(2), rs.getString(3),
                 utc(rs.getObject(4, LocalDateTime.class)), rs.getString(5),
-                utc(rs.getObject(6, LocalDateTime.class))
+                utc(rs.getObject(6, LocalDateTime.class)),
+                utc(rs.getObject(7, LocalDateTime.class)), List.of()
             ), communityId, userId, beforeId, beforeId
         );
+        if (rows.isEmpty()) return rows;
+        var stages = ownStages(communityId, userId, null);
+        return rows.stream().map(row -> row.withStages(stages.getOrDefault(row.id(), List.of()))).toList();
+    }
+
+    private record StageFacts(int position, String publicName, String stageType, String applicationStatus,
+        String stageStatus, boolean entered, Instant completedAt, String outcome) {}
+
+    /** Stages of the candidate's own applications, already reduced to what they may know. */
+    private Map<Long, List<OwnStage>> ownStages(Integer communityId, Integer userId, Long applicationId) {
+        Map<Long, List<StageFacts>> facts = new LinkedHashMap<>();
+        jdbc.query(
+            "SELECT a.id,s.position,s.public_name,s.stage_type,a.status,ras.status,"
+                + "ras.entered_at IS NOT NULL,ras.completed_at,d.outcome "
+                + "FROM recruitment_applications a "
+                + "JOIN recruitment_application_stages ras ON ras.community_id=a.community_id "
+                + "AND ras.application_id=a.id AND ras.process_version_id=a.process_version_id "
+                + "JOIN recruitment_stages s ON s.community_id=ras.community_id "
+                + "AND s.process_version_id=ras.process_version_id AND s.id=ras.stage_id "
+                + "LEFT JOIN recruitment_stage_decisions d ON d.community_id=ras.community_id "
+                + "AND d.application_id=ras.application_id AND d.stage_id=ras.stage_id "
+                + "WHERE a.community_id=? AND a.candidate_user_id=? AND (? IS NULL OR a.id=?) "
+                + "ORDER BY a.id,s.position,s.id",
+            rs -> {
+                facts.computeIfAbsent(rs.getLong(1), id -> new ArrayList<>()).add(new StageFacts(
+                    rs.getInt(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6),
+                    rs.getBoolean(7), utc(rs.getObject(8, LocalDateTime.class)), rs.getString(9)));
+            }, communityId, userId, applicationId, applicationId
+        );
+        Map<Long, List<OwnStage>> result = new LinkedHashMap<>();
+        facts.forEach((id, stages) -> result.put(id, candidateView(stages)));
+        return result;
+    }
+
+    private static List<OwnStage> candidateView(List<StageFacts> stages) {
+        boolean published = List.of("APPROVED", "WAITLISTED", "REJECTED").contains(stages.get(0).applicationStatus());
+        int current = 0;
+        for (int i = 0; i < stages.size(); i++) if (stages.get(i).entered()) current = i;
+        List<OwnStage> view = new ArrayList<>();
+        for (int i = 0; i < stages.size(); i++) {
+            StageFacts stage = stages.get(i);
+            String status;
+            if (published) {
+                status = "APPROVE".equals(stage.outcome()) ? "APPROVED"
+                    : "REJECT".equals(stage.outcome()) ? "REJECTED" : "NOT_REACHED";
+            } else if (i != current) {
+                status = i < current ? "APPROVED" : "UPCOMING";
+            } else {
+                // Never look at the decision here: it is still confidential.
+                status = "AWAITING_CANDIDATE".equals(stage.stageStatus()) ? "IN_PROGRESS" : "IN_REVIEW";
+            }
+            boolean decided = "APPROVED".equals(status) || "REJECTED".equals(status);
+            view.add(new OwnStage(stage.position(), stage.publicName(), stage.stageType(), status,
+                decided ? stage.completedAt() : null));
+        }
+        return view;
     }
 
     public OwnApplication ownById(Integer communityId, Integer userId, Long applicationId) {
@@ -51,17 +112,21 @@ public class RecruitmentTrackingRepository {
                 + "CASE WHEN a.status IN ('APPROVED','WAITLISTED','REJECTED') THEN a.status ELSE 'RECEIVED' END,"
                 + "CASE WHEN a.status='REJECTED' AND p.reapply_cooldown_days IS NOT NULL "
                 + "AND a.resolved_at IS NOT NULL "
-                + "THEN DATE_ADD(a.resolved_at,INTERVAL p.reapply_cooldown_days DAY) END "
+                + "THEN DATE_ADD(a.resolved_at,INTERVAL p.reapply_cooldown_days DAY) END,"
+                + "CASE WHEN a.status IN ('APPROVED','WAITLISTED','REJECTED') THEN a.resolved_at END "
                 + "FROM recruitment_applications a "
                 + "JOIN recruitment_processes p ON p.community_id=a.community_id AND p.id=a.process_id "
                 + "WHERE a.community_id=? AND a.candidate_user_id=? AND a.id=?",
             (rs, row) -> new OwnApplication(
                 rs.getLong(1), rs.getLong(2), rs.getString(3),
                 utc(rs.getObject(4, LocalDateTime.class)), rs.getString(5),
-                utc(rs.getObject(6, LocalDateTime.class))
+                utc(rs.getObject(6, LocalDateTime.class)),
+                utc(rs.getObject(7, LocalDateTime.class)), List.of()
             ), communityId, userId, applicationId
         );
-        return rows.isEmpty() ? null : rows.get(0);
+        if (rows.isEmpty()) return null;
+        return rows.get(0).withStages(ownStages(communityId, userId, applicationId)
+            .getOrDefault(applicationId, List.of()));
     }
 
     // A global capability is necessary but NEVER sufficient: the actor must be
