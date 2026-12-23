@@ -562,7 +562,7 @@ class EconomyMariaDbIntegrationTest {
         assertEquals(HttpStatus.BAD_REQUEST, status(() -> panels.create(auth, GUILD,
             new RolePanelRequest("602", "Voz", null, null, null, null, null, List.of(new RolePanelOptionRequest("505", null, null, null))))));
         assertEquals(HttpStatus.BAD_REQUEST, status(() -> panels.create(auth, GUILD,
-            new RolePanelRequest("601", "Emoji", null, null, null, null, null, List.of(new RolePanelOptionRequest("505", null, null, "abc"))))));
+            new RolePanelRequest("601", "Emoji", null, null, null, null, null, List.of(new RolePanelOptionRequest("508", null, null, "abc"))))));
         assertEquals(HttpStatus.BAD_REQUEST, status(() -> panels.create(auth, GUILD,
             new RolePanelRequest("601", "Req", null, null, null, "506", null, List.of(new RolePanelOptionRequest("506", null, null, null))))));
 
