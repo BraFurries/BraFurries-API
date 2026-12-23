@@ -62,17 +62,11 @@ class LevelMariaDbIntegrationTest {
             "community_store", "config_economy", "user_discord", "community_discord", "communities", "users")) {
             jdbc.update("DELETE FROM " + table + " WHERE 1=1");
         }
-        jdbc.update("INSERT INTO communities (name) VALUES ('Synthetic levels')");
-        community = jdbc.queryForObject("SELECT MAX(id) FROM communities", Integer.class);
-        for (String guild : List.of(GUILD, OTHER)) {
-            jdbc.update("INSERT INTO community_discord (community_id, guild_id, name, active) VALUES (?, ?, ?, 1)",
-                community, Long.valueOf(guild), guild);
-        }
+        int other = community(OTHER);
+        community = community(GUILD);
         jdbc.update("INSERT INTO users (username, display_name) VALUES ('ana', 'Ana')");
         User user = new User();
         user.setId(jdbc.queryForObject("SELECT MAX(id) FROM users", Integer.class));
-        Community entity = new Community();
-        entity.setId(community);
 
         GuildManagementAccessService access = mock(GuildManagementAccessService.class);
         CommunityDiscordRepository links = mock(CommunityDiscordRepository.class);
@@ -81,6 +75,8 @@ class LevelMariaDbIntegrationTest {
                 List.of(role("555", "Bronze"), role("556", "Prata"), role("557", "Ouro"), role("558", "Brilho"),
                     new GuildRole("559", "Admin", 3, false, true, true, true)),
                 List.of(), List.of(), new BotCapabilities(true, true, true, List.of()))));
+            Community entity = new Community();
+            entity.setId(guild.equals(GUILD) ? community : other);
             CommunityDiscord link = new CommunityDiscord();
             link.setCommunity(entity);
             link.setGuildId(Long.valueOf(guild));
@@ -95,6 +91,14 @@ class LevelMariaDbIntegrationTest {
         levels = new LevelService(access,
             new GuildActorService(access, links, audits, users, mock(UserDiscordRepository.class), json),
             new EconomyService(access, links, audits, users, jdbc, json, transactions), new LevelStore(jdbc), transactions);
+    }
+
+    private int community(String guild) {
+        jdbc.update("INSERT INTO communities (name) VALUES (?)", "Synthetic " + guild);
+        int id = jdbc.queryForObject("SELECT MAX(id) FROM communities", Integer.class);
+        jdbc.update("INSERT INTO community_discord (community_id, guild_id, name, active) VALUES (?, ?, ?, 1)",
+            id, Long.valueOf(guild), guild);
+        return id;
     }
 
     private static GuildRole role(String id, String name) {
