@@ -106,8 +106,11 @@ public final class GuildManagementDtos {
         boolean formularioPortariaAtivo, boolean idadeMinimaContaFichaAtiva, int idadeMinimaContaFichaDias,
         boolean idadeMinimaContaAcessoProvisorioAtiva, int idadeMinimaContaAcessoProvisorioDias,
         boolean idadeMinimaEntradaServidorAtiva, int idadeMinimaEntradaServidorAnos,
-        boolean cooldownReprovacaoAtivo, int cooldownReprovacaoHoras
+        boolean cooldownReprovacaoAtivo, int cooldownReprovacaoHoras,
+        boolean boasVindasAprovacaoAtiva, String boasVindasAprovacaoCanalId, String boasVindasAprovacaoMensagem
     ) {}
+    /** Message posted (mentioning the member) when a form is approved with full access. */
+    public record ApprovalWelcomeRequest(@NotNull Boolean enabled, String channelId, @Size(max = 1500) String message) {}
     public record PortariaEnabledRequest(@NotNull Boolean enabled) {}
     public record PortariaFlow(Integer id, String name, String type, String targetChannelId,
                                String approvedTargetChannelId, String rejectedTargetChannelId,
