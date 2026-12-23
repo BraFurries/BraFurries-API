@@ -49,8 +49,14 @@ public final class RecruitmentTrackingDtos {
         Integer candidateUserId,
         String processTitle,
         String internalStatus,
-        Instant submittedAt
-    ) {}
+        Instant submittedAt,
+        String candidateName
+    ) {
+        public ReviewQueueItem(Long id,Long processId,Long processVersionId,Integer candidateUserId,
+            String processTitle,String internalStatus,Instant submittedAt) {
+            this(id,processId,processVersionId,candidateUserId,processTitle,internalStatus,submittedAt,null);
+        }
+    }
 
     public record ReviewStage(
         Long stageId,

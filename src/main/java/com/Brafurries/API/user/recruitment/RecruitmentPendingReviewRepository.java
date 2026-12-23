@@ -17,8 +17,15 @@ public class RecruitmentPendingReviewRepository {
     public record Row(
         long applicationId,long processId,String processTitle,int candidateUserId,
         long stageId,String stageName,String stageStatus,Instant submittedAt,
-        String policyJson,boolean assessed
-    ) {}
+        String policyJson,boolean assessed,String candidateName
+    ) {
+        public Row(long applicationId,long processId,String processTitle,int candidateUserId,
+            long stageId,String stageName,String stageStatus,Instant submittedAt,
+            String policyJson,boolean assessed) {
+            this(applicationId,processId,processTitle,candidateUserId,stageId,stageName,stageStatus,
+                submittedAt,policyJson,assessed,null);
+        }
+    }
 
     public List<Row> page(
         Integer communityId,int reviewerId,boolean frozenElectorate,Long beforeId,int limit
@@ -29,7 +36,8 @@ public class RecruitmentPendingReviewRepository {
             + own + "r.evaluator_user_id=?)";
         var sql=new StringBuilder(
             "SELECT a.id,a.process_id,p.title,a.candidate_user_id,s.id,s.public_name,"
-                + "ras.status,a.submitted_at,s.evaluation_config_json," + assessed + " "
+                + "ras.status,a.submitted_at,s.evaluation_config_json," + assessed + ","
+                + com.Brafurries.API.user.CommunityMemberIdentityResolver.displayNameSql("a.candidate_user_id", "a.community_id") + " "
                 + "FROM recruitment_applications a "
                 + "JOIN recruitment_processes p ON p.community_id=a.community_id AND p.id=a.process_id "
                 + "JOIN recruitment_application_stages ras ON ras.community_id=a.community_id "
@@ -63,6 +71,6 @@ public class RecruitmentPendingReviewRepository {
             rs.getLong(1),rs.getLong(2),rs.getString(3),rs.getInt(4),rs.getLong(5),
             rs.getString(6),rs.getString(7),
             rs.getObject(8,LocalDateTime.class).toInstant(ZoneOffset.UTC),
-            rs.getString(9),rs.getBoolean(10)),args.toArray());
+            rs.getString(9),rs.getBoolean(10),rs.getString(11)),args.toArray());
     }
 }

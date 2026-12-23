@@ -208,6 +208,8 @@ class RecruitmentTrackingJdbcMariaDbIntegrationTest {
         var item = tracking.reviewById(981001,applicationId);
         assertEquals(981001,item.candidateUserId());
         assertEquals("IN_PROGRESS",item.internalStatus());
+        assertEquals("applicant",item.candidateName());
+        assertEquals("applicant",tracking.queue(981001,processId,981002,null).get(0).candidateName());
         assertNull(tracking.reviewById(981002,applicationId));
 
         var stages = tracking.reviewStages(981001,applicationId,981002);
