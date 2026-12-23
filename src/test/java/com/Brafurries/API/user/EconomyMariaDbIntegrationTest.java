@@ -382,7 +382,7 @@ class EconomyMariaDbIntegrationTest {
             """, community, GUILD_ID, ana, purple.id(), community, GUILD_ID, bia, purple.id());
         long anaRole = jdbc.queryForObject("SELECT id FROM economy_owned_roles WHERE owner_user_id = ?", Long.class, ana);
         long biaRole = jdbc.queryForObject("SELECT id FROM economy_owned_roles WHERE owner_user_id = ?", Long.class, bia);
-        assertEquals(2, service.listStore(auth, GUILD, false).items().get(0).owners());
+        assertEquals(2, service.listStore(auth, GUILD, false).items().get(0).ownersCount());
 
         User me = new User();
         me.setId(ana);
