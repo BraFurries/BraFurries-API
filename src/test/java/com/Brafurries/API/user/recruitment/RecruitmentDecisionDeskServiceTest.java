@@ -190,6 +190,30 @@ class RecruitmentDecisionDeskServiceTest {
         assertEquals("APPROVED",service.publishResult(auth,11,70L,100L,null).status());
     }
 
+    @Test void aBlockedExamIsPublishedAsRejectedDespiteEarlierApprovals() {
+        manager(77,true);
+        when(repository.application(11,70L,100L)).thenReturn(candidate);
+        when(repository.lockedStatus(11,70L,100L)).thenReturn("AWAITING_PUBLICATION");
+        when(repository.undecidedBlockedExam(11,100L)).thenReturn(
+            new RecruitmentDecisionDeskRepository.BlockedExam(300L,false));
+        when(repository.publishResult(11,100L,"REJECTED")).thenReturn(true);
+        assertEquals("REJECTED",service.publishResult(auth,11,70L,100L,null).status());
+        verify(repository).rejectBlockedExam(11,100L,300L,77);
+        verify(repository,never()).publishResult(11,100L,"APPROVED");
+    }
+
+    @Test void aPendingExamAppealHoldsThePublication() {
+        manager(77,true);
+        when(repository.application(11,70L,100L)).thenReturn(candidate);
+        when(repository.lockedStatus(11,70L,100L)).thenReturn("AWAITING_PUBLICATION");
+        when(repository.undecidedBlockedExam(11,100L)).thenReturn(
+            new RecruitmentDecisionDeskRepository.BlockedExam(300L,true));
+        assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,
+            ()->service.publishResult(auth,11,70L,100L,null)).getStatusCode());
+        verify(repository,never()).rejectBlockedExam(anyInt(),anyLong(),anyLong(),anyInt());
+        verify(repository,never()).publishResult(anyInt(),anyLong(),anyString());
+    }
+
     @Test void onlyAnApplicationAwaitingPublicationCanBePublished() {
         manager(77,true);
         when(repository.application(11,70L,100L)).thenReturn(candidate);
