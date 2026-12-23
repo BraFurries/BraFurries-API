@@ -361,6 +361,9 @@ class EconomyMariaDbIntegrationTest {
         // A snowflake that only shares digits is not a match.
         jdbc.update("UPDATE config_server_settings SET auto_join_role_ids = '15090' WHERE server_guild_id = ?", GUILD_ID);
         assertEquals("509", service.createItem(auth, GUILD, equippable("Cor azul", "509", null)).roleId());
+        // Unlimited stock on creation (also for ordinary items) is stored as NULL.
+        assertNull(service.createItem(auth, GUILD,
+            new StoreItemRequest("Brinde", null, 10, null, null, true, true, StoreItemKind.ITEM, null, null)).stockTotal());
 
         // Editing keeps the role and the one-per-member rule; stock and presentation change.
         StoreItem edited = service.updateItem(auth, GUILD, purple.id(), new StoreItemRequest(

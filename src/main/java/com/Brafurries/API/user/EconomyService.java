@@ -246,7 +246,9 @@ public class EconomyService {
                 VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
                 """,
                 community, item.name(), item.price(), item.imageUrl(), item.description(),
-                item.service() ? 0 : item.stockTotal(), item.service() ? 0 : item.stockTotal(),
+                // Integer on both sides: unlimited stock stays NULL instead of unboxing.
+                item.service() ? Integer.valueOf(0) : item.stockTotal(),
+                item.service() ? Integer.valueOf(0) : item.stockTotal(),
                 item.allowMultiple(), item.service(), item.durationSeconds(),
                 item.serviceType(), item.roleId() == null ? null : guild,
                 item.roleId(), item.active());
