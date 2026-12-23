@@ -242,8 +242,10 @@ public class EconomyService {
                 INSERT INTO community_store
                   (community_id, owner_user_id, item_name, item_price, item_image_url, item_description,
                    quantity_available, quantity_total, allow_multiple, is_service, duration,
-                   service_type, service_guild_id, service_role_id, active, created_at, updated_at)
-                VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                   service_type, service_guild_id, service_role_id, active,
+                   required_min_level, required_role_guild_id, required_role_id, required_role_name,
+                   created_at, updated_at)
+                VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
                 """,
                 community, item.name(), item.price(), item.imageUrl(), item.description(),
                 // Integer on both sides: unlimited stock stays NULL instead of unboxing.
@@ -251,7 +253,9 @@ public class EconomyService {
                 item.service() ? Integer.valueOf(0) : item.stockTotal(),
                 item.allowMultiple(), item.service(), item.durationSeconds(),
                 item.serviceType(), item.roleId() == null ? null : guild,
-                item.roleId(), item.active());
+                item.roleId(), item.active(),
+                item.requirements().minLevel(), item.requirements().roleGuildId(),
+                item.requirements().roleId(), item.requirements().roleName());
             Integer id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Integer.class);
             audit(link, actor, "ECONOMY_STORE_ITEM_CREATED", "ECONOMY_STORE_ITEM", String.valueOf(id),
                 Map.of("guildId", String.valueOf(guild), "itemName", item.name()));
@@ -315,6 +319,11 @@ public class EconomyService {
                     """, item.name(), item.price(), item.imageUrl(), item.description(), total, available,
                     item.allowMultiple(), item.active(), itemId, community);
             }
+            jdbc.update("""
+                UPDATE community_store SET required_min_level=?, required_role_guild_id=?, required_role_id=?,
+                  required_role_name=? WHERE id=? AND community_id=?
+                """, item.requirements().minLevel(), item.requirements().roleGuildId(), item.requirements().roleId(),
+                item.requirements().roleName(), itemId, community);
             audit(link, actor, "ECONOMY_STORE_ITEM_UPDATED", "ECONOMY_STORE_ITEM", String.valueOf(itemId),
                 Map.of("guildId", String.valueOf(guild), "itemName", item.name()));
             return readItems(community, true, itemId).get(0);
@@ -343,6 +352,36 @@ public class EconomyService {
     }
 
     ValidItem validateItem(StoreItemRequest r, AuthorizedGuild authorized, long guild, StoredItem current) {
+        return validateItemShape(r, authorized, guild, current).with(requirements(r, authorized, guild, current));
+    }
+
+    /** Level 1..1000; the role must exist in this server (any role but @everyone, managed ones included). */
+    static Requirements requirements(StoreItemRequest r, AuthorizedGuild authorized, long guild, StoredItem current) {
+        Integer level = r.requiredMinLevel();
+        if (level != null) {
+            requireRange(level, 1, 1000, "O nível mínimo deve ficar entre 1 e 1000");
+        }
+        String roleId = r.requiredRoleId() == null || r.requiredRoleId().isBlank() ? null : r.requiredRoleId().trim();
+        if (roleId == null) {
+            return new Requirements(level, null, null, null);
+        }
+        Requirements stored = current == null ? Requirements.NONE : current.requirements();
+        if (stored.roleId() != null && roleId.equals(String.valueOf(stored.roleId()))) {
+            // Unchanged, possibly configured from another server of the community.
+            return new Requirements(level, stored.roleGuildId(), stored.roleId(), stored.roleName());
+        }
+        if (!roleId.matches("[1-9]\\d{0,19}") || roleId.equals(String.valueOf(guild))) {
+            throw invalid("Escolha um cargo do servidor para o requisito");
+        }
+        GuildRole role = authorized.resources().roles().stream()
+            .filter(candidate -> roleId.equals(candidate.id()))
+            .findFirst()
+            .orElseThrow(() -> invalid("Cargo do requisito não encontrado no servidor"));
+        String name = role.name() == null ? null : role.name().substring(0, Math.min(100, role.name().length()));
+        return new Requirements(level, guild, Long.parseLong(roleId), name);
+    }
+
+    private ValidItem validateItemShape(StoreItemRequest r, AuthorizedGuild authorized, long guild, StoredItem current) {
         String name = r.name() == null ? "" : r.name().trim();
         if (name.isEmpty() || name.length() > 50) {
             throw invalid("O nome do item deve ter de 1 a 50 caracteres");
@@ -368,7 +407,7 @@ public class EconomyService {
             String roleId = requireSellableRole(authorized, guild, r.roleId());
             requireNoEquippableUse(guild, Long.parseLong(roleId), current == null ? null : current.id());
             return new ValidItem(name, description, r.price(), imageUrl, null, r.allowMultiple(), r.active(),
-                true, Long.parseLong(roleId), duration, "TEMPORARY_ROLE");
+                true, Long.parseLong(roleId), duration, "TEMPORARY_ROLE", Requirements.NONE);
         }
         if (kind == StoreItemKind.EQUIPPABLE_ROLE) {
             Integer stock = r.stockTotal();
@@ -387,18 +426,18 @@ public class EconomyService {
                 roleId = current.roleId();
             }
             return new ValidItem(name, description, r.price(), imageUrl, stock, false, r.active(),
-                false, roleId, null, "EQUIPPABLE_ROLE");
+                false, roleId, null, "EQUIPPABLE_ROLE", Requirements.NONE);
         }
         if (kind == StoreItemKind.LEGACY_SERVICE) {
             return new ValidItem(name, description, r.price(), imageUrl, null, current.allowMultiple(), r.active(),
-                true, null, null, null);
+                true, null, null, null, Requirements.NONE);
         }
         Integer stock = r.stockTotal();
         if (stock != null) {
             requireRange(stock, 1, 1_000_000, "O estoque deve ficar entre 1 e 1.000.000 (ou ilimitado)");
         }
         return new ValidItem(name, description, r.price(), imageUrl, stock, r.allowMultiple(), r.active(),
-            false, null, null, null);
+            false, null, null, null, Requirements.NONE);
     }
 
     /**
@@ -485,7 +524,7 @@ public class EconomyService {
             SELECT cs.id, cs.item_name, cs.item_description, cs.item_price, cs.item_image_url,
                    cs.quantity_total, cs.quantity_available, cs.allow_multiple + 0 AS allow_multiple,
                    cs.is_service + 0 AS is_service, cs.duration, cs.service_type, cs.service_role_id,
-                   cs.active, cs.archived_at,
+                   cs.active, cs.archived_at, cs.required_min_level, cs.required_role_id, cs.required_role_name,
                    (SELECT COUNT(DISTINCT ui.owner_user_id) FROM user_inventory ui
                      WHERE ui.store_item_id = cs.id AND ui.community_id = cs.community_id AND ui.quantity > 0)
                    + (SELECT COUNT(*) FROM economy_owned_roles eor
@@ -519,7 +558,11 @@ public class EconomyService {
                 kind,
                 role == null ? null : String.valueOf(role),
                 service ? rs.getObject("duration", Long.class) : null,
-                rs.getInt("owners"));
+                rs.getInt("owners"),
+                rs.getObject("required_min_level", Integer.class),
+                rs.getObject("required_role_id", Long.class) == null ? null
+                    : String.valueOf(rs.getLong("required_role_id")),
+                rs.getString("required_role_name"));
         }, args.toArray());
     }
 
@@ -536,12 +579,17 @@ public class EconomyService {
     private StoredItem lockItem(int community, int itemId) {
         List<StoredItem> rows = jdbc.query("""
             SELECT id, item_name, quantity_total, quantity_available, allow_multiple + 0 AS allow_multiple,
-                   is_service + 0 AS is_service, service_type, service_role_id, archived_at
+                   is_service + 0 AS is_service, service_type, service_role_id, archived_at,
+                   required_min_level, required_role_guild_id, required_role_id, required_role_name
             FROM community_store WHERE id = ? AND community_id = ? FOR UPDATE
             """, (rs, i) -> {
                 boolean service = rs.getInt("is_service") == 1;
                 StoreItemKind kind = kindOf(rs.getString("service_type"), service);
-                return new StoredItem(rs.getInt("id"), rs.getObject("service_role_id", Long.class), rs.getString("item_name"), kind,
+                Requirements requirements = new Requirements(rs.getObject("required_min_level", Integer.class),
+                    rs.getObject("required_role_guild_id", Long.class), rs.getObject("required_role_id", Long.class),
+                    rs.getString("required_role_name"));
+                return new StoredItem(rs.getInt("id"), rs.getObject("service_role_id", Long.class), requirements,
+                    rs.getString("item_name"), kind,
                     rs.getObject("quantity_total", Integer.class), rs.getObject("quantity_available", Integer.class),
                     rs.getInt("allow_multiple") == 1, rs.getTimestamp("archived_at") != null);
             }, itemId, community);
@@ -742,12 +790,21 @@ public class EconomyService {
     record ValidItem(
         String name, String description, int price, String imageUrl, Integer stockTotal,
         boolean allowMultiple, boolean active, boolean service, Long roleId, Long durationSeconds,
-        String serviceType
+        String serviceType, Requirements requirements
     ) {
+        ValidItem with(Requirements value) {
+            return new ValidItem(name, description, price, imageUrl, stockTotal, allowMultiple, active, service, roleId,
+                durationSeconds, serviceType, value);
+        }
+    }
+
+    /** Purchase requirements; all null = none. roleGuildId is the server that owns the role. */
+    record Requirements(Integer minLevel, Long roleGuildId, Long roleId, String roleName) {
+        static final Requirements NONE = new Requirements(null, null, null, null);
     }
 
     record StoredItem(
-        int id, Long roleId, String name, StoreItemKind kind, Integer stockTotal, Integer stockAvailable,
+        int id, Long roleId, Requirements requirements, String name, StoreItemKind kind, Integer stockTotal, Integer stockAvailable,
         boolean allowMultiple, boolean archived
     ) {
     }

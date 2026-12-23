@@ -455,4 +455,50 @@ class EconomyMariaDbIntegrationTest {
         assertTrue(Math.abs(store - 7200) < 60, "manual remaining " + store);
         assertEquals("g", active.get(0).guildName());
     }
+
+    @Test
+    void purchaseRequirementsAreOptionalValidatedAndKeptWhenUnchanged() {
+        StoreItem free = service.createItem(auth, GUILD, new StoreItemRequest(
+            "Adesivo", null, 10, null, null, true, true, StoreItemKind.ITEM, null, null));
+        assertNull(free.requiredMinLevel());
+        assertNull(free.requiredRoleId());
+
+        // Any role of the server works as a requirement, even one Coddy could not grant.
+        StoreItem gated = service.createItem(auth, GUILD, new StoreItemRequest(
+            "Broche raro", null, 50, null, null, false, true, StoreItemKind.ITEM, null, null, 10, "503"));
+        assertEquals(10, gated.requiredMinLevel());
+        assertEquals("503", gated.requiredRoleId());
+        assertEquals("Acima do bot", gated.requiredRoleName());
+        assertEquals(GUILD_ID, jdbc.queryForObject(
+            "SELECT required_role_guild_id FROM community_store WHERE id = ?", Long.class, gated.id()));
+
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.createItem(auth, GUILD, new StoreItemRequest(
+            "x", null, 1, null, null, false, true, StoreItemKind.ITEM, null, null, 0, null))));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.createItem(auth, GUILD, new StoreItemRequest(
+            "x", null, 1, null, null, false, true, StoreItemKind.ITEM, null, null, 1001, null))));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.createItem(auth, GUILD, new StoreItemRequest(
+            "x", null, 1, null, null, false, true, StoreItemKind.ITEM, null, null, null, "999"))));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.createItem(auth, GUILD, new StoreItemRequest(
+            "x", null, 1, null, null, false, true, StoreItemKind.ITEM, null, null, null, GUILD))));
+
+        // A role configured from another server of the community survives edits that keep it.
+        jdbc.update("UPDATE community_store SET required_role_guild_id = 77, required_role_id = 777, required_role_name = 'Lá' WHERE id = ?",
+            gated.id());
+        StoreItem kept = service.updateItem(auth, GUILD, gated.id(), new StoreItemRequest(
+            "Broche raro", null, 60, null, null, false, true, StoreItemKind.ITEM, null, null, 12, "777"));
+        assertEquals("777", kept.requiredRoleId());
+        assertEquals("Lá", kept.requiredRoleName());
+        assertEquals(12, kept.requiredMinLevel());
+        assertEquals(77L, jdbc.queryForObject("SELECT required_role_guild_id FROM community_store WHERE id = ?", Long.class, gated.id()));
+
+        // Clearing removes both requirements; requirements also work on role items.
+        StoreItem cleared = service.updateItem(auth, GUILD, gated.id(), new StoreItemRequest(
+            "Broche raro", null, 60, null, null, false, true, StoreItemKind.ITEM, null, null, null, null));
+        assertNull(cleared.requiredMinLevel());
+        assertNull(cleared.requiredRoleId());
+        StoreItem role = service.createItem(auth, GUILD, new StoreItemRequest(
+            "Destaque VIP", null, 500, null, null, false, true, StoreItemKind.TEMPORARY_ROLE, "501", 86_400L, 5, "506"));
+        assertEquals("506", role.requiredRoleId());
+        assertEquals(5, role.requiredMinLevel());
+    }
 }

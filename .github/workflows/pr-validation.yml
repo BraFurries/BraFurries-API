@@ -722,7 +722,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: BraFurries/BraFurries-Database
-          ref: fb9f7befcc8adb4621935b0be0c80af38a5ec336 # Database #118 (V20261222_005 + _011 + V20261223_001)
+          ref: 3c5c86228b75d77c81fb6fe29756a6bc9d2be6b2 # Database #119 (V20261222_005 + _011 + V20261223_001 + _002)
           path: .ci/economy-db
           persist-credentials: false
 
@@ -737,7 +737,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C .ci/economy-db rev-parse HEAD)" = "fb9f7befcc8adb4621935b0be0c80af38a5ec336"
+          test "$(git -C .ci/economy-db rev-parse HEAD)" = "3c5c86228b75d77c81fb6fe29756a6bc9d2be6b2"
           db=".ci/economy-db/flyway/sql"
           base="$db/baseline/B20261020_001__adopt_production_schema.sql"
           test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
@@ -757,6 +757,7 @@ jobs:
             V20261222_005__economy_site_management.sql
             V20261222_011__economy_daily_reward.sql
             V20261223_001__economy_role_items.sql
+            V20261223_002__store_purchase_requirements.sql
           )
           test "$(grep -c '^CREATE TABLE ' "$src/V20261223_001__economy_role_items.sql")" -eq 1
           {
