@@ -777,6 +777,75 @@ jobs:
           chmod +x mvnw
           ./mvnw -B -Dtest=EconomyMariaDbIntegrationTest test
 
+  # Independent job: level roles and rewards against the reviewed migration.
+  level-disposable-integration:
+    name: Level roles and rewards on disposable MariaDB
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout API candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Checkout exact reviewed Database level schema
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: BraFurries/BraFurries-Database
+          ref: ddd01e35e2a0b7a1925dd48dd96d780dc8c34884 # V20261223_005 (level roles and rewards)
+          path: .ci/level-db
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Assemble synthetic fixture using exact Database migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .ci/level-db rev-parse HEAD)" = "ddd01e35e2a0b7a1925dd48dd96d780dc8c34884"
+          db=".ci/level-db/flyway/sql"
+          base="$db/baseline/B20261020_001__adopt_production_schema.sql"
+          test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
+          migration="$db/versioned/V20261222_005__economy_site_management.sql"
+          test "$(grep -c '^CREATE TABLE ' "$migration")" -eq 1
+          test "$(grep -c '^ALTER TABLE ' "$migration")" -eq 2
+          mkdir -p src/test/resources
+          daily="$db/versioned/V20261222_011__economy_daily_reward.sql"
+          test "$(grep -c '^CREATE TABLE ' "$daily")" -eq 1
+          src="$db/versioned"
+          # Composite (community_id, guild_id) key, temporary role grants and synced team roles, then economy.
+          files=(
+            V20261029_005__create_portaria_clarification_tickets.sql
+            V20261030_001__extend_user_temp_roles_for_manual_grants.sql
+            V20261222_002__team_role_discord_role_sync.sql
+            V20261222_003__team_role_discord_sensitive_links.sql
+            V20261222_005__economy_site_management.sql
+            V20261222_011__economy_daily_reward.sql
+            V20261223_001__economy_role_items.sql
+            V20261223_002__store_purchase_requirements.sql
+            V20261223_003__temp_role_expiry_clock.sql
+            V20261223_005__level_roles_and_rewards.sql
+          )
+          test "$(grep -c '^CREATE TABLE ' "$src/V20261223_001__economy_role_items.sql")" -eq 1
+          {
+            cat "$base"
+            for filename in "${files[@]}"; do
+              test -s "$src/$filename"
+              printf '\n'
+              cat "$src/$filename"
+            done
+          } > src/test/resources/level_schema.sql
+
+      - name: Verify level roles, conflicts and rewards
+        env:
+          BRF_LEVEL_JDBC_INTEGRATION: "true"
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -Dtest=LevelMariaDbIntegrationTest test
+
   # Independent job: Coddy command incidents against the reviewed migration.
   command-incidents-disposable-integration:
     name: Command incidents on disposable MariaDB
