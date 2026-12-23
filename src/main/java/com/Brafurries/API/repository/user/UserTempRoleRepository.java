@@ -46,4 +46,26 @@ public interface UserTempRoleRepository extends JpaRepository<UserTempRole, Inte
             .collect(Collectors.toMap(UserTempRole::getId, Function.identity()));
         return ids.stream().map(byId::get).filter(Objects::nonNull).toList();
     }
+
+    /** Active legacy grants of a member (same rows as the finder above) with the expiry in UTC (see TempRoleClock). */
+    @Query(value = """
+        SELECT t.id AS id, t.role_id AS roleId, t.reason AS reason,
+               (CASE WHEN COALESCE(t.expiry_clock, IF(t.grant_source = 'MANUAL', 'UTC', 'LOCAL')) = 'UTC'
+                     THEN t.expiring_date ELSE t.expiring_date + INTERVAL 3 HOUR END) AS expiresUtc
+        FROM user_temp_roles t
+        JOIN user_discord ud ON ud.id = t.disc_user_id
+        JOIN community_discord cd ON cd.id = t.disc_community_id
+        WHERE ud.user_id = :userId AND cd.community_id = :communityId
+          AND t.grant_source = 'LEGACY' AND t.status = 'ACTIVE'
+        ORDER BY expiresUtc ASC, t.id ASC
+        """, nativeQuery = true)
+    List<TemporaryRoleUtcView> findWithUtcExpiryForUserAndCommunity(
+        @Param("userId") Integer userId, @Param("communityId") Integer communityId);
+
+    interface TemporaryRoleUtcView {
+        Integer getId();
+        Long getRoleId();
+        String getReason();
+        java.time.LocalDateTime getExpiresUtc();
+    }
 }

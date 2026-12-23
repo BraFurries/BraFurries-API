@@ -82,7 +82,7 @@ public class TemporaryRoleGrantService {
             instant(rs,"created_at"),instant(rs,"applied_at"));
     }
     private static final String COLUMNS =
-        "id,guild_id,discord_user_id,role_id,grant_source,expiring_date AS expires_at,reason,status,sync_status,"+
+        "id,guild_id,discord_user_id,role_id,grant_source,"+TempRoleClock.expiryUtc(null)+" AS expires_at,reason,status,sync_status,"+
         "last_error_code,role_added_by_bot,version,created_at,applied_at";
 
     @Transactional(readOnly=true)

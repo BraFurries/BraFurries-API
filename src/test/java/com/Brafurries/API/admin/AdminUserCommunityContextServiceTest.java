@@ -107,6 +107,38 @@ class AdminUserCommunityContextServiceTest {
         assertEquals(250, progression.weeklyBumpXp());
     }
 
+    @Test
+    void temporaryRoleExpiryIsSentInUtcWithAnExplicitZone() {
+        Community community = new Community();
+        community.setId(5);
+        community.setName("BraFurries");
+        when(users.existsById(1)).thenReturn(true);
+        when(communities.findById(5)).thenReturn(Optional.of(community));
+        when(memberships.findAllByUserIdAndCommunityIdOrderByMemberSinceAscIdAsc(1, 5))
+            .thenReturn(List.of(membership(10, community, true)));
+        UserTempRoleRepository.TemporaryRoleUtcView birthday = new UserTempRoleRepository.TemporaryRoleUtcView() {
+            public Integer getId() { return 7; }
+            public Long getRoleId() { return 55L; }
+            public String getReason() { return "Aniversário"; }
+            public LocalDateTime getExpiresUtc() { return LocalDateTime.of(2026, 12, 25, 13, 0); }
+        };
+        when(temporaryRoles.findWithUtcExpiryForUserAndCommunity(1, 5)).thenReturn(List.of(birthday));
+
+        var roles = service().getContext(1, 5).temporaryRoles();
+
+        assertEquals(1, roles.size());
+        assertEquals("2026-12-25T13:00:00Z", roles.get(0).expiringAt());
+        assertEquals("55", roles.get(0).roleId());
+    }
+
+    @Test
+    void tempRoleClockReadsEachRowWithItsOwnClock() {
+        String sql = com.Brafurries.API.user.TempRoleClock.expiryUtc("t");
+        assertEquals("(CASE WHEN COALESCE(t.expiry_clock, IF(t.grant_source = 'MANUAL', 'UTC', 'LOCAL')) = 'UTC' "
+            + "THEN t.expiring_date ELSE t.expiring_date + INTERVAL 3 HOUR END)", sql);
+        assertEquals(sql.replace("t.", ""), com.Brafurries.API.user.TempRoleClock.expiryUtc(null));
+    }
+
     private UserCommunityStatus membership(int id, Community community, Boolean present) {
         UserCommunityStatus status = new UserCommunityStatus();
         status.setId(id);
