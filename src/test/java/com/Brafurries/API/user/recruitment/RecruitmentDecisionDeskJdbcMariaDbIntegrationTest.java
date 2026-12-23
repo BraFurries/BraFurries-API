@@ -130,6 +130,30 @@ class RecruitmentDecisionDeskJdbcMariaDbIntegrationTest {
         assertTrue(desk.stages(981002,985001L,983001L).isEmpty());
     }
 
+    @Test void aBlockedExamIsFoundOnceAndItsRejectionBecomesTheClosingDecision() {
+        jdbc.update("INSERT INTO recruitment_stage_decisions "
+            + "(community_id,application_id,stage_id,decided_by_user_id,outcome) "
+            + "VALUES (981001,985001,984001,981003,'APPROVE')");
+        jdbc.update("UPDATE recruitment_application_stages SET status='BLOCKED' "
+            + "WHERE application_id=985001 AND stage_id=984002");
+        // Blocked only because an earlier stage ended the application.
+        assertNull(desk.undecidedBlockedExam(981001,985001L));
+        assertEquals("APPROVE",desk.closingOutcome(981001,985001L));
+
+        jdbc.update("UPDATE recruitment_application_stages SET completed_at=UTC_TIMESTAMP(6) "
+            + "WHERE application_id=985001 AND stage_id=984002");
+        var blocked=desk.undecidedBlockedExam(981001,985001L);
+        assertEquals(984002L,blocked.stageId());
+        assertFalse(blocked.appealPending());
+        assertNull(desk.undecidedBlockedExam(981002,985001L));
+
+        desk.rejectBlockedExam(981001,985001L,984002L,981002);
+        assertNull(desk.undecidedBlockedExam(981001,985001L));
+        var stage=desk.stages(981001,985001L,983001L).get(1);
+        assertEquals("REJECT",stage.decisionOutcome());
+        assertEquals(981002,stage.decidedByUserId());
+    }
+
     @Test void questionMetadataUsesOnlyTheAuthorizedFrozenStage() {
         jdbc.update("UPDATE recruitment_stages SET candidate_form_json=?,staff_form_json=? WHERE id=984001",
             "{\"questions\":[{\"id\":\"why\",\"label\":\"Motivação\"}]}",

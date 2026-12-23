@@ -20,7 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Consolidated, manager-only read model. It never makes decisions or relaxes
- * reviewer-specific grants. The only write is publishing an already-decided result.
+ * reviewer-specific grants. The only writes belong to publishing a result.
  */
 @Service
 public class RecruitmentDecisionDeskService {
@@ -141,7 +141,14 @@ public class RecruitmentDecisionDeskService {
         if (status==null) throw missing();
         if (!"AWAITING_PUBLICATION".equals(status)) throw new ResponseStatusException(
             HttpStatus.CONFLICT,"A candidatura não está aguardando publicação");
-        String outcome=repository.closingOutcome(communityId,applicationId);
+        // Without this, the latest decision would be the approval of an earlier stage.
+        var blocked=repository.undecidedBlockedExam(communityId,applicationId);
+        if (blocked!=null && blocked.appealPending()) throw new ResponseStatusException(HttpStatus.CONFLICT,
+            "Há um pedido de revisão da prova bloqueada; responda antes de publicar o resultado");
+        if (blocked!=null) {
+            repository.rejectBlockedExam(communityId,applicationId,blocked.stageId(),actor.user().getId());
+        }
+        String outcome=blocked!=null ? "REJECT" : repository.closingOutcome(communityId,applicationId);
         String calculated="APPROVE".equals(outcome) ? "APPROVED"
             : "REJECT".equals(outcome) ? "REJECTED" : null;
         if (calculated==null) throw new ResponseStatusException(HttpStatus.CONFLICT,

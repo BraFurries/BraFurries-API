@@ -192,6 +192,37 @@ public class RecruitmentDecisionDeskRepository {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
+    public record BlockedExam(long stageId,boolean appealPending) {}
+
+    /**
+     * An exam ended by the focus-loss block closes the application without any decision.
+     * Stages merely blocked after a rejection never have a completion date.
+     */
+    public BlockedExam undecidedBlockedExam(Integer communityId,Long applicationId) {
+        var rows=jdbc.query(
+            "SELECT ras.stage_id,EXISTS (SELECT 1 FROM recruitment_exam_block_appeals ap "
+                + "WHERE ap.community_id=ras.community_id AND ap.application_id=ras.application_id "
+                + "AND ap.stage_id=ras.stage_id AND ap.status='PENDING') "
+                + "FROM recruitment_application_stages ras "
+                + "WHERE ras.community_id=? AND ras.application_id=? "
+                + "AND ras.status='BLOCKED' AND ras.completed_at IS NOT NULL "
+                + "AND NOT EXISTS (SELECT 1 FROM recruitment_stage_decisions d "
+                + "WHERE d.community_id=ras.community_id AND d.application_id=ras.application_id "
+                + "AND d.stage_id=ras.stage_id) LIMIT 1",
+            (rs,n)->new BlockedExam(rs.getLong(1),rs.getBoolean(2)),communityId,applicationId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    /** Caller holds the application lock. Accountable to the manager who publishes. */
+    public void rejectBlockedExam(Integer communityId,Long applicationId,long stageId,int managerId) {
+        jdbc.update(
+            "INSERT INTO recruitment_stage_decisions "
+                + "(community_id,application_id,stage_id,decided_by_user_id,outcome,reason,decision_source) "
+                + "VALUES (?,?,?,?,'REJECT',"
+                + "'Prova bloqueada após alcançar limite configurado de saídas da tela','OBJECTIVE_GRADE')",
+            communityId,applicationId,stageId,managerId);
+    }
+
     /** The decision that closed the application: the latest one recorded for it. */
     public String closingOutcome(Integer communityId,Long applicationId) {
         var rows=jdbc.queryForList(
