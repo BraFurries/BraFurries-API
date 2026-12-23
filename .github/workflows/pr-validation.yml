@@ -748,9 +748,10 @@ jobs:
           daily="$db/versioned/V20261222_011__economy_daily_reward.sql"
           test "$(grep -c '^CREATE TABLE ' "$daily")" -eq 1
           src="$db/versioned"
-          # Composite (community_id, guild_id) key and synced team roles, then economy.
+          # Composite (community_id, guild_id) key, temporary role grants and synced team roles, then economy.
           files=(
             V20261029_005__create_portaria_clarification_tickets.sql
+            V20261030_001__extend_user_temp_roles_for_manual_grants.sql
             V20261222_002__team_role_discord_role_sync.sql
             V20261222_003__team_role_discord_sensitive_links.sql
             V20261222_005__economy_site_management.sql

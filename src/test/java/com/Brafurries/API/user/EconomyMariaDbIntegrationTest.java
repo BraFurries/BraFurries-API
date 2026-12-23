@@ -68,7 +68,7 @@ class EconomyMariaDbIntegrationTest {
         SingleConnectionDataSource dataSource = new SingleConnectionDataSource(
             database.getJdbcUrl(), database.getUsername(), database.getPassword(), true);
         jdbc = new JdbcTemplate(dataSource);
-        for (String table : List.of("economy_owned_roles", "community_team_role_discord_roles", "portaria_base_config",
+        for (String table : List.of("user_temp_roles", "economy_owned_roles", "community_team_role_discord_roles", "portaria_base_config",
             "config_server_settings", "user_inventory", "community_store", "user_economy", "config_economy",
             "user_community_status", "user_discord", "community_discord", "communities", "users")) {
             jdbc.update("DELETE FROM " + table + " WHERE 1=1");
@@ -412,5 +412,47 @@ class EconomyMariaDbIntegrationTest {
 
         assertEquals(HttpStatus.NOT_FOUND, status(() -> members.setEquipped(auth, biaRole, false)));
         assertEquals(1, jdbc.queryForObject("SELECT equipped FROM economy_owned_roles WHERE id = ?", Integer.class, biaRole));
+    }
+
+    @Test
+    void membersSeeTheirActiveTemporaryRolesWithOriginButNotStaffReasonsOrPortaria() {
+        int cd = jdbc.queryForObject("SELECT id FROM community_discord WHERE guild_id = ?", Integer.class, GUILD_ID);
+        long anaDiscord = 900000000000000001L;
+        long anaLink = jdbc.queryForObject("SELECT id FROM user_discord WHERE user_id = ?", Long.class, ana);
+        jdbc.update("INSERT INTO portaria_base_config (server_guild_id, visitante_role_id) VALUES (?, 507)", GUILD_ID);
+        // API/store grant: UTC clock.
+        jdbc.update("""
+            INSERT INTO user_temp_roles (disc_community_id, role_id, expiring_date, reason, community_id, guild_id,
+              discord_user_id, grant_source, request_id, status, sync_status, created_by_user_id, updated_by_user_id)
+            VALUES (?, 501, UTC_TIMESTAMP(6) + INTERVAL 2 HOUR, 'Compra na loja do Coddy: Destaque', ?, ?, ?, 'MANUAL',
+              UUID(), 'ACTIVE', 'APPLIED', ?, ?)
+            """, cd, community, GUILD_ID, anaDiscord, ana, ana);
+        // Legacy grants: database clock, linked through user_discord.
+        jdbc.update("""
+            INSERT INTO user_temp_roles (disc_community_id, disc_user_id, role_id, expiring_date, reason, grant_source, status)
+            VALUES (?, ?, 506, NOW() + INTERVAL 3 DAY, 'Aniversário', 'LEGACY', 'ACTIVE'),
+                   (?, ?, 509, NOW() + INTERVAL 1 DAY, 'castigo por spam', 'LEGACY', 'ACTIVE'),
+                   (?, ?, 507, NOW() + INTERVAL 5 DAY, 'Cargo visitante temporário', 'LEGACY', 'ACTIVE'),
+                   (?, ?, 508, NOW() - INTERVAL 1 MINUTE, 'Aniversário', 'LEGACY', 'ACTIVE')
+            """, cd, anaLink, cd, anaLink, cd, anaLink, cd, anaLink);
+        long biaLink = jdbc.queryForObject("SELECT id FROM user_discord WHERE user_id = ?", Long.class, bia);
+        jdbc.update("""
+            INSERT INTO user_temp_roles (disc_community_id, disc_user_id, role_id, expiring_date, reason, grant_source, status)
+            VALUES (?, ?, 505, NOW() + INTERVAL 1 DAY, 'Aniversário', 'LEGACY', 'ACTIVE')
+            """, cd, biaLink);
+
+        MemberStoreRolesService members = new MemberStoreRolesService(mock(UserRepository.class), jdbc);
+        java.time.Instant now = java.time.Instant.now();
+        List<ActiveTemporaryRole> active = members.activeTemporaryRoles(ana, now);
+
+        assertEquals(List.of("506", "509", "501"), active.stream().map(ActiveTemporaryRole::roleId).toList());
+        assertEquals(List.of("Aniversário", "Dado pela equipe", "Loja: Destaque"),
+            active.stream().map(ActiveTemporaryRole::origin).toList());
+        // Each clock gives the right remaining time (a few seconds of slack for the test run).
+        long birthday = active.get(0).expiresAt().getEpochSecond() - now.getEpochSecond();
+        long store = active.get(2).expiresAt().getEpochSecond() - now.getEpochSecond();
+        assertTrue(Math.abs(birthday - 3 * 86400) < 60, "legacy remaining " + birthday);
+        assertTrue(Math.abs(store - 7200) < 60, "manual remaining " + store);
+        assertEquals("g", active.get(0).guildName());
     }
 }

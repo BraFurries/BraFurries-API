@@ -139,7 +139,17 @@ public final class EconomyDtos {
     ) {
     }
 
-    public record OwnedRolesResponse(List<OwnedRole> roles) {
+    /** A temporary role in effect for the member (store, raffle, birthday, bump or staff). */
+    public record ActiveTemporaryRole(
+        String guildId,
+        String guildName,
+        String roleId,
+        String origin,
+        java.time.Instant expiresAt
+    ) {
+    }
+
+    public record OwnedRolesResponse(List<OwnedRole> roles, List<ActiveTemporaryRole> temporary) {
     }
 
     public record EquipRoleRequest(@NotNull Boolean equipped) {
