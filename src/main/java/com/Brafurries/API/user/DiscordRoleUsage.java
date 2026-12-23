@@ -19,7 +19,7 @@ public final class DiscordRoleUsage {
             return new Exclude(itemId, false, null);
         }
 
-        public static Exclude levelRoles() {
+        public static Exclude ownLevelRoles() {
             return new Exclude(null, true, null);
         }
 

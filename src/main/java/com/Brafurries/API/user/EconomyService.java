@@ -453,7 +453,7 @@ public class EconomyService {
 
     /** Same check for level roles, which own the level list. */
     String roleUsedOutsideLevels(long guild, long roleId) {
-        return roleUsage.usedBy(guild, roleId, DiscordRoleUsage.Exclude.levelRoles());
+        return roleUsage.usedBy(guild, roleId, DiscordRoleUsage.Exclude.ownLevelRoles());
     }
 
     private void requireNoEquippableUse(long guild, long roleId, Integer exceptItemId) {
