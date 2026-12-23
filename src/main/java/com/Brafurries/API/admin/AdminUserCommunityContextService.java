@@ -103,9 +103,12 @@ public class AdminUserCommunityContextService {
                         role.getId(), role.getColor(), role.getColor2(), value(role.getRoleId()), value(role.getIconId())
                     )).toList()
             ),
-            temporaryRoles.findAllByDiscordUser_User_IdAndDiscordCommunity_Community_IdOrderByExpiringDateAsc(userId, communityId)
+            // In UTC with an explicit "Z": the site shows it in the viewer's time zone.
+            temporaryRoles.findWithUtcExpiryForUserAndCommunity(userId, communityId)
                 .stream().map(role -> new TemporaryRole(
-                    role.getId(), value(role.getRoleId()), text(role.getExpiringDate()), role.getReason()
+                    role.getId(), value(role.getRoleId()),
+                    role.getExpiresUtc() == null ? null : role.getExpiresUtc().toInstant(java.time.ZoneOffset.UTC).toString(),
+                    role.getReason()
                 )).toList()
         );
     }

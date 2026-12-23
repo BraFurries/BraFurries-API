@@ -427,14 +427,21 @@ class EconomyMariaDbIntegrationTest {
             VALUES (?, 501, UTC_TIMESTAMP(6) + INTERVAL 2 HOUR, 'Compra na loja do Coddy: Destaque', ?, ?, ?, 'MANUAL',
               UUID(), 'ACTIVE', 'APPLIED', ?, ?)
             """, cd, community, GUILD_ID, anaDiscord, ana, ana);
-        // Legacy grants: database clock, linked through user_discord.
+        // Unmarked legacy grants: Coddy wall time (UTC-3), linked through user_discord.
+        String wall = "UTC_TIMESTAMP(6) - INTERVAL 3 HOUR";
         jdbc.update("""
             INSERT INTO user_temp_roles (disc_community_id, disc_user_id, role_id, expiring_date, reason, grant_source, status)
-            VALUES (?, ?, 506, NOW() + INTERVAL 3 DAY, 'Aniversário', 'LEGACY', 'ACTIVE'),
-                   (?, ?, 509, NOW() + INTERVAL 1 DAY, 'castigo por spam', 'LEGACY', 'ACTIVE'),
-                   (?, ?, 507, NOW() + INTERVAL 5 DAY, 'Cargo visitante temporário', 'LEGACY', 'ACTIVE'),
-                   (?, ?, 508, NOW() - INTERVAL 1 MINUTE, 'Aniversário', 'LEGACY', 'ACTIVE')
-            """, cd, anaLink, cd, anaLink, cd, anaLink, cd, anaLink);
+            VALUES (?, ?, 506, %1$s + INTERVAL 3 DAY, 'Aniversário', 'LEGACY', 'ACTIVE'),
+                   (?, ?, 509, %1$s + INTERVAL 1 DAY, 'castigo por spam', 'LEGACY', 'ACTIVE'),
+                   (?, ?, 507, %1$s + INTERVAL 5 DAY, 'Cargo visitante temporário', 'LEGACY', 'ACTIVE'),
+                   (?, ?, 508, %1$s - INTERVAL 1 MINUTE, 'Aniversário', 'LEGACY', 'ACTIVE')
+            """.formatted(wall), cd, anaLink, cd, anaLink, cd, anaLink, cd, anaLink);
+        // A legacy grant already converted to UTC (marked) is read as UTC.
+        jdbc.update("""
+            INSERT INTO user_temp_roles (disc_community_id, disc_user_id, role_id, expiring_date, expiry_clock, reason,
+              grant_source, status)
+            VALUES (?, ?, 505, UTC_TIMESTAMP(6) + INTERVAL 12 HOUR, 'UTC', 'Bump Individual Reward', 'LEGACY', 'ACTIVE')
+            """, cd, anaLink);
         long biaLink = jdbc.queryForObject("SELECT id FROM user_discord WHERE user_id = ?", Long.class, bia);
         jdbc.update("""
             INSERT INTO user_temp_roles (disc_community_id, disc_user_id, role_id, expiring_date, reason, grant_source, status)
@@ -445,12 +452,14 @@ class EconomyMariaDbIntegrationTest {
         java.time.Instant now = java.time.Instant.now();
         List<ActiveTemporaryRole> active = members.activeTemporaryRoles(ana, now);
 
-        assertEquals(List.of("506", "509", "501"), active.stream().map(ActiveTemporaryRole::roleId).toList());
-        assertEquals(List.of("Aniversário", "Dado pela equipe", "Loja: Destaque"),
+        assertEquals(List.of("506", "509", "505", "501"), active.stream().map(ActiveTemporaryRole::roleId).toList());
+        assertEquals(List.of("Aniversário", "Dado pela equipe", "Recompensa de bump", "Loja: Destaque"),
             active.stream().map(ActiveTemporaryRole::origin).toList());
         // Each clock gives the right remaining time (a few seconds of slack for the test run).
         long birthday = active.get(0).expiresAt().getEpochSecond() - now.getEpochSecond();
-        long store = active.get(2).expiresAt().getEpochSecond() - now.getEpochSecond();
+        long store = active.get(3).expiresAt().getEpochSecond() - now.getEpochSecond();
+        long converted = active.get(2).expiresAt().getEpochSecond() - now.getEpochSecond();
+        assertTrue(Math.abs(converted - 12 * 3600) < 60, "converted remaining " + converted);
         assertTrue(Math.abs(birthday - 3 * 86400) < 60, "legacy remaining " + birthday);
         assertTrue(Math.abs(store - 7200) < 60, "manual remaining " + store);
         assertEquals("g", active.get(0).guildName());

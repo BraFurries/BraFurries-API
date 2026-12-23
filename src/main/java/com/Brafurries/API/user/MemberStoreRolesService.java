@@ -61,16 +61,14 @@ public class MemberStoreRolesService {
 
     /**
      * Read only, from user_temp_roles: one entry per server and role (longest grant wins).
-     * Remaining time uses the clock each source expires with (legacy: NOW(); API/store:
-     * UTC_TIMESTAMP()). Portaria access roles are access control and are left out.
+     * Remaining time against UTC, each row read with its own clock ({@link TempRoleClock}).
+     * Portaria access roles are access control and are left out.
      */
     List<ActiveTemporaryRole> activeTemporaryRoles(int userId, Instant now) {
         List<ActiveTemporaryRole> rows = jdbc.query("""
             SELECT guild_id, guild_name, role_id, reason, remaining_seconds FROM (
               SELECT cd.guild_id, cd.name AS guild_name, t.role_id, t.reason,
-                     CASE WHEN t.grant_source = 'LEGACY'
-                          THEN TIMESTAMPDIFF(SECOND, NOW(), t.expiring_date)
-                          ELSE TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(6), t.expiring_date) END AS remaining_seconds
+                     TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(6), %s) AS remaining_seconds
               FROM user_temp_roles t
               JOIN community_discord cd ON cd.id = t.disc_community_id
               LEFT JOIN user_discord ud ON ud.id = t.disc_user_id
@@ -82,7 +80,7 @@ public class MemberStoreRolesService {
             ) active
             WHERE remaining_seconds > 0
             ORDER BY remaining_seconds DESC
-            """, (rs, i) -> new ActiveTemporaryRole(
+            """.formatted(TempRoleClock.expiryUtc("t")), (rs, i) -> new ActiveTemporaryRole(
                 String.valueOf(rs.getLong("guild_id")),
                 rs.getString("guild_name"),
                 String.valueOf(rs.getLong("role_id")),
