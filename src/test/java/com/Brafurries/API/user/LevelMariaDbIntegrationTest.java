@@ -144,8 +144,8 @@ class LevelMariaDbIntegrationTest {
         assertEquals(HttpStatus.BAD_REQUEST, status(() -> save(GUILD, 0, "556")));
         assertTrue(status(() -> save(GUILD, 5, "559")).is4xxClientError());
         jdbc.update("""
-            INSERT INTO community_store (community_id,item_name,item_price,is_service,duration,service_type,service_guild_id,service_role_id)
-            VALUES (?,'Brilho',10,b'1',3600,'TEMPORARY_ROLE',?,558)""", community, GUILD_ID);
+            INSERT INTO community_store (owner_user_id,community_id,item_name,item_price,is_service,duration,service_type,service_guild_id,service_role_id)
+            VALUES (NULL,?,'Brilho',10,b'1',3600,'TEMPORARY_ROLE',?,558)""", community, GUILD_ID);
         assertTrue(status(() -> save(GUILD, 5, "558")).is4xxClientError());
         levels.createReward(ana, GUILD, reward(3, null, "557", null));
         assertTrue(status(() -> save(GUILD, 5, "557")).is4xxClientError());
@@ -153,7 +153,7 @@ class LevelMariaDbIntegrationTest {
     }
 
     @Test void createsListsAndArchivesRewardsPerGuild() {
-        jdbc.update("INSERT INTO community_store (community_id,item_name,item_price,is_service) VALUES (?,'Caneca',10,b'0')", community);
+        jdbc.update("INSERT INTO community_store (owner_user_id,community_id,item_name,item_price,is_service) VALUES (NULL,?,'Caneca',10,b'0')", community);
         int item = jdbc.queryForObject("SELECT MAX(id) FROM community_store", Integer.class);
         LevelReward created = levels.createReward(ana, GUILD, reward(10, 500, "558", item));
         assertEquals("Brilho", created.roleName());
@@ -177,8 +177,8 @@ class LevelMariaDbIntegrationTest {
         assertEquals(HttpStatus.BAD_REQUEST, status(() -> levels.createReward(ana, GUILD, reward(5, 0, null, null))));
         assertEquals(HttpStatus.BAD_REQUEST, status(() -> levels.createReward(ana, GUILD, reward(5, 0, null, 999999))));
         jdbc.update("""
-            INSERT INTO community_store (community_id,item_name,item_price,is_service,service_type,service_guild_id,service_role_id)
-            VALUES (?,'Equipável',10,b'0','EQUIPPABLE_ROLE',?,558)""", community, GUILD_ID);
+            INSERT INTO community_store (owner_user_id,community_id,item_name,item_price,is_service,service_type,service_guild_id,service_role_id)
+            VALUES (NULL,?,'Equipável',10,b'0','EQUIPPABLE_ROLE',?,558)""", community, GUILD_ID);
         int item = jdbc.queryForObject("SELECT MAX(id) FROM community_store", Integer.class);
         assertEquals("Equipável", levels.createReward(ana, GUILD, reward(5, 0, null, item)).itemName());
         assertEquals(HttpStatus.BAD_REQUEST, status(() -> levels.createReward(ana, OTHER, reward(5, 0, null, item))));

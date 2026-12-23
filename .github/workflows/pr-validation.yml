@@ -790,7 +790,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: BraFurries/BraFurries-Database
-          ref: ddd01e35e2a0b7a1925dd48dd96d780dc8c34884 # V20261223_005 (level roles and rewards)
+          ref: 885811408dcdbbc3a6ea0575eeda7768f081b839 # V20261223_005 (level roles and rewards)
           path: .ci/level-db
           persist-credentials: false
 
@@ -805,7 +805,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C .ci/level-db rev-parse HEAD)" = "ddd01e35e2a0b7a1925dd48dd96d780dc8c34884"
+          test "$(git -C .ci/level-db rev-parse HEAD)" = "885811408dcdbbc3a6ea0575eeda7768f081b839"
           db=".ci/level-db/flyway/sql"
           base="$db/baseline/B20261020_001__adopt_production_schema.sql"
           test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
