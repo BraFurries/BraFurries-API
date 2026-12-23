@@ -45,7 +45,7 @@ public class RecruitmentDecisionDeskService {
         long stageId,int position,String publicName,String stageType,String internalStatus,
         int assessmentCount,RecruitmentDecisionPolicy policy,
         String decisionOutcome,String decisionReason,Integer decidedByUserId,Instant decidedAt,
-        String decisionSource,String decisionActorType
+        String decisionSource,String decisionActorType,String decidedByName
     ) {}
     public record ApplicationDetail(
         QueueItem application,List<StageSummary> stages,JsonNode candidateAnswers,List<AnswerQuestion> candidateQuestions
@@ -246,7 +246,7 @@ public class RecruitmentDecisionDeskService {
         if (allowed==null || allowed.contains(s.stageId())) return s;
         return new StageSummary(s.stageId(),s.position(),s.publicName(),s.stageType(),
             s.internalStatus(),s.assessmentCount(),s.policy(),
-            s.decisionOutcome(),null,null,s.decidedAt(),s.decisionSource(),s.decisionActorType());
+            s.decisionOutcome(),null,null,s.decidedAt(),s.decisionSource(),s.decisionActorType(),null);
     }
 
     private StageSummary summary(StageRecord stage) {
@@ -258,7 +258,7 @@ public class RecruitmentDecisionDeskService {
                 ? RecruitmentDecisionPolicy.legacyDefault()
                 : RecruitmentDecisionPolicy.parse(json,stage.policyJson()),
             stage.decisionOutcome(),stage.decisionReason(),stage.decidedByUserId(),
-            stage.decidedAt(),stage.decisionSource(),stage.decisionActorType()
+            stage.decidedAt(),stage.decisionSource(),stage.decisionActorType(),stage.decidedByName()
         );
     }
 

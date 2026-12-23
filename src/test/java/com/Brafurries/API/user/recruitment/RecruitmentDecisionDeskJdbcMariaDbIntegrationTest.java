@@ -127,6 +127,8 @@ class RecruitmentDecisionDeskJdbcMariaDbIntegrationTest {
         assertEquals("HUMAN",human.decisionActorType());
         assertEquals("MANUAL",human.decisionSource());
         assertEquals(981003,human.decidedByUserId());
+        assertEquals("reviewer",human.decidedByName());
+        assertNull(stages.get(0).decidedByName());
         assertTrue(desk.stages(981002,985001L,983001L).isEmpty());
     }
 

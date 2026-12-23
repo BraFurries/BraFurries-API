@@ -129,6 +129,10 @@ public class RecruitmentTrackingRepository {
             .getOrDefault(applicationId, List.of()));
     }
 
+    // People shown by their name in this Community, as in the decision desk.
+    private static final String CANDIDATE_NAME =
+        com.Brafurries.API.user.CommunityMemberIdentityResolver.displayNameSql("a.candidate_user_id", "a.community_id");
+
     // A global capability is necessary but NEVER sufficient: the actor must be
     // personally assigned or hold an ACTIVE internal Team role assigned to the stage.
     // Match the frozen process version to avoid grants spilling into new versions.
@@ -178,7 +182,7 @@ public class RecruitmentTrackingRepository {
     public List<ReviewQueueItem> queue(Integer communityId, Long processId, Integer reviewerId, Long beforeId) {
         return jdbc.query(
             "SELECT a.id,a.process_id,a.process_version_id,a.candidate_user_id,"
-                + "p.title,a.status,a.submitted_at "
+                + "p.title,a.status,a.submitted_at," + CANDIDATE_NAME + " "
                 + "FROM recruitment_applications a "
                 + "JOIN recruitment_processes p ON p.community_id=a.community_id AND p.id=a.process_id "
                 + "WHERE a.community_id=? AND a.process_id=? AND a.candidate_user_id<>? "
@@ -187,7 +191,7 @@ public class RecruitmentTrackingRepository {
             (rs, row) -> new ReviewQueueItem(
                 rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getInt(4),
                 rs.getString(5), rs.getString(6),
-                utc(rs.getObject(7, LocalDateTime.class))
+                utc(rs.getObject(7, LocalDateTime.class)), rs.getString(8)
             ), communityId, processId, reviewerId, beforeId, beforeId, reviewerId, reviewerId
         );
     }
@@ -205,14 +209,14 @@ public class RecruitmentTrackingRepository {
     public ReviewQueueItem reviewById(Integer communityId, Long applicationId) {
         List<ReviewQueueItem> rows = jdbc.query(
             "SELECT a.id,a.process_id,a.process_version_id,a.candidate_user_id,"
-                + "p.title,a.status,a.submitted_at "
+                + "p.title,a.status,a.submitted_at," + CANDIDATE_NAME + " "
                 + "FROM recruitment_applications a "
                 + "JOIN recruitment_processes p ON p.community_id=a.community_id AND p.id=a.process_id "
                 + "WHERE a.community_id=? AND a.id=?",
             (rs, row) -> new ReviewQueueItem(
                 rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getInt(4),
                 rs.getString(5), rs.getString(6),
-                utc(rs.getObject(7, LocalDateTime.class))
+                utc(rs.getObject(7, LocalDateTime.class)), rs.getString(8)
             ), communityId, applicationId
         );
         return rows.isEmpty() ? null : rows.get(0);

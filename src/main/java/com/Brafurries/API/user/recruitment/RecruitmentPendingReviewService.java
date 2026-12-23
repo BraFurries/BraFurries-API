@@ -39,7 +39,7 @@ public class RecruitmentPendingReviewService {
     public enum Action { ASSESS, VOTE }
     public record Pending(
         long applicationId,long processId,String processTitle,int candidateUserId,
-        long stageId,String stageName,Instant submittedAt,Action action
+        long stageId,String stageName,Instant submittedAt,Action action,String candidateName
     ) {}
     /** A page may hold fewer items than scanned; follow nextBeforeId until it is null. */
     public record Page(List<Pending> items,Long nextBeforeId) {}
@@ -75,6 +75,6 @@ public class RecruitmentPendingReviewService {
             action=Action.VOTE;
         }
         return new Pending(row.applicationId(),row.processId(),row.processTitle(),
-            row.candidateUserId(),row.stageId(),row.stageName(),row.submittedAt(),action);
+            row.candidateUserId(),row.stageId(),row.stageName(),row.submittedAt(),action,row.candidateName());
     }
 }
