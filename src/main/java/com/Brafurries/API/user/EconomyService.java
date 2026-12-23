@@ -248,7 +248,7 @@ public class EconomyService {
                 community, item.name(), item.price(), item.imageUrl(), item.description(),
                 item.service() ? 0 : item.stockTotal(), item.service() ? 0 : item.stockTotal(),
                 item.allowMultiple(), item.service(), item.durationSeconds(),
-                item.service() ? "TEMPORARY_ROLE" : null, item.service() ? guild : null,
+                item.serviceType(), item.roleId() == null ? null : guild,
                 item.roleId(), item.active());
             Integer id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Integer.class);
             audit(link, actor, "ECONOMY_STORE_ITEM_CREATED", "ECONOMY_STORE_ITEM", String.valueOf(id),
@@ -289,6 +289,18 @@ public class EconomyService {
                     WHERE id=? AND community_id=?
                     """, item.name(), item.price(), item.imageUrl(), item.description(), item.allowMultiple(),
                     item.durationSeconds(), guild, item.roleId(), item.active(), itemId, community);
+            } else if (currentKind == StoreItemKind.EQUIPPABLE_ROLE) {
+                // The role is fixed once created: owners keep the role they bought.
+                Integer total = item.stockTotal();
+                Integer available = total == null ? null
+                    : current.stockTotal() == null ? total
+                    : Math.max(0, nz(current.stockAvailable()) + (total - current.stockTotal()));
+                jdbc.update("""
+                    UPDATE community_store SET item_name=?, item_price=?, item_image_url=?, item_description=?,
+                      quantity_total=?, quantity_available=?, active=?, updated_at=UTC_TIMESTAMP(6)
+                    WHERE id=? AND community_id=?
+                    """, item.name(), item.price(), item.imageUrl(), item.description(), total, available,
+                    item.active(), itemId, community);
             } else {
                 Integer total = item.stockTotal();
                 Integer available = total == null ? null
@@ -344,7 +356,7 @@ public class EconomyService {
         }
         StoreItemKind kind = current == null ? r.kind() : current.kind();
         if (current == null && kind == StoreItemKind.LEGACY_SERVICE) {
-            throw invalid("Escolha um item comum ou um cargo temporário");
+            throw invalid("Escolha um item comum, um cargo temporário ou um cargo equipável");
         }
         if (kind == StoreItemKind.TEMPORARY_ROLE) {
             long duration = r.durationSeconds() == null ? 0 : r.durationSeconds();
@@ -352,19 +364,93 @@ public class EconomyService {
                 throw invalid("A duração do cargo deve ficar entre 1 minuto e 365 dias");
             }
             String roleId = requireSellableRole(authorized, guild, r.roleId());
+            requireNoEquippableUse(guild, Long.parseLong(roleId), current == null ? null : current.id());
             return new ValidItem(name, description, r.price(), imageUrl, null, r.allowMultiple(), r.active(),
-                true, Long.parseLong(roleId), duration);
+                true, Long.parseLong(roleId), duration, "TEMPORARY_ROLE");
+        }
+        if (kind == StoreItemKind.EQUIPPABLE_ROLE) {
+            Integer stock = r.stockTotal();
+            if (stock != null) {
+                requireRange(stock, 1, 1_000_000, "O estoque deve ficar entre 1 e 1.000.000 (ou ilimitado)");
+            }
+            long roleId;
+            if (current == null) {
+                roleId = Long.parseLong(requireSellableRole(authorized, guild, r.roleId()));
+                String conflict = roleManagedElsewhere(guild, roleId, null);
+                if (conflict != null) {
+                    throw invalid("Esse cargo já é usado por " + conflict
+                        + ". Use um cargo exclusivo da loja, porque desequipar remove o cargo do membro");
+                }
+            } else {
+                roleId = current.roleId();
+            }
+            return new ValidItem(name, description, r.price(), imageUrl, stock, false, r.active(),
+                false, roleId, null, "EQUIPPABLE_ROLE");
         }
         if (kind == StoreItemKind.LEGACY_SERVICE) {
             return new ValidItem(name, description, r.price(), imageUrl, null, current.allowMultiple(), r.active(),
-                true, null, null);
+                true, null, null, null);
         }
         Integer stock = r.stockTotal();
         if (stock != null) {
             requireRange(stock, 1, 1_000_000, "O estoque deve ficar entre 1 e 1.000.000 (ou ilimitado)");
         }
         return new ValidItem(name, description, r.price(), imageUrl, stock, r.allowMultiple(), r.active(),
-            false, null, null);
+            false, null, null, null);
+    }
+
+    /**
+     * Unequipping removes the role, so an equippable role must belong to the store alone:
+     * returns who else uses {@code roleId} in this server, or null when it is free.
+     */
+    String roleManagedElsewhere(long guild, long roleId, Integer exceptItemId) {
+        String id = String.valueOf(roleId);
+        String listed = "(^|[^0-9])" + id + "([^0-9]|$)";
+        Integer portaria = jdbc.queryForObject("""
+            SELECT COUNT(*) FROM portaria_base_config WHERE server_guild_id = ?
+              AND ? IN (IFNULL(visitante_role_id,0), IFNULL(acesso_provisorio_role_id,0),
+                        IFNULL(maior_18_role_id,0), IFNULL(menor_18_role_id,0))
+            """, Integer.class, guild, roleId);
+        if (portaria != null && portaria > 0) {
+            return "a Portaria";
+        }
+        List<String> settings = jdbc.query("""
+            SELECT CASE
+                     WHEN auto_join_role_ids REGEXP ? THEN 'os cargos automáticos'
+                     WHEN staff_roles REGEXP ? THEN 'os cargos da staff'
+                     WHEN vip_roles REGEXP ? THEN 'o VIP'
+                     WHEN ? IN (IFNULL(bump_reward_temp_role_id,0), IFNULL(bump_monthly_reward_role_id,0)) THEN 'as recompensas do Bump'
+                   END AS used_by
+            FROM config_server_settings WHERE server_guild_id = ?
+            """, (rs, i) -> rs.getString("used_by"), listed, listed, listed, roleId, guild);
+        if (!settings.isEmpty() && settings.get(0) != null) {
+            return settings.get(0);
+        }
+        Integer team = jdbc.queryForObject(
+            "SELECT COUNT(*) FROM community_team_role_discord_roles WHERE guild_id = ? AND discord_role_id = ?",
+            Integer.class, guild, roleId);
+        if (team != null && team > 0) {
+            return "um cargo interno sincronizado com o Discord";
+        }
+        Integer store = jdbc.queryForObject("""
+            SELECT COUNT(*) FROM community_store
+            WHERE service_guild_id = ? AND service_role_id = ? AND archived_at IS NULL AND (? IS NULL OR id <> ?)
+            """, Integer.class, guild, roleId, exceptItemId, exceptItemId);
+        if (store != null && store > 0) {
+            return "outro item da loja";
+        }
+        return null;
+    }
+
+    private void requireNoEquippableUse(long guild, long roleId, Integer exceptItemId) {
+        Integer equippable = jdbc.queryForObject("""
+            SELECT COUNT(*) FROM community_store
+            WHERE service_guild_id = ? AND service_role_id = ? AND service_type = 'EQUIPPABLE_ROLE'
+              AND archived_at IS NULL AND (? IS NULL OR id <> ?)
+            """, Integer.class, guild, roleId, exceptItemId, exceptItemId);
+        if (equippable != null && equippable > 0) {
+            throw invalid("Esse cargo já é vendido como cargo equipável");
+        }
     }
 
     /** Roles sold in the store or given as raffle prizes: grantable by Coddy, not administrative, below the actor. */
@@ -399,7 +485,9 @@ public class EconomyService {
                    cs.is_service + 0 AS is_service, cs.duration, cs.service_type, cs.service_role_id,
                    cs.active, cs.archived_at,
                    (SELECT COUNT(DISTINCT ui.owner_user_id) FROM user_inventory ui
-                     WHERE ui.store_item_id = cs.id AND ui.community_id = cs.community_id AND ui.quantity > 0) AS owners
+                     WHERE ui.store_item_id = cs.id AND ui.community_id = cs.community_id AND ui.quantity > 0)
+                   + (SELECT COUNT(*) FROM economy_owned_roles eor
+                     WHERE eor.store_item_id = cs.id AND eor.community_id = cs.community_id) AS owners
             FROM community_store cs
             WHERE cs.community_id = ?
             """);
@@ -414,8 +502,7 @@ public class EconomyService {
         sql.append(" ORDER BY cs.archived_at IS NOT NULL, cs.id");
         return jdbc.query(sql.toString(), (rs, i) -> {
             boolean service = rs.getInt("is_service") == 1;
-            StoreItemKind kind = "TEMPORARY_ROLE".equals(rs.getString("service_type")) ? StoreItemKind.TEMPORARY_ROLE
-                : service ? StoreItemKind.LEGACY_SERVICE : StoreItemKind.ITEM;
+            StoreItemKind kind = kindOf(rs.getString("service_type"), service);
             Long role = rs.getObject("service_role_id", Long.class);
             return new StoreItem(
                 rs.getInt("id"),
@@ -434,16 +521,25 @@ public class EconomyService {
         }, args.toArray());
     }
 
+    static StoreItemKind kindOf(String serviceType, boolean service) {
+        if ("TEMPORARY_ROLE".equals(serviceType)) {
+            return StoreItemKind.TEMPORARY_ROLE;
+        }
+        if ("EQUIPPABLE_ROLE".equals(serviceType)) {
+            return StoreItemKind.EQUIPPABLE_ROLE;
+        }
+        return service ? StoreItemKind.LEGACY_SERVICE : StoreItemKind.ITEM;
+    }
+
     private StoredItem lockItem(int community, int itemId) {
         List<StoredItem> rows = jdbc.query("""
-            SELECT item_name, quantity_total, quantity_available, allow_multiple + 0 AS allow_multiple,
-                   is_service + 0 AS is_service, service_type, archived_at
+            SELECT id, item_name, quantity_total, quantity_available, allow_multiple + 0 AS allow_multiple,
+                   is_service + 0 AS is_service, service_type, service_role_id, archived_at
             FROM community_store WHERE id = ? AND community_id = ? FOR UPDATE
             """, (rs, i) -> {
                 boolean service = rs.getInt("is_service") == 1;
-                StoreItemKind kind = "TEMPORARY_ROLE".equals(rs.getString("service_type")) ? StoreItemKind.TEMPORARY_ROLE
-                    : service ? StoreItemKind.LEGACY_SERVICE : StoreItemKind.ITEM;
-                return new StoredItem(rs.getString("item_name"), kind,
+                StoreItemKind kind = kindOf(rs.getString("service_type"), service);
+                return new StoredItem(rs.getInt("id"), rs.getObject("service_role_id", Long.class), rs.getString("item_name"), kind,
                     rs.getObject("quantity_total", Integer.class), rs.getObject("quantity_available", Integer.class),
                     rs.getInt("allow_multiple") == 1, rs.getTimestamp("archived_at") != null);
             }, itemId, community);
@@ -643,12 +739,13 @@ public class EconomyService {
 
     record ValidItem(
         String name, String description, int price, String imageUrl, Integer stockTotal,
-        boolean allowMultiple, boolean active, boolean service, Long roleId, Long durationSeconds
+        boolean allowMultiple, boolean active, boolean service, Long roleId, Long durationSeconds,
+        String serviceType
     ) {
     }
 
     record StoredItem(
-        String name, StoreItemKind kind, Integer stockTotal, Integer stockAvailable,
+        int id, Long roleId, String name, StoreItemKind kind, Integer stockTotal, Integer stockAvailable,
         boolean allowMultiple, boolean archived
     ) {
     }

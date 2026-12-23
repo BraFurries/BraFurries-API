@@ -722,7 +722,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: BraFurries/BraFurries-Database
-          ref: 4dbddd1206c685d20ff95fdfd563bcff658647aa # Database #116 (V20261222_005 + V20261222_011)
+          ref: fb9f7befcc8adb4621935b0be0c80af38a5ec336 # Database #118 (V20261222_005 + _011 + V20261223_001)
           path: .ci/economy-db
           persist-credentials: false
 
@@ -737,7 +737,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C .ci/economy-db rev-parse HEAD)" = "4dbddd1206c685d20ff95fdfd563bcff658647aa"
+          test "$(git -C .ci/economy-db rev-parse HEAD)" = "fb9f7befcc8adb4621935b0be0c80af38a5ec336"
           db=".ci/economy-db/flyway/sql"
           base="$db/baseline/B20261020_001__adopt_production_schema.sql"
           test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
@@ -747,7 +747,25 @@ jobs:
           mkdir -p src/test/resources
           daily="$db/versioned/V20261222_011__economy_daily_reward.sql"
           test "$(grep -c '^CREATE TABLE ' "$daily")" -eq 1
-          { cat "$base"; printf '\n'; cat "$migration"; printf '\n'; cat "$daily"; } > src/test/resources/economy_schema.sql
+          src="$db/versioned"
+          # Composite (community_id, guild_id) key and synced team roles, then economy.
+          files=(
+            V20261029_005__create_portaria_clarification_tickets.sql
+            V20261222_002__team_role_discord_role_sync.sql
+            V20261222_003__team_role_discord_sensitive_links.sql
+            V20261222_005__economy_site_management.sql
+            V20261222_011__economy_daily_reward.sql
+            V20261223_001__economy_role_items.sql
+          )
+          test "$(grep -c '^CREATE TABLE ' "$src/V20261223_001__economy_role_items.sql")" -eq 1
+          {
+            cat "$base"
+            for filename in "${files[@]}"; do
+              test -s "$src/$filename"
+              printf '\n'
+              cat "$src/$filename"
+            done
+          } > src/test/resources/economy_schema.sql
 
       - name: Verify settings, store, services and balances
         env:
