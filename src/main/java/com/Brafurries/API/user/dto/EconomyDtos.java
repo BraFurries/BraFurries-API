@@ -61,7 +61,7 @@ public final class EconomyDtos {
     }
 
     /** ITEM: plain item. TEMPORARY_ROLE: service handled by Coddy. LEGACY_SERVICE: code-registered service. */
-    public enum StoreItemKind { ITEM, TEMPORARY_ROLE, LEGACY_SERVICE }
+    public enum StoreItemKind { ITEM, TEMPORARY_ROLE, EQUIPPABLE_ROLE, LEGACY_SERVICE }
 
     public record StoreItem(
         int id,
@@ -125,5 +125,33 @@ public final class EconomyDtos {
     }
 
     public record BalanceAdjustmentResponse(int userId, int previousBalance, int balance) {
+    }
+
+    /** An equippable store role the signed-in member owns in some server. */
+    public record OwnedRole(
+        long id,
+        String guildId,
+        String guildName,
+        String roleId,
+        String name,
+        boolean equipped,
+        String syncStatus
+    ) {
+    }
+
+    /** A temporary role in effect for the member (store, raffle, birthday, bump or staff). */
+    public record ActiveTemporaryRole(
+        String guildId,
+        String guildName,
+        String roleId,
+        String origin,
+        java.time.Instant expiresAt
+    ) {
+    }
+
+    public record OwnedRolesResponse(List<OwnedRole> roles, List<ActiveTemporaryRole> temporary) {
+    }
+
+    public record EquipRoleRequest(@NotNull Boolean equipped) {
     }
 }

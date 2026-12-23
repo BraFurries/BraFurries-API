@@ -68,7 +68,8 @@ class EconomyMariaDbIntegrationTest {
         SingleConnectionDataSource dataSource = new SingleConnectionDataSource(
             database.getJdbcUrl(), database.getUsername(), database.getPassword(), true);
         jdbc = new JdbcTemplate(dataSource);
-        for (String table : List.of("user_inventory", "community_store", "user_economy", "config_economy",
+        for (String table : List.of("user_temp_roles", "economy_owned_roles", "community_team_role_discord_roles", "portaria_base_config",
+            "config_server_settings", "user_inventory", "community_store", "user_economy", "config_economy",
             "user_community_status", "user_discord", "community_discord", "communities", "users")) {
             jdbc.update("DELETE FROM " + table + " WHERE 1=1");
         }
@@ -87,7 +88,11 @@ class EconomyMariaDbIntegrationTest {
             role("502", "Admin", true, true, true),
             role("503", "Acima do bot", false, false, true),
             role("504", "Acima de mim", true, false, false),
-            role("505", "Sensibilidade desconhecida", true, null, true)
+            role("505", "Sensibilidade desconhecida", true, null, true),
+            role("506", "Cor roxa", true, false, true),
+            role("507", "Visitante", true, false, true),
+            role("508", "Membro", true, false, true),
+            role("509", "Cor azul", true, false, true)
         ), List.of(), List.of(), new BotCapabilities(true, true, true, List.of()));
         when(access.authorize(auth, GUILD)).thenReturn(new AuthorizedGuild(1L, resources));
 
@@ -321,5 +326,133 @@ class EconomyMariaDbIntegrationTest {
         assertEquals(String.valueOf(ana), audit.getAllValues().get(0).getTargetId());
         assertTrue(audit.getAllValues().get(0).getMetadata().contains("\"previousBalance\":50"));
         assertTrue(audit.getAllValues().get(0).getMetadata().contains("Prêmio do evento"));
+    }
+
+    private StoreItemRequest equippable(String name, String roleId, Integer stock) {
+        return new StoreItemRequest(name, null, 300, null, stock, true, true, StoreItemKind.EQUIPPABLE_ROLE, roleId, null);
+    }
+
+    @Test
+    void equippableRolesAreOnePerMemberAndExclusiveToTheStore() {
+        StoreItem purple = service.createItem(auth, GUILD, equippable("Cor roxa", "506", 50));
+        assertEquals(StoreItemKind.EQUIPPABLE_ROLE, purple.kind());
+        assertEquals("506", purple.roleId());
+        assertFalse(purple.allowMultiple());
+        assertEquals(50, purple.stockTotal());
+        assertNull(purple.durationSeconds());
+        assertEquals("EQUIPPABLE_ROLE", jdbc.queryForObject(
+            "SELECT CONCAT(service_type, ':', is_service + 0, ':', service_guild_id) FROM community_store WHERE id = ?",
+            String.class, purple.id()).split(":")[0]);
+
+        // The same role cannot be sold again, temporarily or as another equippable item.
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.createItem(auth, GUILD, equippable("Outra roxa", "506", null))));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.createItem(auth, GUILD,
+            new StoreItemRequest("Roxa por 1 dia", null, 50, null, null, false, true, StoreItemKind.TEMPORARY_ROLE, "506", 86_400L))));
+
+        // Roles Coddy already manages for something else would be removed on unequip.
+        jdbc.update("INSERT INTO portaria_base_config (server_guild_id, visitante_role_id) VALUES (?, 507)", GUILD_ID);
+        ResponseStatusException portaria = assertThrows(ResponseStatusException.class,
+            () -> service.createItem(auth, GUILD, equippable("Visitante", "507", null)));
+        assertTrue(portaria.getReason().contains("Portaria"));
+        jdbc.update("INSERT INTO config_server_settings (server_guild_id, auto_join_role_ids) VALUES (?, '1, 508')", GUILD_ID);
+        ResponseStatusException autoJoin = assertThrows(ResponseStatusException.class,
+            () -> service.createItem(auth, GUILD, equippable("Membro", "508", null)));
+        assertTrue(autoJoin.getReason().contains("cargos automáticos"));
+        // A snowflake that only shares digits is not a match.
+        jdbc.update("UPDATE config_server_settings SET auto_join_role_ids = '15090' WHERE server_guild_id = ?", GUILD_ID);
+        assertEquals("509", service.createItem(auth, GUILD, equippable("Cor azul", "509", null)).roleId());
+        // Unlimited stock on creation (also for ordinary items) is stored as NULL.
+        assertNull(service.createItem(auth, GUILD,
+            new StoreItemRequest("Brinde", null, 10, null, null, true, true, StoreItemKind.ITEM, null, null)).stockTotal());
+
+        // Editing keeps the role and the one-per-member rule; stock and presentation change.
+        StoreItem edited = service.updateItem(auth, GUILD, purple.id(), new StoreItemRequest(
+            "Roxo intenso", "Brilha", 400, null, 60, true, false, StoreItemKind.EQUIPPABLE_ROLE, "501", null));
+        assertEquals("506", edited.roleId());
+        assertEquals("Roxo intenso", edited.name());
+        assertFalse(edited.allowMultiple());
+        assertFalse(edited.active());
+        assertEquals(60, edited.stockTotal());
+    }
+
+    @Test
+    void membersSeeAndEquipOnlyTheirOwnRolesAndCoddyGetsAPendingChange() {
+        StoreItem purple = service.createItem(auth, GUILD, equippable("Cor roxa", "506", null));
+        jdbc.update("""
+            INSERT INTO economy_owned_roles (community_id, guild_id, owner_user_id, discord_user_id, role_id, store_item_id,
+                                             equipped, sync_status)
+            VALUES (?, ?, ?, 900000000000000001, 506, ?, 1, 'APPLIED'), (?, ?, ?, 900000000000000002, 506, ?, 1, 'APPLIED')
+            """, community, GUILD_ID, ana, purple.id(), community, GUILD_ID, bia, purple.id());
+        long anaRole = jdbc.queryForObject("SELECT id FROM economy_owned_roles WHERE owner_user_id = ?", Long.class, ana);
+        long biaRole = jdbc.queryForObject("SELECT id FROM economy_owned_roles WHERE owner_user_id = ?", Long.class, bia);
+        assertEquals(2, service.listStore(auth, GUILD, false).items().get(0).ownersCount());
+
+        User me = new User();
+        me.setId(ana);
+        MemberStoreRolesService members = new MemberStoreRolesService(mock(UserRepository.class), jdbc) {
+            @Override
+            User actor(Authentication authentication) {
+                return me;
+            }
+        };
+        List<OwnedRole> mine = members.list(auth).roles();
+        assertEquals(1, mine.size());
+        assertEquals(new OwnedRole(anaRole, GUILD, "g", "506", "Cor roxa", true, "APPLIED"), mine.get(0));
+
+        OwnedRole off = members.setEquipped(auth, anaRole, false);
+        assertFalse(off.equipped());
+        assertEquals("PENDING", off.syncStatus());
+        long version = jdbc.queryForObject("SELECT version FROM economy_owned_roles WHERE id = ?", Long.class, anaRole);
+        members.setEquipped(auth, anaRole, false);
+        assertEquals(version, jdbc.queryForObject("SELECT version FROM economy_owned_roles WHERE id = ?", Long.class, anaRole));
+
+        // A failed attempt can be retried with the same state.
+        jdbc.update("UPDATE economy_owned_roles SET sync_status = 'FAILED' WHERE id = ?", anaRole);
+        assertEquals("PENDING", members.setEquipped(auth, anaRole, false).syncStatus());
+
+        assertEquals(HttpStatus.NOT_FOUND, status(() -> members.setEquipped(auth, biaRole, false)));
+        assertEquals(1, jdbc.queryForObject("SELECT equipped FROM economy_owned_roles WHERE id = ?", Integer.class, biaRole));
+    }
+
+    @Test
+    void membersSeeTheirActiveTemporaryRolesWithOriginButNotStaffReasonsOrPortaria() {
+        int cd = jdbc.queryForObject("SELECT id FROM community_discord WHERE guild_id = ?", Integer.class, GUILD_ID);
+        long anaDiscord = 900000000000000001L;
+        long anaLink = jdbc.queryForObject("SELECT id FROM user_discord WHERE user_id = ?", Long.class, ana);
+        jdbc.update("INSERT INTO portaria_base_config (server_guild_id, visitante_role_id) VALUES (?, 507)", GUILD_ID);
+        // API/store grant: UTC clock.
+        jdbc.update("""
+            INSERT INTO user_temp_roles (disc_community_id, role_id, expiring_date, reason, community_id, guild_id,
+              discord_user_id, grant_source, request_id, status, sync_status, created_by_user_id, updated_by_user_id)
+            VALUES (?, 501, UTC_TIMESTAMP(6) + INTERVAL 2 HOUR, 'Compra na loja do Coddy: Destaque', ?, ?, ?, 'MANUAL',
+              UUID(), 'ACTIVE', 'APPLIED', ?, ?)
+            """, cd, community, GUILD_ID, anaDiscord, ana, ana);
+        // Legacy grants: database clock, linked through user_discord.
+        jdbc.update("""
+            INSERT INTO user_temp_roles (disc_community_id, disc_user_id, role_id, expiring_date, reason, grant_source, status)
+            VALUES (?, ?, 506, NOW() + INTERVAL 3 DAY, 'Aniversário', 'LEGACY', 'ACTIVE'),
+                   (?, ?, 509, NOW() + INTERVAL 1 DAY, 'castigo por spam', 'LEGACY', 'ACTIVE'),
+                   (?, ?, 507, NOW() + INTERVAL 5 DAY, 'Cargo visitante temporário', 'LEGACY', 'ACTIVE'),
+                   (?, ?, 508, NOW() - INTERVAL 1 MINUTE, 'Aniversário', 'LEGACY', 'ACTIVE')
+            """, cd, anaLink, cd, anaLink, cd, anaLink, cd, anaLink);
+        long biaLink = jdbc.queryForObject("SELECT id FROM user_discord WHERE user_id = ?", Long.class, bia);
+        jdbc.update("""
+            INSERT INTO user_temp_roles (disc_community_id, disc_user_id, role_id, expiring_date, reason, grant_source, status)
+            VALUES (?, ?, 505, NOW() + INTERVAL 1 DAY, 'Aniversário', 'LEGACY', 'ACTIVE')
+            """, cd, biaLink);
+
+        MemberStoreRolesService members = new MemberStoreRolesService(mock(UserRepository.class), jdbc);
+        java.time.Instant now = java.time.Instant.now();
+        List<ActiveTemporaryRole> active = members.activeTemporaryRoles(ana, now);
+
+        assertEquals(List.of("506", "509", "501"), active.stream().map(ActiveTemporaryRole::roleId).toList());
+        assertEquals(List.of("Aniversário", "Dado pela equipe", "Loja: Destaque"),
+            active.stream().map(ActiveTemporaryRole::origin).toList());
+        // Each clock gives the right remaining time (a few seconds of slack for the test run).
+        long birthday = active.get(0).expiresAt().getEpochSecond() - now.getEpochSecond();
+        long store = active.get(2).expiresAt().getEpochSecond() - now.getEpochSecond();
+        assertTrue(Math.abs(birthday - 3 * 86400) < 60, "legacy remaining " + birthday);
+        assertTrue(Math.abs(store - 7200) < 60, "manual remaining " + store);
+        assertEquals("g", active.get(0).guildName());
     }
 }
