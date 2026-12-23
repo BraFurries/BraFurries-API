@@ -76,7 +76,10 @@ public final class EconomyDtos {
         StoreItemKind kind,
         String roleId,
         Long durationSeconds,
-        int ownersCount
+        int ownersCount,
+        Integer requiredMinLevel,
+        String requiredRoleId,
+        String requiredRoleName
     ) {
     }
 
@@ -93,8 +96,19 @@ public final class EconomyDtos {
         @NotNull Boolean active,
         @NotNull StoreItemKind kind,
         String roleId,
-        Long durationSeconds
+        Long durationSeconds,
+        /** Optional: XP level in the server of the purchase, 1..1000. */
+        Integer requiredMinLevel,
+        /** Optional: a role of this server; the item is then sold only here, to members with it. */
+        String requiredRoleId
     ) {
+        /** Older clients send no requirements. */
+        public StoreItemRequest(String name, String description, Integer price, String imageUrl, Integer stockTotal,
+                                Boolean allowMultiple, Boolean active, StoreItemKind kind, String roleId,
+                                Long durationSeconds) {
+            this(name, description, price, imageUrl, stockTotal, allowMultiple, active, kind, roleId, durationSeconds,
+                null, null);
+        }
     }
 
     public record MemberBalance(
