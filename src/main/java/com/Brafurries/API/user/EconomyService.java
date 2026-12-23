@@ -55,6 +55,8 @@ public class EconomyService {
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactions;
 
+    private final DiscordRoleUsage roleUsage;
+
     public EconomyService(
         GuildManagementAccessService access,
         CommunityDiscordRepository discordLinks,
@@ -65,6 +67,7 @@ public class EconomyService {
         PlatformTransactionManager transactionManager
     ) {
         this.access = access;
+        this.roleUsage = new DiscordRoleUsage(jdbc);
         this.discordLinks = discordLinks;
         this.auditLogs = auditLogs;
         this.users = users;
@@ -445,45 +448,22 @@ public class EconomyService {
      * returns who else uses {@code roleId} in this server, or null when it is free.
      */
     String roleManagedElsewhere(long guild, long roleId, Integer exceptItemId) {
-        String id = String.valueOf(roleId);
-        String listed = "(^|[^0-9])" + id + "([^0-9]|$)";
-        Integer portaria = jdbc.queryForObject("""
-            SELECT COUNT(*) FROM portaria_base_config WHERE server_guild_id = ?
-              AND ? IN (IFNULL(visitante_role_id,0), IFNULL(acesso_provisorio_role_id,0),
-                        IFNULL(maior_18_role_id,0), IFNULL(menor_18_role_id,0))
-            """, Integer.class, guild, roleId);
-        if (portaria != null && portaria > 0) {
-            return "a Portaria";
-        }
-        List<String> settings = jdbc.query("""
-            SELECT CASE
-                     WHEN auto_join_role_ids REGEXP ? THEN 'os cargos automáticos'
-                     WHEN staff_roles REGEXP ? THEN 'os cargos da staff'
-                     WHEN vip_roles REGEXP ? THEN 'o VIP'
-                     WHEN ? IN (IFNULL(bump_reward_temp_role_id,0), IFNULL(bump_monthly_reward_role_id,0)) THEN 'as recompensas do Bump'
-                   END AS used_by
-            FROM config_server_settings WHERE server_guild_id = ?
-            """, (rs, i) -> rs.getString("used_by"), listed, listed, listed, roleId, guild);
-        if (!settings.isEmpty() && settings.get(0) != null) {
-            return settings.get(0);
-        }
-        Integer team = jdbc.queryForObject(
-            "SELECT COUNT(*) FROM community_team_role_discord_roles WHERE guild_id = ? AND discord_role_id = ?",
-            Integer.class, guild, roleId);
-        if (team != null && team > 0) {
-            return "um cargo interno sincronizado com o Discord";
-        }
-        Integer store = jdbc.queryForObject("""
-            SELECT COUNT(*) FROM community_store
-            WHERE service_guild_id = ? AND service_role_id = ? AND archived_at IS NULL AND (? IS NULL OR id <> ?)
-            """, Integer.class, guild, roleId, exceptItemId, exceptItemId);
-        if (store != null && store > 0) {
-            return "outro item da loja";
-        }
-        return null;
+        return roleUsage.usedBy(guild, roleId, DiscordRoleUsage.Exclude.storeItem(exceptItemId));
+    }
+
+    /** Same check for level roles, which own the level list. */
+    String roleUsedOutsideLevels(long guild, long roleId) {
+        return roleUsage.usedBy(guild, roleId, DiscordRoleUsage.Exclude.levelRoles());
     }
 
     private void requireNoEquippableUse(long guild, long roleId, Integer exceptItemId) {
+        Integer panel = jdbc.queryForObject("""
+            SELECT COUNT(*) FROM discord_role_panel_options o JOIN discord_role_panels p ON p.id = o.panel_id
+            WHERE p.guild_id = ? AND o.role_id = ? AND p.deleted_at IS NULL
+            """, Integer.class, guild, roleId);
+        if (panel != null && panel > 0) {
+            throw invalid("Esse cargo é escolhido pelos membros num painel de cargos");
+        }
         Integer equippable = jdbc.queryForObject("""
             SELECT COUNT(*) FROM community_store
             WHERE service_guild_id = ? AND service_role_id = ? AND service_type = 'EQUIPPABLE_ROLE'

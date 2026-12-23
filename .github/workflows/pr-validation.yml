@@ -722,7 +722,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: BraFurries/BraFurries-Database
-          ref: e6bb1d871662b60760b9ed9e3b5bef919038d801 # Database #120 (V20261222_005 + _011 + V20261223_001 + _002 + _003)
+          ref: 2738301cec4a4ea5120e72faa9cf3f31faed1c96 # Database #123 (economy, level roles _005 and role panels _006)
           path: .ci/economy-db
           persist-credentials: false
 
@@ -737,7 +737,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C .ci/economy-db rev-parse HEAD)" = "e6bb1d871662b60760b9ed9e3b5bef919038d801"
+          test "$(git -C .ci/economy-db rev-parse HEAD)" = "2738301cec4a4ea5120e72faa9cf3f31faed1c96"
           db=".ci/economy-db/flyway/sql"
           base="$db/baseline/B20261020_001__adopt_production_schema.sql"
           test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
@@ -759,6 +759,8 @@ jobs:
             V20261223_001__economy_role_items.sql
             V20261223_002__store_purchase_requirements.sql
             V20261223_003__temp_role_expiry_clock.sql
+            V20261223_005__level_roles_and_rewards.sql
+            V20261223_006__discord_role_panels.sql
           )
           test "$(grep -c '^CREATE TABLE ' "$src/V20261223_001__economy_role_items.sql")" -eq 1
           {
@@ -790,7 +792,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: BraFurries/BraFurries-Database
-          ref: 885811408dcdbbc3a6ea0575eeda7768f081b839 # V20261223_005 (level roles and rewards)
+          ref: 2738301cec4a4ea5120e72faa9cf3f31faed1c96 # Database #123 (level roles _005 + role panels _006)
           path: .ci/level-db
           persist-credentials: false
 
@@ -805,7 +807,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C .ci/level-db rev-parse HEAD)" = "885811408dcdbbc3a6ea0575eeda7768f081b839"
+          test "$(git -C .ci/level-db rev-parse HEAD)" = "2738301cec4a4ea5120e72faa9cf3f31faed1c96"
           db=".ci/level-db/flyway/sql"
           base="$db/baseline/B20261020_001__adopt_production_schema.sql"
           test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
@@ -828,6 +830,7 @@ jobs:
             V20261223_002__store_purchase_requirements.sql
             V20261223_003__temp_role_expiry_clock.sql
             V20261223_005__level_roles_and_rewards.sql
+            V20261223_006__discord_role_panels.sql
           )
           test "$(grep -c '^CREATE TABLE ' "$src/V20261223_001__economy_role_items.sql")" -eq 1
           {
