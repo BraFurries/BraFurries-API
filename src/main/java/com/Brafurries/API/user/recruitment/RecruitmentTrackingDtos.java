@@ -7,7 +7,7 @@ import java.util.List;
 /**
  * Separate projections intentionally: a submitted application is not a published
  * decision. Own applications report RECEIVED until a manager publishes the result
- * (APPROVED, WAITLISTED or REJECTED); internal states and decisions are never exposed.
+ * (APPROVED, WAITLISTED or REJECTED). Stage outcomes follow the same rule: see OwnStage.
  */
 public final class RecruitmentTrackingDtos {
     private RecruitmentTrackingDtos() {}
@@ -18,12 +18,27 @@ public final class RecruitmentTrackingDtos {
         String processTitle,
         Instant submittedAt,
         String publicStatus,
-        Instant reapplyAvailableAt
+        Instant reapplyAvailableAt,
+        Instant resultPublishedAt,
+        List<OwnStage> stages
     ) {
         public OwnApplication(Long id,Long processId,String processTitle,Instant submittedAt,String publicStatus) {
-            this(id,processId,processTitle,submittedAt,publicStatus,null);
+            this(id,processId,processTitle,submittedAt,publicStatus,null,null,List.of());
+        }
+
+        OwnApplication withStages(List<OwnStage> ownStages) {
+            return new OwnApplication(id,processId,processTitle,submittedAt,publicStatus,
+                reapplyAvailableAt,resultPublishedAt,ownStages);
         }
     }
+
+    /**
+     * What the candidate may know about one stage. status:
+     * APPROVED, REJECTED, IN_PROGRESS (candidate work), IN_REVIEW, UPCOMING or NOT_REACHED.
+     * Until the result is published, a stage only counts as approved once the next one opened,
+     * so a decision still waiting for publication looks exactly like a review.
+     */
+    public record OwnStage(int position, String publicName, String stageType, String status, Instant completedAt) {}
 
     public record ReviewProcess(Long id, String title) {}
 

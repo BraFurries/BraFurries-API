@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -117,6 +118,76 @@ class RecruitmentTrackingJdbcMariaDbIntegrationTest {
         assertNull(tracking.ownById(981001,981002,applicationId));
         assertNull(tracking.ownById(981002,981001,applicationId));
         assertEquals(0,tracking.own(981002,981001,null).size());
+    }
+
+    private List<String> stageStatuses(long applicationId) {
+        var listed = tracking.own(981001,981001,null).get(0).stages();
+        assertEquals(listed,tracking.ownById(981001,981001,applicationId).stages());
+        return listed.stream().map(RecruitmentTrackingDtos.OwnStage::status).toList();
+    }
+
+    private void application(long id,String status) {
+        jdbc.update("UPDATE recruitment_applications SET status=? WHERE community_id=981001 AND id=?",status,id);
+    }
+
+    private void stage(long id,int position,String assignments) {
+        jdbc.update("UPDATE recruitment_application_stages ras JOIN recruitment_stages s ON s.id=ras.stage_id "
+            + "SET " + assignments + " WHERE ras.community_id=981001 AND ras.application_id=? AND s.position=?",id,position);
+    }
+
+    private void decide(long id,int position,String outcome) {
+        jdbc.update("INSERT INTO recruitment_stage_decisions "
+            + "(community_id,application_id,stage_id,decided_by_user_id,outcome,reason) "
+            + "SELECT ras.community_id,ras.application_id,ras.stage_id,981002,?,'Motivo interno sigiloso' "
+            + "FROM recruitment_application_stages ras JOIN recruitment_stages s ON s.id=ras.stage_id "
+            + "WHERE ras.community_id=981001 AND ras.application_id=? AND s.position=?",outcome,id,position);
+        stage(id,position,"ras.status='COMPLETED',ras.completed_at=UTC_TIMESTAMP(6)");
+    }
+
+    @Test void candidateSeesStagesButNeverADecisionBeforePublication() {
+        long process = drafts.create(981001,981002,"Selection",null);
+        var first = drafts.appendDraftStage(981001,process,"Interno","Inscrição",
+            RecruitmentDraftDtos.StageType.APPLICATION,0L);
+        drafts.appendDraftStage(981001,process,"Interno","Prova",RecruitmentDraftDtos.StageType.AUTO_EVALUATION,1L);
+        drafts.appendDraftStage(981001,process,"Interno","Entrevista",RecruitmentDraftDtos.StageType.INTERVIEW,2L);
+        long version = publication.drafts(981001,process).get(0).id();
+        assertTrue(publication.publish(981001,process,version,3L));
+        long id = candidates.submit(981001,process,version,981001,first.id(),
+            candidates.stageIds(981001,process,version),"{}","a".repeat(64)).applicationId();
+
+        assertEquals(List.of("IN_REVIEW","UPCOMING","UPCOMING"),stageStatuses(id));
+        assertEquals(List.of("Inscrição","Prova","Entrevista"),tracking.ownById(981001,981001,id).stages()
+            .stream().map(RecruitmentTrackingDtos.OwnStage::publicName).toList());
+
+        decide(id,1,"APPROVE");
+        stage(id,2,"ras.status='AWAITING_CANDIDATE',ras.entered_at=UTC_TIMESTAMP(6)");
+        assertEquals(List.of("APPROVED","IN_PROGRESS","UPCOMING"),stageStatuses(id));
+
+        // Rejected but not published: identical to a review, without even a completion date.
+        decide(id,2,"REJECT");
+        stage(id,3,"ras.status='BLOCKED'");
+        application(id,"AWAITING_PUBLICATION");
+        var hidden = tracking.ownById(981001,981001,id);
+        assertEquals("RECEIVED",hidden.publicStatus());
+        assertEquals(List.of("APPROVED","IN_REVIEW","UPCOMING"),stageStatuses(id));
+        assertNull(hidden.stages().get(1).completedAt());
+        assertNull(hidden.resultPublishedAt());
+
+        jdbc.update("UPDATE recruitment_applications SET status='REJECTED',resolved_at=UTC_TIMESTAMP(6) WHERE id=?",id);
+        var shown = tracking.ownById(981001,981001,id);
+        assertEquals(List.of("APPROVED","REJECTED","NOT_REACHED"),stageStatuses(id));
+        assertNotNull(shown.stages().get(1).completedAt());
+        assertNotNull(shown.resultPublishedAt());
+        assertFalse(shown.toString().contains("sigiloso"));
+    }
+
+    @Test void finalApprovalAlsoWaitsForPublication() {
+        long id = submitOne();
+        decide(id,1,"APPROVE");
+        application(id,"AWAITING_PUBLICATION");
+        assertEquals(List.of("IN_REVIEW"),stageStatuses(id));
+        application(id,"APPROVED");
+        assertEquals(List.of("APPROVED"),stageStatuses(id));
     }
 
     @Test void reviewerCanSeeAnswersAndStagesOnlyInOwnCommunity() {
