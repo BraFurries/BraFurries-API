@@ -722,7 +722,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: BraFurries/BraFurries-Database
-          ref: 2738301cec4a4ea5120e72faa9cf3f31faed1c96 # Database #123 (economy, level roles _005 and role panels _006)
+          ref: 121c4cbd53874f83ea130d0fb20adb27b6e5a10f # Database #124 (economy, level roles, role panels and anti-spam)
           path: .ci/economy-db
           persist-credentials: false
 
@@ -737,7 +737,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C .ci/economy-db rev-parse HEAD)" = "2738301cec4a4ea5120e72faa9cf3f31faed1c96"
+          test "$(git -C .ci/economy-db rev-parse HEAD)" = "121c4cbd53874f83ea130d0fb20adb27b6e5a10f"
           db=".ci/economy-db/flyway/sql"
           base="$db/baseline/B20261020_001__adopt_production_schema.sql"
           test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
@@ -761,6 +761,7 @@ jobs:
             V20261223_003__temp_role_expiry_clock.sql
             V20261223_005__level_roles_and_rewards.sql
             V20261223_006__discord_role_panels.sql
+            V20261224_001__discord_antispam.sql
           )
           test "$(grep -c '^CREATE TABLE ' "$src/V20261223_001__economy_role_items.sql")" -eq 1
           {
