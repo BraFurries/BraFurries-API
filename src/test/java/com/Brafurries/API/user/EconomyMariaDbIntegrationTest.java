@@ -2,8 +2,10 @@ package com.Brafurries.API.user;
 
 import static com.Brafurries.API.user.dto.EconomyDtos.*;
 import static com.Brafurries.API.user.dto.RolePanelDtos.*;
+import static com.Brafurries.API.user.dto.AntiSpamDtos.*;
 
 import com.Brafurries.API.user.dto.GuildManagementDtos.GuildChannel;
+import com.Brafurries.API.user.dto.GuildManagementDtos.GuildCategory;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -45,6 +47,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 class EconomyMariaDbIntegrationTest {
     private static final String GUILD = "880000000000000001";
     private static final long GUILD_ID = Long.parseLong(GUILD);
+    // Anti-spam exemptions store real-looking snowflakes (the Database checks the format).
+    private static final String SPAM_ROLE = "1100000000000000501";
+    private static final String SPAM_TEXT = "1100000000000000601";
+    private static final String SPAM_VOICE = "1100000000000000602";
+    private static final String SPAM_CATEGORY = "1100000000000000650";
 
     @Container
     static MariaDBContainer<?> database = new MariaDBContainer<>("mariadb:10.6.28")
@@ -62,6 +69,8 @@ class EconomyMariaDbIntegrationTest {
     private int bia;
     private int outsider;
     private RolePanelService panels;
+    private AntiSpamService antiSpam;
+    private GuildActorService actors;
 
     private static GuildRole role(String id, String name, boolean editable, Boolean sensitive, Boolean byActor) {
         return new GuildRole(id, name, 10, false, editable, sensitive, byActor);
@@ -72,7 +81,7 @@ class EconomyMariaDbIntegrationTest {
         SingleConnectionDataSource dataSource = new SingleConnectionDataSource(
             database.getJdbcUrl(), database.getUsername(), database.getPassword(), true);
         jdbc = new JdbcTemplate(dataSource);
-        for (String table : List.of("discord_role_panel_options", "discord_role_panels", "guild_level_reward_grants",
+        for (String table : List.of("discord_antispam_incidents", "discord_antispam_exemptions", "discord_antispam_settings", "discord_role_panel_options", "discord_role_panels", "guild_level_reward_grants",
             "guild_level_rewards", "guild_level_roles", "user_temp_roles", "economy_owned_roles", "community_team_role_discord_roles", "portaria_base_config",
             "config_server_settings", "user_inventory", "community_store", "user_economy", "config_economy",
             "user_community_status", "user_discord", "community_discord", "communities", "users")) {
@@ -97,9 +106,11 @@ class EconomyMariaDbIntegrationTest {
             role("506", "Cor roxa", true, false, true),
             role("507", "Visitante", true, false, true),
             role("508", "Membro", true, false, true),
-            role("509", "Cor azul", true, false, true)
-        ), List.of(new GuildChannel("601", "cargos", "text", null), new GuildChannel("602", "voz", "voice", null)),
-            List.of(), new BotCapabilities(true, true, true, List.of()));
+            role("509", "Cor azul", true, false, true),
+            role(SPAM_ROLE, "Parceiros", true, false, true)
+        ), List.of(new GuildChannel("601", "cargos", "text", null), new GuildChannel("602", "voz", "voice", null),
+            new GuildChannel(SPAM_TEXT, "geral", "text", null), new GuildChannel(SPAM_VOICE, "palco", "voice", null)),
+            List.of(new GuildCategory(SPAM_CATEGORY, "Staff")), new BotCapabilities(true, true, true, List.of()));
         when(access.authorize(auth, GUILD)).thenReturn(new AuthorizedGuild(1L, resources));
 
         Community entity = new Community();
@@ -113,9 +124,10 @@ class EconomyMariaDbIntegrationTest {
         User actor = new User();
         actor.setId(ana);
 
-        GuildActorService actors = mock(GuildActorService.class);
+        actors = mock(GuildActorService.class);
         when(actors.authorized(eq(auth), eq(GUILD), any())).thenReturn(new GuildActorService.GuildActor(GUILD, 1L, link, actor));
         panels = new RolePanelService(access, actors, jdbc, new DataSourceTransactionManager(dataSource));
+        antiSpam = new AntiSpamService(access, actors, jdbc, new DataSourceTransactionManager(dataSource));
 
         service = new EconomyService(access, links, audits, mock(UserRepository.class), jdbc, new ObjectMapper(),
             new DataSourceTransactionManager(dataSource)) {
@@ -580,5 +592,76 @@ class EconomyMariaDbIntegrationTest {
         assertEquals(3, jdbc.queryForObject("SELECT desired_revision FROM discord_role_panels WHERE id = ?", Integer.class, colors.id()));
         assertNull(service.roleUsedOutsideLevels(GUILD_ID, 506));
         assertEquals(HttpStatus.NOT_FOUND, status(() -> panels.republish(auth, GUILD, colors.id())));
+    }
+
+    private static AntiSpamSettings spam(boolean enabled, boolean flood, boolean repeat, boolean mentions,
+                                         boolean invites, int timeout, List<String> roles, List<String> channels,
+                                         List<String> codes) {
+        return new AntiSpamSettings(enabled, flood, 6, 5, repeat, 3, 60, mentions, 6, invites, timeout, true,
+            roles, channels, codes);
+    }
+
+    @Test
+    void antiSpamStoresSettingsAndExemptionsAndListsOnlyThisGuildsIncidents() {
+        AntiSpam empty = antiSpam.get(auth, GUILD);
+        assertFalse(empty.configured());
+        assertFalse(empty.settings().enabled());
+        assertEquals(6, empty.settings().floodMessages());
+
+        AntiSpam saved = antiSpam.update(auth, GUILD, spam(true, true, true, true, true, 10,
+            List.of(SPAM_ROLE, SPAM_ROLE, " "), List.of(SPAM_TEXT, SPAM_VOICE, SPAM_CATEGORY),
+            List.of("https://discord.gg/BraFurries", "abc-1", "discord.com/invite/abc-1")));
+        assertTrue(saved.configured());
+        assertTrue(saved.settings().enabled());
+        assertTrue(saved.settings().invitesEnabled());
+        assertEquals(List.of(SPAM_ROLE), saved.settings().exemptRoleIds());
+        assertEquals(List.of(SPAM_TEXT, SPAM_VOICE, SPAM_CATEGORY), saved.settings().exemptChannelIds());
+        assertEquals(List.of("BraFurries", "abc-1"), saved.settings().allowedInvites());
+        assertNotNull(saved.updatedAt());
+        verify(actors).audit(any(), eq("ANTISPAM_UPDATED"), eq("DISCORD_ANTISPAM"), eq(GUILD), any());
+
+        assertEquals(HttpStatus.BAD_REQUEST, status(() -> antiSpam.update(auth, GUILD,
+            spam(true, false, false, false, false, 10, List.of(), List.of(), List.of()))));
+        assertEquals(HttpStatus.BAD_REQUEST, status(() -> antiSpam.update(auth, GUILD,
+            spam(false, true, true, true, false, 0, List.of(), List.of(), List.of()))));
+        assertEquals(HttpStatus.BAD_REQUEST, status(() -> antiSpam.update(auth, GUILD,
+            spam(false, true, true, true, false, 40321, List.of(), List.of(), List.of()))));
+        assertEquals(HttpStatus.BAD_REQUEST, status(() -> antiSpam.update(auth, GUILD,
+            spam(true, true, true, true, false, 10, List.of("999"), List.of(), List.of()))));
+        assertEquals(HttpStatus.BAD_REQUEST, status(() -> antiSpam.update(auth, GUILD,
+            spam(true, true, true, true, false, 10, List.of(GUILD), List.of(), List.of()))));
+        assertEquals(HttpStatus.BAD_REQUEST, status(() -> antiSpam.update(auth, GUILD,
+            spam(true, true, true, true, false, 10, List.of(), List.of("699"), List.of()))));
+        assertEquals(HttpStatus.BAD_REQUEST, status(() -> antiSpam.update(auth, GUILD,
+            spam(true, true, true, true, true, 10, List.of(), List.of(), List.of("https://evil.example/x")))));
+        assertEquals(HttpStatus.BAD_REQUEST, status(() -> antiSpam.update(auth, GUILD,
+            new AntiSpamSettings(true, true, 2, 5, true, 3, 60, true, 6, false, 10, true, List.of(), List.of(), List.of()))));
+        // A refused update leaves what was saved untouched.
+        assertEquals(List.of("BraFurries", "abc-1"), antiSpam.get(auth, GUILD).settings().allowedInvites());
+
+        AntiSpam off = antiSpam.update(auth, GUILD, spam(false, true, false, true, false, 60,
+            List.of(), List.of(), List.of()));
+        assertFalse(off.settings().enabled());
+        assertFalse(off.settings().repeatEnabled());
+        assertEquals(60, off.settings().timeoutMinutes());
+        assertEquals(List.of(), off.settings().allowedInvites());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM discord_antispam_settings", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM discord_antispam_exemptions", Integer.class));
+
+        jdbc.update("""
+            INSERT INTO discord_antispam_incidents (guild_id, user_id, user_name, kind, channel_id, deleted_count,
+              timeout_minutes, action_error, created_at) VALUES
+            (?, 900000000000000002, 'bia', 'FLOOD', 601, 6, 10, NULL, UTC_TIMESTAMP(6) - INTERVAL 1 HOUR),
+            (?, 900000000000000002, 'bia', 'INVITE', 601, 1, NULL, 'missing_permissions', UTC_TIMESTAMP(6)),
+            (770000000000000009, 900000000000000002, 'bia', 'REPEAT', 601, 3, 10, NULL, UTC_TIMESTAMP(6))
+            """, GUILD_ID, GUILD_ID);
+        List<AntiSpamIncident> incidents = antiSpam.get(auth, GUILD).incidents();
+        assertEquals(2, incidents.size());
+        assertEquals(AntiSpamKind.INVITE, incidents.get(0).kind());
+        assertNull(incidents.get(0).timeoutMinutes());
+        assertEquals("missing_permissions", incidents.get(0).error());
+        assertEquals(AntiSpamKind.FLOOD, incidents.get(1).kind());
+        assertEquals("900000000000000002", incidents.get(1).userId());
+        assertEquals(6, incidents.get(1).deletedCount());
     }
 }
