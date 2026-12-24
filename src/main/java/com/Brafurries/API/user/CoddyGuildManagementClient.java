@@ -145,6 +145,33 @@ public class CoddyGuildManagementClient {
         }
     }
 
+    /** A null target previews cloning into a role the Coddy will create. */
+    public JsonNode roleClonePreview(String guildId, Long discordUserId,
+                                     String sourceRoleId, String targetRoleId) {
+        String path = baseUrl + "/guilds/{guildId}/roles/clone-preview/{sourceRoleId}/{discordUserId}";
+        try {
+            JsonNode response = (targetRoleId == null
+                    ? operationRestClient.get().uri(path, guildId, sourceRoleId, discordUserId)
+                    : operationRestClient.get().uri(path + "?targetRoleId={targetRoleId}",
+                        guildId, sourceRoleId, discordUserId, targetRoleId))
+                .headers(this::authorize)
+                .retrieve().body(JsonNode.class);
+            if (response == null) throw unavailable();
+            return response;
+        } catch (HttpClientErrorException.Forbidden ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                "Os dois cargos precisam estar abaixo do seu maior cargo e do cargo do Coddy");
+        } catch (HttpClientErrorException.NotFound ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                "Servidor ou cargo não encontrado");
+        } catch (HttpClientErrorException.UnprocessableEntity ex) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "Escolha cargos diferentes e que o Coddy possa editar");
+        } catch (RestClientException ex) {
+            throw unavailable();
+        }
+    }
+
     public void requireRoleToolAdministrator(String guildId, Long discordUserId) {
         try {
             JsonNode result = operationRestClient.get()

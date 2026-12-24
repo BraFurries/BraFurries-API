@@ -51,6 +51,20 @@ public class RoleToolController {
         return service.migrate(actor, guildId, request, key);
     }
 
+    @GetMapping("/clone/preview")
+    public com.fasterxml.jackson.databind.JsonNode clonePreview(
+            Authentication actor, @PathVariable String guildId,
+            @RequestParam String sourceRoleId, @RequestParam(required = false) String targetRoleId) {
+        return service.clonePreview(actor, guildId, sourceRoleId, targetRoleId);
+    }
+
+    @PostMapping("/clone")
+    public RoleToolService.Operation cloneRole(Authentication actor, @PathVariable String guildId,
+            @RequestHeader("Idempotency-Key") String key,
+            @RequestBody RoleToolService.CloneRequest request) {
+        return service.cloneRole(actor, guildId, request, key);
+    }
+
     @PostMapping("/recovery/scans")
     public RoleToolService.Operation scan(Authentication actor, @PathVariable String guildId,
             @RequestHeader("Idempotency-Key") String key,
