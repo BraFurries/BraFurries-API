@@ -140,6 +140,57 @@ class RoleToolServiceTest {
         verifyNoInteractions(jdbc, coddy);
     }
 
+    private static final String SOURCE = "900000000000000001";
+    private static final String STAFF = "900000000000000002";
+    private static final String TARGET = "900000000000000003";
+    private static final String HASH = "a".repeat(64);
+
+    private HttpStatus cloneStatus(String source, String target, String name) {
+        return HttpStatus.valueOf(assertThrows(ResponseStatusException.class,
+            () -> service.cloneRole(actor, GUILD,
+                new RoleToolService.CloneRequest(source, target, name, HASH), "clone"))
+            .getStatusCode().value());
+    }
+
+    @Test void cloneNeedsExactlyOneValidDestinationBeforeAnyWrite() {
+        assertEquals(HttpStatus.BAD_REQUEST, cloneStatus(SOURCE, null, " "));
+        assertEquals(HttpStatus.BAD_REQUEST, cloneStatus(SOURCE, TARGET, "Novo"));
+        assertEquals(HttpStatus.BAD_REQUEST, cloneStatus(SOURCE, null, "x".repeat(101)));
+        assertEquals(HttpStatus.BAD_REQUEST, cloneStatus(SOURCE, SOURCE, null));
+        assertEquals(HttpStatus.BAD_REQUEST, cloneStatus("900000000000000999", TARGET, null));
+        assertEquals(HttpStatus.FORBIDDEN, cloneStatus(SOURCE, STAFF, null));
+        verifyNoInteractions(jdbc, coddy);
+    }
+
+    @Test void clonePreviewAcceptsAnUneditableModelAndRefusesAnotherIdentity() throws Exception {
+        var mapper = new ObjectMapper();
+        String body = """
+            {"guildId":"%s","sourceRoleId":"%s","targetRoleId":%s,"blockers":[],"fingerprint":"%s"}
+            """;
+        when(coddy.roleClonePreview(GUILD, 77L, STAFF, null))
+            .thenReturn(mapper.readTree(body.formatted(GUILD, STAFF, "null", HASH)));
+        assertEquals(HASH, service.clonePreview(actor, GUILD, STAFF, "").path("fingerprint").asText());
+
+        when(coddy.roleClonePreview(GUILD, 77L, SOURCE, TARGET))
+            .thenReturn(mapper.readTree(body.formatted(GUILD, SOURCE, "null", HASH)));
+        assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class,
+            () -> service.clonePreview(actor, GUILD, SOURCE, TARGET)).getStatusCode());
+    }
+
+    @Test void cloneRefusesStaleOrBlockedPreviewWithoutCreatingTheOperation() throws Exception {
+        var mapper = new ObjectMapper();
+        String body = """
+            {"guildId":"%s","sourceRoleId":"%s","targetRoleId":null,"blockers":%s,"fingerprint":"%s"}
+            """;
+        when(coddy.roleClonePreview(GUILD, 77L, SOURCE, null))
+            .thenReturn(mapper.readTree(body.formatted(GUILD, SOURCE, "[]", "b".repeat(64))))
+            .thenReturn(mapper.readTree(body.formatted(GUILD, SOURCE, "[\"ROLE_LIMIT\"]", HASH)));
+        assertEquals(HttpStatus.CONFLICT, cloneStatus(SOURCE, null, "Novo"));
+        assertEquals(HttpStatus.CONFLICT, cloneStatus(SOURCE, null, "Novo"));
+        verify(coddy, never()).dispatchRoleTool(anyString(), anyLong(), anyLong());
+        verify(jdbc, never()).update(anyString(), any(Object[].class));
+    }
+
     @Test void migrationPreflightRejectsNonAdministratorBeforeReadingMembers() {
         doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "Administrator required"))
             .when(coddy).requireRoleToolAdministrator(GUILD, 77L);

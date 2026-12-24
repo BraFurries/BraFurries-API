@@ -45,6 +45,11 @@ public class RoleToolService {
 
     public record BulkRequest(String roleId, String fingerprint) {}
     public record MigrationRequest(String sourceRoleId, String targetRoleId, String fingerprint) {}
+    /** Exactly one destination: an existing targetRoleId or the name of a new role. */
+    public record CloneRequest(String sourceRoleId, String targetRoleId, String newRoleName,
+                               String fingerprint) {}
+    /** Something the clone could not copy: kind is CHANNEL, AUTOMOD, ROLE, ICON or POSITION. */
+    public record CloneIssue(String kind, String name, String reason) {}
     public record ScanRequest(String channelId, String bot) {}
     public record ApplyRequest(long scanId, String roleKey, String targetRoleId) {}
     public record RoleCandidate(String key, String name, String foundRoleId,
@@ -54,12 +59,13 @@ public class RoleToolService {
                             String channelId, String roleKey, int expectedCount,
                             int progressCurrent, int progressTotal, int addedCount, int removedCount,
                             int skippedCount, int failedCount, int scannedCount,
-                            String errorCode, List<RoleCandidate> roles) {}
+                            String errorCode, List<RoleCandidate> roles,
+                            String newRoleName, List<CloneIssue> cloneIssues) {}
 
     private record Context(long guildId, int communityId, int userId, long discordUserId,
                            GuildResources resources) {}
     private record Stored(long id, long guildId, int communityId, String key, String type,
-                          long actorDiscordUserId, String roleId, String sourceRoleId, Long sourceId,
+                          long actorDiscordUserId, String roleId, String sourceRoleId, String newRoleName, Long sourceId,
                           String bot, String channelId, String roleKey, String fingerprint,
                           int expectedCount, String status, String resultJson) {}
 
@@ -203,6 +209,79 @@ public class RoleToolService {
         return dispatch(ctx, op);
     }
 
+    public JsonNode clonePreview(Authentication auth, String guildId,
+                                 String sourceRoleId, String targetRoleId) {
+        Context ctx = context(auth, guildId);
+        String target = targetRoleId == null || targetRoleId.isBlank() ? null : targetRoleId;
+        requireCloneRoles(ctx, sourceRoleId, target);
+        coddy.requireRoleToolAdministrator(guildId, ctx.discordUserId());
+        return verifiedClonePreview(ctx, guildId, sourceRoleId, target);
+    }
+
+    public Operation cloneRole(Authentication auth, String guildId, CloneRequest request, String key) {
+        Context ctx = context(auth, guildId);
+        operationKey(key);
+        if (request == null || request.fingerprint() == null
+                || !HASH.matcher(request.fingerprint()).matches()) {
+            throw bad("Prévia de clonagem obrigatória");
+        }
+        String target = request.targetRoleId() == null || request.targetRoleId().isBlank()
+            ? null : request.targetRoleId();
+        String name = request.newRoleName() == null || request.newRoleName().isBlank()
+            ? null : request.newRoleName().strip();
+        if ((target == null) == (name == null)) throw bad("Escolha um cargo existente ou dê nome ao novo cargo");
+        if (name != null && name.length() > 100) throw bad("O nome do cargo pode ter até 100 caracteres");
+        requireCloneRoles(ctx, request.sourceRoleId(), target);
+        coddy.requireRoleToolAdministrator(guildId, ctx.discordUserId());
+
+        long source = snowflake(request.sourceRoleId());
+        Stored op = findByKey(ctx, key);
+        if (op == null) {
+            JsonNode preview = verifiedClonePreview(ctx, guildId, request.sourceRoleId(), target);
+            if (!request.fingerprint().equals(preview.path("fingerprint").asText())) {
+                throw conflict("Os cargos ou canais mudaram: refaça a prévia");
+            }
+            if (!preview.path("blockers").isEmpty()) {
+                throw conflict("O Coddy não consegue copiar este cargo por completo: veja a prévia");
+            }
+            op = create(ctx, key, "ROLE_CLONE", target == null ? null : snowflake(target), source, name,
+                null, null, null, null, request.fingerprint(), Math.max(0, preview.path("steps").asInt(0)));
+        }
+        // A new role gets its id while the job runs, so only a chosen destination is compared.
+        if (!"ROLE_CLONE".equals(op.type()) || op.actorDiscordUserId() != ctx.discordUserId()
+                || !String.valueOf(source).equals(op.sourceRoleId())
+                || !Objects.equals(name, op.newRoleName())
+                || (target != null && !target.equals(op.roleId()))
+                || !request.fingerprint().equals(op.fingerprint())) {
+            throw conflict("Idempotency-Key reutilizada com parâmetros diferentes");
+        }
+        return dispatch(ctx, op);
+    }
+
+    private static void requireCloneRoles(Context ctx, String sourceRoleId, String targetRoleId) {
+        snowflake(sourceRoleId);
+        // The source is only read, so a role managed by Discord is a valid model.
+        if (ctx.resources().roles().stream().noneMatch(role -> sourceRoleId.equals(role.id()))) {
+            throw bad("Cargo não pertence ao servidor selecionado");
+        }
+        if (targetRoleId == null) return;
+        snowflake(targetRoleId);
+        if (sourceRoleId.equals(targetRoleId)) throw bad("Os cargos de origem e destino precisam ser diferentes");
+        requireRole(ctx.resources(), targetRoleId);
+    }
+
+    private JsonNode verifiedClonePreview(Context ctx, String guildId, String source, String target) {
+        JsonNode preview = coddy.roleClonePreview(guildId, ctx.discordUserId(), source, target);
+        if (!guildId.equals(preview.path("guildId").asText())
+                || !source.equals(preview.path("sourceRoleId").asText())
+                || !Objects.equals(target, preview.path("targetRoleId").asText(null))
+                || !HASH.matcher(preview.path("fingerprint").asText()).matches()
+                || !preview.path("blockers").isArray()) {
+            throw conflict("A prévia de clonagem não está íntegra");
+        }
+        return preview;
+    }
+
     public Operation scan(Authentication auth, String guildId, ScanRequest request, String key) {
         Context ctx = context(auth, guildId);
         operationKey(key);
@@ -273,15 +352,23 @@ public class RoleToolService {
     private Stored create(Context ctx, String key, String type, Long roleId, Long sourceRoleId,
                           Long sourceId, String bot, Long channelId, String roleKey, String fingerprint,
                           int expected) {
+        return create(ctx, key, type, roleId, sourceRoleId, null, sourceId, bot, channelId, roleKey,
+            fingerprint, expected);
+    }
+
+    private Stored create(Context ctx, String key, String type, Long roleId, Long sourceRoleId,
+                          String newRoleName,
+                          Long sourceId, String bot, Long channelId, String roleKey, String fingerprint,
+                          int expected) {
         return Objects.requireNonNull(transactions.execute(status -> {
             int changed = jdbc.update("""
                 INSERT IGNORE INTO guild_role_tool_operations
                     (community_id, guild_id, operation_key, operation_type, actor_user_id,
-                     actor_discord_user_id, role_id, source_role_id, source_operation_id, source_bot,
+                     actor_discord_user_id, role_id, source_role_id, new_role_name, source_operation_id, source_bot,
                      channel_id, role_key, preview_fingerprint, expected_count)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """, ctx.communityId(), ctx.guildId(), key, type, ctx.userId(),
-                ctx.discordUserId(), roleId, sourceRoleId, sourceId, bot, channelId, roleKey,
+                ctx.discordUserId(), roleId, sourceRoleId, newRoleName, sourceId, bot, channelId, roleKey,
                 fingerprint, expected);
             Stored stored = findByKey(ctx, key);
             if (stored == null) throw conflict("Há outra ferramenta de cargos em execução neste servidor");
@@ -334,7 +421,7 @@ public class RoleToolService {
         return new Stored(rs.getLong("id"), rs.getLong("guild_id"),
             rs.getInt("community_id"), rs.getString("operation_key"),
             rs.getString("operation_type"), rs.getLong("actor_discord_user_id"),
-            roleId, sourceRoleId, sourceId, rs.getString("source_bot"),
+            roleId, sourceRoleId, rs.getString("new_role_name"), sourceId, rs.getString("source_bot"),
             channelId,
             rs.getString("role_key"), rs.getString("preview_fingerprint"),
             rs.getInt("expected_count"), rs.getString("status"), rs.getString("result_json"));
@@ -345,6 +432,20 @@ public class RoleToolService {
             coddy.dispatchRoleTool(String.valueOf(ctx.guildId()), ctx.discordUserId(), op.id());
         }
         return getOperation(ctx, op.id());
+    }
+
+    private List<CloneIssue> cloneIssues(String type, String resultJson) {
+        if (!"ROLE_CLONE".equals(type) || resultJson == null) return List.of();
+        try {
+            java.util.ArrayList<CloneIssue> issues = new java.util.ArrayList<>();
+            for (JsonNode issue : mapper.readTree(resultJson).path("issues")) {
+                issues.add(new CloneIssue(issue.path("kind").asText(), issue.path("name").asText(),
+                    issue.path("reason").asText()));
+            }
+            return List.copyOf(issues);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            throw new IllegalStateException("Stored clone result is invalid", ex);
+        }
     }
 
     private Operation getOperation(Context ctx, long id) {
@@ -388,7 +489,8 @@ public class RoleToolService {
                     rs.getInt("progress_current"), rs.getInt("progress_total"),
                     rs.getInt("added_count"), rs.getInt("removed_count"), rs.getInt("skipped_count"),
                     rs.getInt("failed_count"), rs.getInt("scanned_count"),
-                    rs.getString("error_code"), roles);
+                    rs.getString("error_code"), roles, rs.getString("new_role_name"),
+                    cloneIssues(rs.getString("operation_type"), rs.getString("result_json")));
             }, ctx.guildId(), ctx.communityId(), id);
         if (results.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND,
