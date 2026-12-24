@@ -5,6 +5,7 @@ import static com.Brafurries.API.user.dto.RolePanelDtos.*;
 import static com.Brafurries.API.user.dto.AntiSpamDtos.*;
 
 import com.Brafurries.API.user.dto.GuildManagementDtos.GuildChannel;
+import com.Brafurries.API.user.dto.GuildManagementDtos.GuildCategory;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -102,7 +103,7 @@ class EconomyMariaDbIntegrationTest {
             role("508", "Membro", true, false, true),
             role("509", "Cor azul", true, false, true)
         ), List.of(new GuildChannel("601", "cargos", "text", null), new GuildChannel("602", "voz", "voice", null)),
-            List.of(), new BotCapabilities(true, true, true, List.of()));
+            List.of(new GuildCategory("650", "Staff")), new BotCapabilities(true, true, true, List.of()));
         when(access.authorize(auth, GUILD)).thenReturn(new AuthorizedGuild(1L, resources));
 
         Community entity = new Community();
@@ -601,13 +602,13 @@ class EconomyMariaDbIntegrationTest {
         assertEquals(6, empty.settings().floodMessages());
 
         AntiSpam saved = antiSpam.update(auth, GUILD, spam(true, true, true, true, true, 10,
-            List.of("501", "501", " "), List.of("601", "602"),
+            List.of("501", "501", " "), List.of("601", "602", "650"),
             List.of("https://discord.gg/BraFurries", "abc-1", "discord.com/invite/abc-1")));
         assertTrue(saved.configured());
         assertTrue(saved.settings().enabled());
         assertTrue(saved.settings().invitesEnabled());
         assertEquals(List.of("501"), saved.settings().exemptRoleIds());
-        assertEquals(List.of("601", "602"), saved.settings().exemptChannelIds());
+        assertEquals(List.of("601", "602", "650"), saved.settings().exemptChannelIds());
         assertEquals(List.of("BraFurries", "abc-1"), saved.settings().allowedInvites());
         assertNotNull(saved.updatedAt());
         verify(actors).audit(any(), eq("ANTISPAM_UPDATED"), eq("DISCORD_ANTISPAM"), eq(GUILD), any());

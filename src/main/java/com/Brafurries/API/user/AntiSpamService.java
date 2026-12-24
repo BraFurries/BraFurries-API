@@ -5,7 +5,6 @@ import static com.Brafurries.API.user.dto.AntiSpamDtos.*;
 
 import com.Brafurries.API.user.GuildActorService.GuildActor;
 import com.Brafurries.API.user.GuildManagementAccessService.AuthorizedGuild;
-import com.Brafurries.API.user.dto.GuildManagementDtos.GuildChannel;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -114,11 +113,12 @@ public class AntiSpamService {
             role(authorized, id);
         }
         List<String> channels = distinct(r.exemptChannelIds(), "canais");
-        List<GuildChannel> known = Optional.ofNullable(authorized.resources().channels()).orElse(List.of());
+        // A category counts too: its channels are skipped.
+        Set<String> known = new java.util.HashSet<>();
+        Optional.ofNullable(authorized.resources().channels()).orElse(List.of()).forEach(c -> known.add(c.id()));
+        Optional.ofNullable(authorized.resources().categories()).orElse(List.of()).forEach(c -> known.add(c.id()));
         for (String id : channels) {
-            if (known.stream().noneMatch(channel -> channel.id().equals(id))) {
-                throw invalid("Canal não encontrado no servidor");
-            }
+            if (!known.contains(id)) throw invalid("Canal não encontrado no servidor");
         }
         List<String> invites = new ArrayList<>();
         for (String raw : distinct(r.allowedInvites(), "convites")) {
