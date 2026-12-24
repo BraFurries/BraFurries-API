@@ -1,6 +1,9 @@
 package com.Brafurries.API.user;
 
 import static com.Brafurries.API.user.dto.EconomyDtos.*;
+import static com.Brafurries.API.user.dto.RolePanelDtos.*;
+
+import com.Brafurries.API.user.dto.GuildManagementDtos.GuildChannel;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -58,6 +61,7 @@ class EconomyMariaDbIntegrationTest {
     private int ana;
     private int bia;
     private int outsider;
+    private RolePanelService panels;
 
     private static GuildRole role(String id, String name, boolean editable, Boolean sensitive, Boolean byActor) {
         return new GuildRole(id, name, 10, false, editable, sensitive, byActor);
@@ -68,7 +72,8 @@ class EconomyMariaDbIntegrationTest {
         SingleConnectionDataSource dataSource = new SingleConnectionDataSource(
             database.getJdbcUrl(), database.getUsername(), database.getPassword(), true);
         jdbc = new JdbcTemplate(dataSource);
-        for (String table : List.of("user_temp_roles", "economy_owned_roles", "community_team_role_discord_roles", "portaria_base_config",
+        for (String table : List.of("discord_role_panel_options", "discord_role_panels", "guild_level_reward_grants",
+            "guild_level_rewards", "guild_level_roles", "user_temp_roles", "economy_owned_roles", "community_team_role_discord_roles", "portaria_base_config",
             "config_server_settings", "user_inventory", "community_store", "user_economy", "config_economy",
             "user_community_status", "user_discord", "community_discord", "communities", "users")) {
             jdbc.update("DELETE FROM " + table + " WHERE 1=1");
@@ -93,7 +98,8 @@ class EconomyMariaDbIntegrationTest {
             role("507", "Visitante", true, false, true),
             role("508", "Membro", true, false, true),
             role("509", "Cor azul", true, false, true)
-        ), List.of(), List.of(), new BotCapabilities(true, true, true, List.of()));
+        ), List.of(new GuildChannel("601", "cargos", "text", null), new GuildChannel("602", "voz", "voice", null)),
+            List.of(), new BotCapabilities(true, true, true, List.of()));
         when(access.authorize(auth, GUILD)).thenReturn(new AuthorizedGuild(1L, resources));
 
         Community entity = new Community();
@@ -106,6 +112,10 @@ class EconomyMariaDbIntegrationTest {
         audits = mock(CommunityAuditLogRepository.class);
         User actor = new User();
         actor.setId(ana);
+
+        GuildActorService actors = mock(GuildActorService.class);
+        when(actors.authorized(eq(auth), eq(GUILD), any())).thenReturn(new GuildActorService.GuildActor(GUILD, 1L, link, actor));
+        panels = new RolePanelService(access, actors, jdbc, new DataSourceTransactionManager(dataSource));
 
         service = new EconomyService(access, links, audits, mock(UserRepository.class), jdbc, new ObjectMapper(),
             new DataSourceTransactionManager(dataSource)) {
@@ -509,5 +519,66 @@ class EconomyMariaDbIntegrationTest {
             "Destaque VIP", null, 500, null, null, false, true, StoreItemKind.TEMPORARY_ROLE, "501", 86_400L, 5, "506"));
         assertEquals("506", role.requiredRoleId());
         assertEquals(5, role.requiredMinLevel());
+    }
+
+    private RolePanelRequest panel(String title, Integer max, String... roles) {
+        List<RolePanelOptionRequest> options = java.util.Arrays.stream(roles)
+            .map(role -> new RolePanelOptionRequest(role, null, null, null)).toList();
+        return new RolePanelRequest("601", title, null, RolePanelStyle.BUTTONS, max, null, null, options);
+    }
+
+    @Test
+    void rolePanelsOwnTheirRolesAndValidateEverythingCoddyWillShow() {
+        RolePanel colors = panels.create(auth, GUILD, new RolePanelRequest("601", " Cores ", "Escolha uma cor",
+            RolePanelStyle.SELECT, 1, "508", 5, List.of(
+                new RolePanelOptionRequest("506", null, "Roxo vibrante", "🟣"),
+                new RolePanelOptionRequest("509", "Azulzinho", null, "<:azul:123456789012345678>"))));
+        assertEquals("Cores", colors.title());
+        assertEquals(RolePanelStyle.SELECT, colors.style());
+        assertEquals(1, colors.maxChoices());
+        assertEquals("508", colors.requiredRoleId());
+        assertEquals("Membro", colors.requiredRoleName());
+        assertEquals(5, colors.requiredMinLevel());
+        assertEquals(RolePanelStatus.PENDING, colors.status());
+        assertEquals(List.of("Cor roxa", "Azulzinho"), colors.options().stream().map(RolePanelOption::label).toList());
+        assertEquals("<:azul:123456789012345678>", colors.options().get(1).emoji());
+
+        // A role belongs to one panel, and the store and level roles cannot reuse it (and vice versa).
+        assertEquals(HttpStatus.BAD_REQUEST, status(() -> panels.create(auth, GUILD, panel("Outro", null, "506"))));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.createItem(auth, GUILD, equippable("Roxo", "506", null))));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> service.createItem(auth, GUILD,
+            new StoreItemRequest("Azul por 1 dia", null, 50, null, null, false, true, StoreItemKind.TEMPORARY_ROLE, "509", 86_400L))));
+        service.createItem(auth, GUILD, equippable("Destaque", "501", null));
+        assertEquals(HttpStatus.BAD_REQUEST, status(() -> panels.create(auth, GUILD, panel("Loja", null, "501"))));
+        jdbc.update("INSERT INTO guild_level_roles (guild_id, role_id, role_name, min_level) VALUES (?, 507, 'Visitante', 10)", GUILD_ID);
+        ResponseStatusException level = assertThrows(ResponseStatusException.class,
+            () -> panels.create(auth, GUILD, panel("Nível", null, "507")));
+        assertTrue(level.getReason().contains("cargos por nível"));
+        assertEquals("um painel de cargos", service.roleUsedOutsideLevels(GUILD_ID, 506));
+
+        // Shape checks.
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, status(() -> panels.create(auth, GUILD, panel("Admin", null, "502"))));
+        assertEquals(HttpStatus.BAD_REQUEST, status(() -> panels.create(auth, GUILD, panel("Limite", 3, "505", "504"))));
+        assertEquals(HttpStatus.BAD_REQUEST, status(() -> panels.create(auth, GUILD,
+            new RolePanelRequest("602", "Voz", null, null, null, null, null, List.of(new RolePanelOptionRequest("505", null, null, null))))));
+        assertEquals(HttpStatus.BAD_REQUEST, status(() -> panels.create(auth, GUILD,
+            new RolePanelRequest("601", "Emoji", null, null, null, null, null, List.of(new RolePanelOptionRequest("508", null, null, "abc"))))));
+        assertEquals(HttpStatus.BAD_REQUEST, status(() -> panels.create(auth, GUILD,
+            new RolePanelRequest("601", "Req", null, null, null, "506", null, List.of(new RolePanelOptionRequest("506", null, null, null))))));
+
+        // Editing keeps its own roles, bumps the revision and cannot move a published message.
+        RolePanel edited = panels.update(auth, GUILD, colors.id(), panel("Cores", null, "506", "509"));
+        assertNull(edited.maxChoices());
+        assertEquals(2, jdbc.queryForObject("SELECT desired_revision FROM discord_role_panels WHERE id = ?", Integer.class, colors.id()));
+        jdbc.update("UPDATE discord_role_panels SET message_id = 700, channel_id = 600, applied_revision = 2 WHERE id = ?", colors.id());
+        assertEquals(RolePanelStatus.PUBLISHED, panels.list(auth, GUILD).panels().get(0).status());
+        assertEquals(HttpStatus.CONFLICT, status(() -> panels.update(auth, GUILD, colors.id(), panel("Cores", null, "506"))));
+
+        // Removing keeps the row for Coddy (deleted_at + new revision) and frees the roles.
+        panels.remove(auth, GUILD, colors.id());
+        assertTrue(panels.list(auth, GUILD).panels().isEmpty());
+        assertEquals(3, jdbc.queryForObject("SELECT desired_revision FROM discord_role_panels WHERE id = ?", Integer.class, colors.id()));
+        assertNull(service.roleUsedOutsideLevels(GUILD_ID, 506));
+        assertEquals(HttpStatus.NOT_FOUND, status(() -> panels.republish(auth, GUILD, colors.id())));
     }
 }

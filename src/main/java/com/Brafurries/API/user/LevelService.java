@@ -85,8 +85,8 @@ public class LevelService {
     private String exclusiveRole(AuthorizedGuild authorized, long guild, String roleId) {
         long id = Long.parseLong(EconomyService.requireSellableRole(authorized, guild, roleId));
         String name = role(authorized, roleId).name();
-        String conflict = economy.roleManagedElsewhere(guild, id, null);
-        if (conflict == null && store.isRewardRole(guild, id)) conflict = "uma recompensa de nível";
+        // Ignores the level list itself; counts the store, rewards and role panels.
+        String conflict = economy.roleUsedOutsideLevels(guild, id);
         if (conflict != null) {
             throw invalid("O cargo " + name + " já é usado por " + conflict
                 + ". Use um cargo só para níveis, porque ele é trocado quando a pessoa muda de nível");
