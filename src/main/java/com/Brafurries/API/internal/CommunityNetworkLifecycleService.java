@@ -163,7 +163,12 @@ public class CommunityNetworkLifecycleService {
             link.setLastBotLeftAt(observedAtUtc);
         }
 
-        link.setName(request.name().trim());
+        String providerName = request.name().trim();
+        link.setName(providerName);
+        // Nobody edits the Community name here, so it follows its Discord server.
+        if (!providerName.equals(link.getCommunity().getName())) {
+            link.getCommunity().setName(providerName);
+        }
         link.setActive(request.active());
         link.setUsersQuantity(request.observedMembers());
         link = discordRepository.save(link);

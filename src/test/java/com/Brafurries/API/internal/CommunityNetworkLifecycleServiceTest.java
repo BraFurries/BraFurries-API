@@ -220,6 +220,18 @@ class CommunityNetworkLifecycleServiceTest {
     }
 
     @Test
+    void communityNameFollowsTheDiscordServerName() {
+        link.setDiscordAdminId(111L);
+
+        service.observeDiscordNetwork(
+            "100", new DiscordNetworkObservationRequest(" Guild renomeada ", "111", true, 1)
+        );
+
+        assertEquals("Guild renomeada", link.getName());
+        assertEquals("Guild renomeada", community.getName());
+    }
+
+    @Test
     void completeGuildSnapshotRecordsExitOnlyWhenPreviouslyActive() {
         link.setDiscordAdminId(111L);
         when(discord.findAllByActiveTrueOrderByGuildIdAsc()).thenReturn(List.of(link));
