@@ -1,46 +1,95 @@
-# BraFurries-API
+# BraFurries API
 
-## Recuperação de senha
+API central da [BraFurries](https://brafurries.com.br), plataforma de gestão de comunidades, eventos, equipes e artistas. Concentra as regras de negócio, a autorização e a auditoria usadas pelo site e pelo [Coddy](https://coddy.brafurries.com.br), o bot da plataforma no Discord.
 
-Foram adicionados dois endpoints:
+> **English:** Java 21 and Spring Boot backend for BraFurries, a multi-tenant platform for managing online communities, events, teams and artists.
 
-- `POST /api/auth/forgot-password` com payload `{ "email": "usuario@dominio.com" }`
-- `POST /api/auth/reset-password` com payload `{ "token": "...", "password": "NovaSenha123" }`
+**Java 21 · Spring Boot 3.5 · Spring Security · Spring Data JPA · MariaDB · Docker**
 
-O primeiro endpoint sempre retorna uma mensagem neutra para evitar enumeração de usuários.
+## O que ela faz
 
-### Configuração da conta SMTP (envio de e-mail)
+- **Identidade:** login local, com Google ou com Discord, sessões com renovação de token, confirmação de e-mail e recuperação de conta.
+- **Comunidades:** membros, times, cargos e permissões, com dados separados por comunidade.
+- **Eventos:** cadastro, aprovação, equipe, transferência de organização e sincronização com o Google Calendar.
+- **Processos seletivos:** etapas configuráveis, provas com correção automática, avaliação, votação e decisão.
+- **Creator Studio:** pedidos, etapas e planejamento de produção para artistas.
+- **Gestão comercial:** catálogo, contratos, vendas e repasses a artistas.
+- **Coddy:** configuração dos servidores do Discord feita pelo painel e aplicada pelo bot.
+- **Administração:** usuários, parceiros, métricas, incidentes e auditoria.
 
-Defina as variáveis de ambiente abaixo:
+## Arquitetura
 
-- `SMTP_HOST` (ex.: `smtp.gmail.com`)
-- `SMTP_PORT` (ex.: `587`)
-- `SMTP_USERNAME` (conta SMTP e e-mail remetente das mensagens do sistema)
-- `SMTP_PASSWORD` (senha de app/token SMTP)
-- `RESET_PASSWORD_BASE_URL` (URL do front-end para redefinir senha, ex.: `https://app.seudominio.com/reset-password`)
-
-No arquivo `.env`, informe a senha sem aspas. Caracteres como `$` sao lidos literalmente pelo carregador de `.env` da aplicacao.
-
-Exemplo (Linux/macOS):
-
-```bash
-export SMTP_HOST=smtp.gmail.com
-export SMTP_PORT=587
-export SMTP_USERNAME=exemplo@example.com
-export SMTP_PASSWORD=sua-senha-de-app
-export RESET_PASSWORD_BASE_URL=https://app.seudominio.com/reset-password
+```mermaid
+flowchart LR
+  Front["Front-end Angular"] --> API["BraFurries API"]
+  Coddy["Coddy no Discord"] <--> API
+  API --> DB[("MariaDB")]
+  Coddy --> DB
+  API --> Ext["Google, Discord e Cloudflare R2"]
 ```
 
-> Para Gmail/Outlook, use senha de aplicativo (App Password) quando MFA estiver habilitado.
+Decisões que orientam o projeto:
 
-## CI e preparação do deploy de produção
+- **A API decide e o Coddy executa.** Regras e permissões ficam aqui. O bot aplica o resultado no Discord e informa o que observou.
+- **Comunidade é a unidade de isolamento.** Consultas, permissões e caches levam em conta a comunidade.
+- **O schema tem dono único.** A API não cria nem altera tabelas (`ddl-auto=none`). As mudanças ficam no BraFurries-Database.
+- **O fluxo é previsível:** controller, DTO, service, repository e entidade.
 
-O CI público executa validação do workflow, Gitleaks no histórico, testes e empacotamento Maven em runners hospedados pelo GitHub. A publicação produtiva está definida em [`.github/workflows/prod-deploy.yaml`](.github/workflows/prod-deploy.yaml), mas **continua desabilitada por padrão** e exige cutover operacional explícito.
+Mais detalhes em [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Deploy controlado por variável:** `workflow_dispatch` na `main` sempre permite execução manual. Um `push` na `main` somente inicia o pipeline de produção quando a **repository variable** `BRF_API_AUTO_DEPLOY_ENABLED` tem valor exatamente `true`. Com valor ausente, `false` ou qualquer outro, os jobs produtivos são ignorados. O primeiro deploy público manual foi validado na [execução #37983891631](https://github.com/BraFurries/BraFurries-API/actions/runs/37983891631). **Manter a variável `false` durante o merge desta mudança, até aprovação separada da ativação automática.**
+## Como executar
 
-O runner `api-production`/label `BRFAPI` executa exclusivamente wrappers root-owned de deploy e staging na VM; não faz checkout, não recebe acesso genérico ao Docker e não executa SQL. A VM utiliza **sudo 1.9.9**, então o novo runner precisa do gateway `/usr/local/sbin/deploy-brafurries-api-public` (root-owned, sem argumentos CLI) e do sudoers específico em `BraFurries-Infrastructure`; o token GHCR segue apenas no stdin. O gateway foi instalado na VM em uma etapa operacional separada e utilizado com sucesso no primeiro deploy público manual; esta PR não instala ou altera arquivos na VPS. O GitHub Environment `Produção` contém o segredo `PROD_ENV_FILE` para o deploy. A permissão `packages: write` é necessária somente no job de build hospedado pelo GitHub, e o acesso ao pacote GHCR preexistente deve ser explicitamente concedido a este repositório.
+Requisitos: Java 21 e um MariaDB **isolado**, com o schema do BraFurries-Database aplicado.
 
-**Atenção:** o `push` de produção do arquivo privado foi desativado via [PR #167](https://github.com/BraFurries/Archive-BraFurries-API/pull/167); o deploy manual de contingência foi preservado. **Não habilite a variável automática da API pública sem autorização específica para a mudança de `false` para `true`**, mesmo após o deploy manual validado. Consulte [o runbook de migração](docs/production-deploy-cutover.md) para dependências, verificações e rollback.
+1. Crie um arquivo `.env` na raiz, com valores próprios de desenvolvimento. Grupos principais:
 
-Mudanças de schema continuam sob responsabilidade exclusiva de `BraFurries-Database`. O deploy da API não executa migrations, não altera o schema e não garante rollback de dados.
+| Grupo | Variáveis |
+|---|---|
+| Banco | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` |
+| Sessão | `JWT_BASE_KEY`, `JWT_EXPIRATION`, `JWT_REFRESH_EXPIRATION` |
+| URLs | `BASE_URL`, `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS` |
+| E-mail | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` |
+| Arquivos | `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY`, `R2_SECRET_KEY` |
+
+A lista completa está em [`application.properties`](src/main/resources/application.properties).
+
+2. Inicie a aplicação:
+
+```bash
+./mvnw spring-boot:run
+```
+
+Nunca use credenciais de produção no ambiente local. A documentação OpenAPI exige uma conta de administrador ou desenvolvedor.
+
+## Testes
+
+```bash
+./mvnw test
+./mvnw -Dtest=NomeDoTeste test
+```
+
+São mais de 1.900 testes automatizados. Parte deles sobe um MariaDB descartável com Testcontainers e precisa do Docker. O CI também procura segredos no histórico com Gitleaks.
+
+## Documentação
+
+- [Arquitetura](ARCHITECTURE.md)
+- [CI e deploy de produção](docs/production-deploy.md)
+- [Recuperação de senha e SMTP](docs/password-recovery-and-smtp.md)
+- [Contratos e decisões por funcionalidade](docs/)
+
+## Ecossistema
+
+| Repositório | Papel |
+|---|---|
+| [BraFurries-API](https://github.com/BraFurries/BraFurries-API) | Regras de negócio, autorização e contratos (Java e Spring Boot) |
+| [BraFurries-Front-End](https://github.com/BraFurries/BraFurries-Front-End) | Site, painel da plataforma e painel do Coddy (Angular) |
+| [BraFurries-Discord](https://github.com/BraFurries/BraFurries-Discord) | Coddy, bot que observa e executa ações no Discord (Python) |
+| [BraFurries-Database](https://github.com/BraFurries/BraFurries-Database) | Autoridade do schema e das migrations (MariaDB e Flyway) |
+
+## Autor
+
+Criado e mantido por [Fernando Ribeiro](https://github.com/ferlicio), fundador da BraFurries.
+
+## Licença
+
+[CC BY-NC-ND 4.0](LICENSE.md): uso não comercial, com atribuição e sem obras derivadas.
