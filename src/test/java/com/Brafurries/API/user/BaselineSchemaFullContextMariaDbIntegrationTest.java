@@ -89,6 +89,9 @@ class BaselineSchemaFullContextMariaDbIntegrationTest {
             "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN " +
             "('user_social_login_events', 'user_social_login_proofs')", Integer.class));
         mvc.perform(get("/meta/locales")).andExpect(status().isOk());
+        // Only the approved-events listing is public; event details need an account.
+        mvc.perform(get("/public/events")).andExpect(status().isOk());
+        mvc.perform(get("/events/1")).andExpect(status().isUnauthorized());
     }
     @Test
     void credentialsAndProviderPolicyWorkThroughHttpWithDisposableAccountAndMail() throws Exception {

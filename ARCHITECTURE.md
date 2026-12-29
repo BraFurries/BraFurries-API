@@ -96,8 +96,6 @@ Regras globais observadas:
 - `POST /internal/bot/logs` e `/internal/bot/logs/batch`: permitido no SecurityConfig.
 - `GET /meta/**`: permitido.
 - `GET /invites/event-transfer/*`: permitido.
-- `GET /events/public`: permitido, embora nao tenha sido observado controller correspondente.
-- `GET /events/{id}` numerico: permitido.
 - Swagger/OpenAPI: exige role `ADMIN` ou `DEVELOPER`.
 - `/user/**`: autenticado.
 - `/events/**`: autenticado.
@@ -392,7 +390,7 @@ Autorizacao de eventos:
 
 ### Publico E Convites
 
-- `GET /public/events`: lista eventos publicos filtrados.
+- `GET /public/events`: lista eventos aprovados, com filtros. Eventos pendentes ou reprovados nunca aparecem sem login; em `GET /events/{id}` (autenticado) so a equipe do evento e quem revisa os enxerga.
 - `GET /invites/event-transfer/{token}`: valida convite de transferencia.
 - `POST /invites/{token}/accept`: aceita convite.
 - `POST /invites/{token}/reject`: recusa convite.

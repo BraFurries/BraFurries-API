@@ -36,7 +36,6 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
-import org.springframework.security.web.util.matcher.RegexRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -106,8 +105,6 @@ public class SecurityConfig {
                 .requestMatchers("/internal/themes/**").permitAll()
                 .requestMatchers("/internal/backup-progress").permitAll()
                 .requestMatchers(HttpMethod.GET, "/invites/event-transfer/*").permitAll()
-                .requestMatchers(HttpMethod.GET, "/events/public").permitAll()
-                .requestMatchers(new RegexRequestMatcher("^/events/\\d+$", "GET")).permitAll()
                 .requestMatchers(swaggerUiMatcher(), openApiDocsMatcher(), openApiDocsYamlMatcher()).hasAnyRole("ADMIN", "DEVELOPER")
                 // Google redirects here without a bearer token. The callback only
                 // redirects to the configured UI; completion remains owner-authenticated.

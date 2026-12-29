@@ -141,6 +141,22 @@ class EventListingRepositoryIntegrationTest {
         assertEquals(List.of(newOwnerEvent.getId()), otherEvents.map(Event::getId).getContent());
     }
 
+    @Test
+    void publicListingNeverReturnsUnapprovedEvents() {
+        User host = user("public-host@example.test");
+        Locale sp = locale("SP", "Sao Paulo");
+        Event approved = event(host, sp, "Approved", "Sao Paulo", true, true);
+        schedule(approved, NOW, NOW.plusHours(2));
+        Event unapproved = event(host, sp, "Unapproved", "Sao Paulo", false, true);
+        schedule(unapproved, NOW, NOW.plusHours(2));
+        em.flush();
+        em.clear();
+
+        assertEquals(List.of("Approved"), events.findApprovedWithFilters(null, null, null, null, null)
+            .stream().map(Event::getEventName).toList());
+        assertEquals(List.of(), events.findApprovedWithFilters(null, null, "SP", null, "Unapproved"));
+    }
+
     private record Filter(boolean seeAll, boolean manageAll, Boolean approved, String state,
         String location, String name, LocalDateTime monthStart, LocalDateTime monthEnd,
         LocalDateTime weekStart, LocalDateTime weekEnd, String type, String scope,
