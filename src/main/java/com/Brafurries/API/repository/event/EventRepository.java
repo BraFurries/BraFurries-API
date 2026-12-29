@@ -47,7 +47,8 @@ public interface EventRepository extends JpaRepository<Event, Integer>, EventLis
                                 OR (newer.endingDatetime = latestSchedule.endingDatetime AND newer.id > latestSchedule.id)
                           )
                   )
-            WHERE (
+            WHERE e.approved = true
+              AND (
                    :monthStart IS NULL
                    OR (
                         latestSchedule.startingDatetime < :monthEnd
@@ -60,7 +61,7 @@ public interface EventRepository extends JpaRepository<Event, Integer>, EventLis
               AND (:name IS NULL OR LOWER(e.eventName) LIKE LOWER(CONCAT('%', :name, '%')))
             ORDER BY latestSchedule.startingDatetime ASC, e.id DESC
             """)
-    List<Event> findAllWithFilters(
+    List<Event> findApprovedWithFilters(
             @Param("monthStart") java.time.LocalDateTime monthStart,
             @Param("monthEnd") java.time.LocalDateTime monthEnd,
             @Param("state") String state,

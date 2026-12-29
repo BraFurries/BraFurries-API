@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
+import com.Brafurries.API.entity.event.Event;
 import com.Brafurries.API.repository.event.EventRepository;
 import com.Brafurries.API.repository.event.EventStaffRepository;
 import java.util.List;
@@ -48,6 +49,42 @@ class EventAccessServiceTest {
     @Test
     void ordinaryNonHostCannotDeleteEvent() {
         assertFalse(service.canDeleteEvent(authentication("events:edit"), 10));
+    }
+
+    @Test
+    void nobodyViewsEventDetailsWithoutAnAccount() {
+        assertFalse(service.canViewEvent(null, event(true)));
+        assertFalse(service.canViewEvent(new UsernamePasswordAuthenticationToken("anonymousUser", "x", List.of()), event(true)));
+    }
+
+    @Test
+    void anyAccountViewsApprovedEvent() {
+        assertTrue(service.canViewEvent(authentication("ROLE_USER"), event(true)));
+    }
+
+    @Test
+    void pendingAndRejectedEventsAreHiddenFromOtherAccounts() {
+        assertFalse(service.canViewEvent(authentication("ROLE_USER"), event(null)));
+        assertFalse(service.canViewEvent(authentication("ROLE_USER"), event(false)));
+    }
+
+    @Test
+    void hostStaffAndReviewersViewPendingEvent() {
+        assertTrue(service.canViewEvent(authentication("ROLE_ADMIN"), event(null)));
+        assertTrue(service.canViewEvent(authentication("events:manage"), event(null)));
+
+        when(eventStaffRepository.existsByEventIdAndUserId(10, 7)).thenReturn(true);
+        assertTrue(service.canViewEvent(authentication("ROLE_USER"), event(null)));
+
+        when(eventRepository.existsByIdAndHostUserId(10, 7)).thenReturn(true);
+        assertTrue(service.canViewEvent(authentication("ROLE_USER"), event(false)));
+    }
+
+    private Event event(Boolean approved) {
+        Event event = new Event();
+        event.setId(10);
+        event.setApproved(approved);
+        return event;
     }
 
     private UsernamePasswordAuthenticationToken authentication(String authority) {

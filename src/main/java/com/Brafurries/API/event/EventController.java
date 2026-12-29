@@ -93,9 +93,15 @@ public class EventController {
         return toFullDto(eventManagementService.createEvent(authentication.getName(), body));
     }
 
-    @Operation(summary = "Detalha evento público por ID")
+    @Operation(summary = "Detalha evento por ID para usuário autenticado")
     @GetMapping("/{id}")
-    public EventDtos.EventFullDto getEventById(@PathVariable Integer id) { return toFullDto(eventRepository.findWithLocaleById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Evento não encontrado"))); }
+    public EventDtos.EventFullDto getEventById(Authentication authentication, @PathVariable Integer id) {
+        // Unapproved events answer like missing ones, so ids do not reveal them.
+        return eventRepository.findWithLocaleById(id)
+                .filter(event -> eventAccessService.canViewEvent(authentication, event))
+                .map(this::toFullDto)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Evento não encontrado"));
+    }
 
     @Operation(summary = "Lista eventos para usuário autenticado")
     @GetMapping("")

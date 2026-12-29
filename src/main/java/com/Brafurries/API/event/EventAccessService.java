@@ -2,6 +2,7 @@ package com.Brafurries.API.event;
 
 import com.Brafurries.API.auth.common.AccountActor;
 
+import com.Brafurries.API.entity.event.Event;
 import com.Brafurries.API.repository.event.EventRepository;
 import com.Brafurries.API.repository.event.EventStaffRepository;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -24,6 +25,17 @@ public class EventAccessService {
     public EventAccessService(EventRepository eventRepository, EventStaffRepository eventStaffRepository) {
         this.eventRepository = eventRepository;
         this.eventStaffRepository = eventStaffRepository;
+    }
+
+    /** Approved events are visible to every account; the others only to their team and to reviewers. */
+    public boolean canViewEvent(Authentication authentication, Event event) {
+        var identity = AccountActor.claims(authentication);
+        if (identity == null) return false;
+        if (Boolean.TRUE.equals(event.getApproved())) return true;
+        if (hasAnyPermission(authentication, "ROLE_ADMIN")) return true;
+
+        return canManageEvent(authentication, event.getId())
+                || eventStaffRepository.existsByEventIdAndUserId(event.getId(), identity.userId());
     }
 
     public boolean canManageEvent(Authentication authentication, Integer eventId) {

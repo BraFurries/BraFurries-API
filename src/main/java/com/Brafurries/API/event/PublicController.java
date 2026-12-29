@@ -41,7 +41,7 @@ public class PublicController {
         YearMonth normalizedMonth = normalizeMonth(month);
         LocalDateTime monthStart = normalizedMonth == null ? null : normalizedMonth.atDay(1).atStartOfDay();
         LocalDateTime monthEnd = normalizedMonth == null ? null : normalizedMonth.plusMonths(1).atDay(1).atStartOfDay();
-        List<Event> events = eventRepository.findAllWithFilters(monthStart, monthEnd, blankAsNull(state), blankAsNull(location), blankAsNull(name));
+        List<Event> events = eventRepository.findApprovedWithFilters(monthStart, monthEnd, blankAsNull(state), blankAsNull(location), blankAsNull(name));
         Map<Integer, EventSchedulingRepository.LatestEventScheduleProjection> latestSchedules = resolveLatestSchedules(events);
         return events
                 .stream()
