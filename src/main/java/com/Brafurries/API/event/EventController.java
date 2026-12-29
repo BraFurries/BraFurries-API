@@ -235,7 +235,7 @@ public class EventController {
     @Operation(summary = "Resumo de eventos do membro logado")
     @GetMapping("/minidash")
     public EventDtos.MemberEventMinidashDto getMemberEventMinidash(Authentication authentication) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = EventClock.now();
         Integer actorUserId = requireAccountId(authentication);
         return new EventDtos.MemberEventMinidashDto(
                 eventRepository.countActiveApprovedOwnedEvents(actorUserId, now),
@@ -248,7 +248,7 @@ public class EventController {
     @GetMapping("/minidash/admin")
     @PreAuthorize("hasAnyAuthority('ROLE_ADMIN', 'admin:full', 'events:manage')")
     public EventDtos.AdminEventMinidashDto getAdminEventMinidash() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = EventClock.now();
         return new EventDtos.AdminEventMinidashDto(
                 eventRepository.countActiveApprovedEvents(now),
                 eventRepository.countActiveApprovedPartnerEvents(now),
@@ -359,7 +359,7 @@ public class EventController {
             boolean staffOnlyManaged
     ) {
         Integer actorUserId = requireAccountId(authentication);
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = EventClock.now();
         boolean canSeeAllEvents = hasAdminAccess(authentication);
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 50);

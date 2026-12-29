@@ -44,7 +44,7 @@ public class PublicController {
         LocalDateTime monthStart = normalizedMonth == null ? null : normalizedMonth.atDay(1).atStartOfDay();
         LocalDateTime monthEnd = normalizedMonth == null ? null : normalizedMonth.plusMonths(1).atDay(1).atStartOfDay();
         List<Event> events = eventRepository.findApprovedWithFilters(monthStart, monthEnd, blankAsNull(state), blankAsNull(location), blankAsNull(name),
-                Boolean.TRUE.equals(upcoming) ? LocalDateTime.now() : null);
+                Boolean.TRUE.equals(upcoming) ? EventClock.now() : null);
         Map<Integer, EventSchedulingRepository.LatestEventScheduleProjection> latestSchedules = resolveLatestSchedules(events);
         return events
                 .stream()
@@ -61,7 +61,7 @@ public class PublicController {
         var schedule = resolveLatestSchedules(List.of(event)).get(event.getId());
         String hostName = event.getHostUser() == null ? null : blankAsNull(event.getHostUser().getDisplayName());
         boolean ended = schedule != null && schedule.getEndingDatetime() != null
-                && !schedule.getEndingDatetime().isAfter(LocalDateTime.now());
+                && !schedule.getEndingDatetime().isAfter(EventClock.now());
         return new EventDtos.PublicEventDetailDto(
                 toPublicDto(event, schedule),
                 event.getDescription(),
