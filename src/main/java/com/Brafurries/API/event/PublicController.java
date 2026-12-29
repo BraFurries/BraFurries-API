@@ -13,6 +13,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -32,34 +33,64 @@ public class PublicController {
 
     @Operation(summary = "Lista eventos públicos com filtros")
     @GetMapping("/events")
-    public List<EventDtos.EventBasicDto> getPublicEvents(
+    public List<EventDtos.PublicEventDto> getPublicEvents(
             @RequestParam(required = false) String month,
             @RequestParam(required = false) String state,
             @RequestParam(required = false, name = "local") String location,
-            @RequestParam(required = false) String name
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) Boolean upcoming
     ) {
         YearMonth normalizedMonth = normalizeMonth(month);
         LocalDateTime monthStart = normalizedMonth == null ? null : normalizedMonth.atDay(1).atStartOfDay();
         LocalDateTime monthEnd = normalizedMonth == null ? null : normalizedMonth.plusMonths(1).atDay(1).atStartOfDay();
-        List<Event> events = eventRepository.findApprovedWithFilters(monthStart, monthEnd, blankAsNull(state), blankAsNull(location), blankAsNull(name));
+        List<Event> events = eventRepository.findApprovedWithFilters(monthStart, monthEnd, blankAsNull(state), blankAsNull(location), blankAsNull(name),
+                Boolean.TRUE.equals(upcoming) ? LocalDateTime.now() : null);
         Map<Integer, EventSchedulingRepository.LatestEventScheduleProjection> latestSchedules = resolveLatestSchedules(events);
         return events
                 .stream()
-                .map(event -> toBasicDto(event, latestSchedules.get(event.getId())))
+                .map(event -> toPublicDto(event, latestSchedules.get(event.getId())))
                 .toList();
     }
 
-    private EventDtos.EventBasicDto toBasicDto(Event event, EventSchedulingRepository.LatestEventScheduleProjection latestSchedule) {
-        return new EventDtos.EventBasicDto(
+    @Operation(summary = "Detalha um evento aprovado, sem dados reservados a quem tem conta")
+    @GetMapping("/events/{id}")
+    public EventDtos.PublicEventDetailDto getPublicEvent(@PathVariable Integer id) {
+        Event event = eventRepository.findWithLocaleById(id)
+                .filter(found -> Boolean.TRUE.equals(found.getApproved()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Evento não encontrado"));
+        var schedule = resolveLatestSchedules(List.of(event)).get(event.getId());
+        String hostName = event.getHostUser() == null ? null : blankAsNull(event.getHostUser().getDisplayName());
+        boolean ended = schedule != null && schedule.getEndingDatetime() != null
+                && !schedule.getEndingDatetime().isAfter(LocalDateTime.now());
+        return new EventDtos.PublicEventDetailDto(
+                toPublicDto(event, schedule),
+                event.getDescription(),
+                hostName,
+                event.getWebsite(),
+                event.getTicketUrl(),
+                blankAsNull(event.getGroupChatLink()) != null,
+                ended
+        );
+    }
+
+    private EventDtos.PublicEventDto toPublicDto(Event event, EventSchedulingRepository.LatestEventScheduleProjection latestSchedule) {
+        return new EventDtos.PublicEventDto(
                 event.getId(),
                 event.getEventName(),
                 event.getCity(),
                 event.getLocale().getLocaleAbbrev(),
+                event.getLocale().getLocaleName(),
+                event.getPointName(),
                 latestSchedule != null ? latestSchedule.getStartingDatetime() : null,
                 latestSchedule != null ? latestSchedule.getEndingDatetime() : null,
                 event.getPrice(),
+                event.getMaxPrice(),
+                event.getPriceConfirmed(),
                 event.getOutOfTickets(),
-                event.getApproved()
+                event.getSalesEnded(),
+                event.getIsEvent(),
+                event.getApproved(),
+                event.getEventLogoUrl()
         );
     }
 

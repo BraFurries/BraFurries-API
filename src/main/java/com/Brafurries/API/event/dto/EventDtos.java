@@ -206,6 +206,42 @@ public class EventDtos {
     ) {
     }
 
+    /** What anyone sees in the public agenda. Superset of {@link EventBasicDto}. */
+    public record PublicEventDto(
+            Integer id,
+            String eventName,
+            String city,
+            String localeAbbrev,
+            String localeName,
+            String pointName,
+            LocalDateTime startingDatetime,
+            LocalDateTime endingDatetime,
+            Double price,
+            Double maxPrice,
+            Boolean priceConfirmed,
+            Boolean outOfTickets,
+            Boolean salesEnded,
+            Boolean isEvent,
+            Boolean approved,
+            String eventLogoUrl
+    ) {
+    }
+
+    /**
+     * Public event page. The full address, the group link and the team are left
+     * out on purpose: they need an account (GET /events/{id}).
+     */
+    public record PublicEventDetailDto(
+            @com.fasterxml.jackson.annotation.JsonUnwrapped PublicEventDto event,
+            String description,
+            String hostName,
+            String website,
+            String ticketUrl,
+            Boolean hasGroupChat,
+            Boolean ended
+    ) {
+    }
+
     public record EventHostDto(
             Integer id,
             String displayName

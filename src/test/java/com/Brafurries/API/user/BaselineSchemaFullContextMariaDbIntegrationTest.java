@@ -91,6 +91,8 @@ class BaselineSchemaFullContextMariaDbIntegrationTest {
         mvc.perform(get("/meta/locales")).andExpect(status().isOk());
         // Only the approved-events listing is public; event details need an account.
         mvc.perform(get("/public/events")).andExpect(status().isOk());
+        mvc.perform(get("/public/events").param("upcoming", "true")).andExpect(status().isOk());
+        mvc.perform(get("/public/events/1")).andExpect(status().isNotFound());
         mvc.perform(get("/events/1")).andExpect(status().isUnauthorized());
     }
     @Test

@@ -59,6 +59,7 @@ public interface EventRepository extends JpaRepository<Event, Integer>, EventLis
                                  OR LOWER(l.localeAbbrev) = LOWER(:state))
               AND (:location IS NULL OR LOWER(e.city) LIKE LOWER(CONCAT('%', :location, '%')))
               AND (:name IS NULL OR LOWER(e.eventName) LIKE LOWER(CONCAT('%', :name, '%')))
+              AND (:endingAfter IS NULL OR latestSchedule.endingDatetime > :endingAfter)
             ORDER BY latestSchedule.startingDatetime ASC, e.id DESC
             """)
     List<Event> findApprovedWithFilters(
@@ -66,7 +67,8 @@ public interface EventRepository extends JpaRepository<Event, Integer>, EventLis
             @Param("monthEnd") java.time.LocalDateTime monthEnd,
             @Param("state") String state,
             @Param("location") String location,
-            @Param("name") String name
+            @Param("name") String name,
+            @Param("endingAfter") java.time.LocalDateTime endingAfter
     );
 
     @EntityGraph(attributePaths = {"locale", "hostUser"})

@@ -152,9 +152,11 @@ class EventListingRepositoryIntegrationTest {
         em.flush();
         em.clear();
 
-        assertEquals(List.of("Approved"), events.findApprovedWithFilters(null, null, null, null, null)
+        assertEquals(List.of("Approved"), events.findApprovedWithFilters(null, null, null, null, null, null)
             .stream().map(Event::getEventName).toList());
-        assertEquals(List.of(), events.findApprovedWithFilters(null, null, "SP", null, "Unapproved"));
+        assertEquals(List.of(), events.findApprovedWithFilters(null, null, "SP", null, "Unapproved", null));
+        assertEquals(1, events.findApprovedWithFilters(null, null, null, null, null, NOW.plusHours(1)).size());
+        assertEquals(List.of(), events.findApprovedWithFilters(null, null, null, null, null, NOW.plusHours(2)));
     }
 
     private record Filter(boolean seeAll, boolean manageAll, Boolean approved, String state,

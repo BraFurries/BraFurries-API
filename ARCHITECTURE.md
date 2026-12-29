@@ -390,7 +390,8 @@ Autorizacao de eventos:
 
 ### Publico E Convites
 
-- `GET /public/events`: lista eventos aprovados, com filtros. Eventos pendentes ou reprovados nunca aparecem sem login; em `GET /events/{id}` (autenticado) so a equipe do evento e quem revisa os enxerga.
+- `GET /public/events/{id}`: evento aprovado, sem endereco completo, link do grupo ou equipe.
+- `GET /public/events`: lista eventos aprovados, com filtros (`upcoming=true` para os que nao terminaram). Eventos pendentes ou reprovados nunca aparecem sem login; em `GET /events/{id}` (autenticado) so a equipe do evento e quem revisa os enxerga.
 - `GET /invites/event-transfer/{token}`: valida convite de transferencia.
 - `POST /invites/{token}/accept`: aceita convite.
 - `POST /invites/{token}/reject`: recusa convite.
