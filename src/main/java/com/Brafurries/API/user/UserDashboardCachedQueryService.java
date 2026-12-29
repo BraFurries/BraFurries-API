@@ -6,6 +6,7 @@ import static com.Brafurries.API.config.CacheConfig.DASHBOARD_MANAGED_EVENT;
 import static com.Brafurries.API.config.CacheConfig.DASHBOARD_SERVERS;
 import static com.Brafurries.API.config.CacheConfig.DASHBOARD_USER_STATUS;
 
+import com.Brafurries.API.event.EventClock;
 import com.Brafurries.API.entity.community.CommunityDiscord;
 import com.Brafurries.API.repository.community.CommunityDiscordRepository;
 import com.Brafurries.API.repository.community.CommunityDiscordRepository.GeneralDiscordMetricsProjection;
@@ -54,7 +55,7 @@ public class UserDashboardCachedQueryService {
 
     @Cacheable(cacheNames = DASHBOARD_MANAGED_EVENT, key = "#actorUserId + ':' + #timeBucket")
     public DashboardEventProjection findNextManagedEvent(Integer actorUserId, long timeBucket) {
-        return eventRepository.findUpcomingApprovedManagedDashboardCardsByUserId(actorUserId, LocalDateTime.now(), PageRequest.of(0, 1))
+        return eventRepository.findUpcomingApprovedManagedDashboardCardsByUserId(actorUserId, EventClock.now(), PageRequest.of(0, 1))
                 .stream()
                 .findFirst()
                 .orElse(null);
@@ -62,7 +63,7 @@ public class UserDashboardCachedQueryService {
 
     @Cacheable(cacheNames = DASHBOARD_EVENT_CARDS, key = "'type:' + #isEvent + ':' + #timeBucket")
     public List<DashboardEventProjection> findDashboardEventsByType(boolean isEvent, long timeBucket) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = EventClock.now();
         List<DashboardEventProjection> partnerEvents = eventRepository.findUpcomingApprovedDashboardCardsByTypeAndPartner(isEvent, true, now, PageRequest.of(0, 1));
         if (partnerEvents.isEmpty()) {
             return eventRepository.findUpcomingApprovedDashboardCardsByTypeAndPartner(isEvent, null, now, PageRequest.of(0, 2));

@@ -59,7 +59,7 @@ public class EventApprovalQueueService {
         Map<Integer, Long> warningCountByUserId = resolveWarningCountByUserId(pendingEvents);
         HighlightContext highlightContext = buildHighlightContext(allEvents, latestSchedulesByEventId);
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = EventClock.now();
         return pendingEvents.stream()
                 .map(event -> toPendingView(
                         event,

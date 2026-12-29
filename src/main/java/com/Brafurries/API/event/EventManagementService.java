@@ -396,7 +396,7 @@ public class EventManagementService {
     }
 
     private boolean isCurrentOrPast(EventScheduling schedule) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = EventClock.now();
         boolean isInProgress = !now.isBefore(schedule.getStartingDatetime()) && !now.isAfter(schedule.getEndingDatetime());
         boolean isPast = now.isAfter(schedule.getEndingDatetime());
         return isInProgress || isPast;
@@ -599,7 +599,7 @@ public class EventManagementService {
     }
 
     private boolean isPast(EventScheduling schedule) {
-        return LocalDateTime.now().isAfter(schedule.getEndingDatetime());
+        return EventClock.now().isAfter(schedule.getEndingDatetime());
     }
 
     void deleteGoogleEvent(String accessToken, String calendarId, String gcalId) {
