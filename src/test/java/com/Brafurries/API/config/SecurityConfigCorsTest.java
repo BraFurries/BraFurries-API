@@ -49,6 +49,9 @@ class SecurityConfigCorsTest {
         assertTrue(patterns.contains(SocialFrontendOriginPolicy.CODDY_ORIGIN));
         assertTrue(patterns.contains(SocialFrontendOriginPolicy.CODDY_PREVIEW_ORIGIN_PATTERN));
         assertTrue(patterns.contains(SocialFrontendOriginPolicy.CODDY_LOCAL_ORIGIN));
+        assertTrue(patterns.contains(SocialFrontendOriginPolicy.CREATORS_ORIGIN));
+        assertTrue(patterns.contains(SocialFrontendOriginPolicy.CREATORS_PREVIEW_ORIGIN_PATTERN));
+        assertTrue(patterns.contains(SocialFrontendOriginPolicy.CREATORS_LOCAL_ORIGIN));
         assertTrue(patterns.contains("https://brafurries.com.br"));
         assertTrue(patterns.contains("https://www.brafurries.com.br"));
         assertTrue(patterns.contains(SocialFrontendOriginPolicy.FIREBASE_PREVIEW_ORIGIN_PATTERN));

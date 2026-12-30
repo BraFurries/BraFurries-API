@@ -62,6 +62,27 @@ class SocialFrontendOriginPolicyTest {
     }
 
     @Test
+    void acceptsCreatorsSiteOnTheSameTerms() {
+        for (String origin : new String[]{
+            "https://creators.brafurries.com.br",
+            "http://localhost:4400",
+            "https://brafurries-creators--pr3-abc123.web.app"
+        }) {
+            assertEquals(origin, policy.resolve(origin));
+            org.junit.jupiter.api.Assertions.assertTrue(policy.isSessionHandoffTarget(origin), origin);
+        }
+        for (String origin : new String[]{
+            "https://creators.brafurries.com.br/",
+            "http://creators.brafurries.com.br",
+            "https://creators.brafurries.com.br.evil.example",
+            "https://brafurries-creators--pr3.web.app:8443",
+            "https://brafurries-other--pr3.web.app"
+        }) {
+            org.junit.jupiter.api.Assertions.assertFalse(policy.isSessionHandoffTarget(origin), origin);
+        }
+    }
+
+    @Test
     void sessionHandoffTargetsAreOnlyExactCoddyOrigins() {
         org.junit.jupiter.api.Assertions.assertTrue(policy.isSessionHandoffTarget("https://coddy.brafurries.com.br"));
         org.junit.jupiter.api.Assertions.assertTrue(policy.isSessionHandoffTarget("https://brafurries-coddy--pr3.web.app"));

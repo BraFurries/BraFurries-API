@@ -1,8 +1,10 @@
 package com.Brafurries.API.auth.social;
 
 import java.net.URI;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -16,11 +18,23 @@ public class SocialFrontendOriginPolicy {
     public static final String CODDY_ORIGIN = "https://coddy.brafurries.com.br";
     public static final String CODDY_PREVIEW_ORIGIN_PATTERN = "https://brafurries-coddy--*.web.app";
     public static final String CODDY_LOCAL_ORIGIN = "http://localhost:4300";
+    /** Creator Studio site, on the same terms as the Coddy one. */
+    public static final String CREATORS_ORIGIN = "https://creators.brafurries.com.br";
+    public static final String CREATORS_PREVIEW_ORIGIN_PATTERN = "https://brafurries-creators--*.web.app";
+    public static final String CREATORS_LOCAL_ORIGIN = "http://localhost:4400";
+
+    /** Every origin pattern of the tool sites, for CORS. */
+    public static final List<String> TOOL_SITE_ORIGIN_PATTERNS = List.of(
+        CODDY_ORIGIN, CODDY_PREVIEW_ORIGIN_PATTERN, CODDY_LOCAL_ORIGIN,
+        CREATORS_ORIGIN, CREATORS_PREVIEW_ORIGIN_PATTERN, CREATORS_LOCAL_ORIGIN
+    );
 
     private static final Pattern FIREBASE_PREVIEW_HOST =
         Pattern.compile("^brafurries--[a-z0-9-]+\\.web\\.app$");
-    private static final Pattern CODDY_PREVIEW_HOST =
-        Pattern.compile("^brafurries-coddy--[a-z0-9-]+\\.web\\.app$");
+    private static final Set<String> TOOL_SITE_ORIGINS =
+        Set.of(CODDY_ORIGIN, CODDY_LOCAL_ORIGIN, CREATORS_ORIGIN, CREATORS_LOCAL_ORIGIN);
+    private static final Pattern TOOL_SITE_PREVIEW_HOST =
+        Pattern.compile("^brafurries-(?:coddy|creators)--[a-z0-9-]+\\.web\\.app$");
 
     private final String defaultFrontendOrigin;
 
@@ -41,28 +55,28 @@ public class SocialFrontendOriginPolicy {
 
     /**
      * Origins that may receive a session handed off from an existing BraFurries
-     * session (exact origin, already normalized). Only the Coddy site for now.
+     * session (exact origin, already normalized): the Coddy and Creators sites.
      */
     public boolean isSessionHandoffTarget(String candidate) {
         return normalizeOrigin(candidate)
             .filter(origin -> origin.equals(candidate))
-            .filter(this::isCoddyOrigin)
+            .filter(this::isToolSiteOrigin)
             .isPresent();
     }
 
-    private boolean isCoddyOrigin(String origin) {
-        if (origin.equals(CODDY_ORIGIN) || origin.equals(CODDY_LOCAL_ORIGIN)) {
+    private boolean isToolSiteOrigin(String origin) {
+        if (TOOL_SITE_ORIGINS.contains(origin)) {
             return true;
         }
         URI uri = URI.create(origin);
         return "https".equals(uri.getScheme())
             && uri.getPort() == -1
             && uri.getHost() != null
-            && CODDY_PREVIEW_HOST.matcher(uri.getHost()).matches();
+            && TOOL_SITE_PREVIEW_HOST.matcher(uri.getHost()).matches();
     }
 
     private boolean isAllowed(String origin) {
-        if (isCoddyOrigin(origin)) {
+        if (isToolSiteOrigin(origin)) {
             return true;
         }
         if (origin.equals(defaultFrontendOrigin)
