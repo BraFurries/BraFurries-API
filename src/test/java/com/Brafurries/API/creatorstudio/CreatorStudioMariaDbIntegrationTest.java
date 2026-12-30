@@ -305,12 +305,23 @@ class CreatorStudioMariaDbIntegrationTest {
                 CreatorStudioCommissionDtos.Status.COMPLETED));
 
             // Same client whatever the letter case; another artist's Duda is someone else.
-            var clients = library.clients(artist, "", 1, 24);
+            var clients = library.clients(artist, "", CreatorStudioLibraryDtos.ClientSort.RECENT, 1, 24);
             assertEquals(2, clients.total());
             assertEquals(2, clients.items().size());
             assertEquals(second, clients.items().get(0).orderId());
             assertEquals(2, clients.items().get(0).totalOrders());
             assertEquals(1, clients.items().get(0).openOrders());
+            assertEquals(today.minusDays(9), clients.items().get(0).firstRequestedOn());
+            // Most orders first, but an exact name beats both orders.
+            long newest = commissions.create(artist, new CreatorStudioCommissionDtos.SaveCommission(
+                "Sticker", "Maria Duda", null, null, today.plusDays(1), null, null)).id();
+            var frequent = CreatorStudioLibraryDtos.ClientSort.FREQUENT;
+            assertEquals(List.of(second, newest, other), library.clients(artist, "", frequent, 1, 24)
+                .items().stream().map(CreatorStudioLibraryDtos.Client::orderId).toList());
+            assertEquals(second, library.clients(artist, "DUDA", CreatorStudioLibraryDtos.ClientSort.RECENT, 1, 24)
+                .items().get(0).orderId());
+            jdbc.update("DELETE FROM creator_studio_commission_steps WHERE commission_id=?", newest);
+            jdbc.update("DELETE FROM creator_studio_commissions WHERE id=?", newest);
             assertEquals(List.of(second, first), library.client(artist, first).orders().stream()
                 .map(CreatorStudioCommissionDtos.Commission::id).toList());
             assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
@@ -418,7 +429,11 @@ class CreatorStudioMariaDbIntegrationTest {
         assertEquals(1, pace.deliveries());
         assertEquals(new CreatorStudioPaceService.OnTime(1, 1), pace.onTime());
         // The old order counts to know that this client came back.
-        assertEquals(new CreatorStudioPaceService.Clients(2, 1), pace.clients());
+        assertEquals(2, pace.clients().total());
+        assertEquals(1, pace.clients().returning());
+        assertEquals(1, pace.clients().top().size());
+        assertEquals("synthetic client", pace.clients().top().get(0).name().toLowerCase());
+        assertEquals(2, pace.clients().top().get(0).orders());
         assertEquals(1, pace.types().size());
         assertNull(pace.types().get(0).artTypeId());
         assertEquals(new CreatorStudioPaceService.Duration(7, 1), pace.types().get(0).sinceRequest());

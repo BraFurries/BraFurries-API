@@ -40,7 +40,9 @@ public class CreatorStudioPaceService {
     /** of: deliveries that had an agreed date. */
     public record OnTime(int deliveries, int of) {}
     /** Clients who ordered in the period, and how many of them had ordered another time too. */
-    public record Clients(int total, int returning) {}
+    public record Clients(int total, int returning, List<TopClient> top) {}
+    /** orders: asked for in the period. orderId stands for the client in links. */
+    public record TopClient(long orderId, String name, int orders) {}
     public record Pace(int orders, int deliveries, OnTime onTime, Clients clients,
                        List<TypePace> types, List<Month> months) {}
 
@@ -81,12 +83,21 @@ public class CreatorStudioPaceService {
                     due == null ? null : due.toLocalDate(),
                     day(rs.getTimestamp("started_at")), day(rs.getTimestamp("completed_at")));
             }, owner, Date.valueOf(start), Timestamp.valueOf(startUtc), MAX_ORDERS);
+        // Only people who came back within the period: a list of single orders ranks nobody.
+        List<TopClient> top = jdbc.query("""
+            SELECT MAX(id) AS order_id,client_name,COUNT(*) AS orders,MAX(requested_on) AS last_requested_on
+              FROM creator_studio_commissions
+             WHERE owner_user_id=? AND requested_on>=?
+             GROUP BY client_name HAVING COUNT(*)>1
+             ORDER BY orders DESC,last_requested_on DESC,order_id DESC LIMIT 5
+            """, (rs, n) -> new TopClient(rs.getLong("order_id"), rs.getString("client_name"), rs.getInt("orders")),
+            owner, Date.valueOf(start));
         Clients clients = jdbc.queryForObject("""
             SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN x.orders>1 THEN 1 ELSE 0 END),0) AS returning_clients
               FROM (SELECT COUNT(*) AS orders,MAX(requested_on) AS last_requested_on
                       FROM creator_studio_commissions WHERE owner_user_id=? GROUP BY client_name) x
              WHERE x.last_requested_on>=?
-            """, (rs, n) -> new Clients(rs.getInt("total"), rs.getInt("returning_clients")),
+            """, (rs, n) -> new Clients(rs.getInt("total"), rs.getInt("returning_clients"), top),
             owner, Date.valueOf(start));
         return summarize(orders, clients, current, months);
     }

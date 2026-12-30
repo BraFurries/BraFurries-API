@@ -22,7 +22,7 @@ public class CreatorStudioLibraryService {
     private static final String CLIENTS = """
         SELECT MAX(c.id) AS order_id,c.client_name,COUNT(*) AS total_orders,
                SUM(CASE WHEN c.status<>'COMPLETED' THEN 1 ELSE 0 END) AS open_orders,
-               MAX(c.requested_on) AS last_requested_on,MAX(n.notes) AS notes
+               MIN(c.requested_on) AS first_requested_on,MAX(c.requested_on) AS last_requested_on,MAX(n.notes) AS notes
           FROM creator_studio_commissions c
           LEFT JOIN creator_studio_client_notes n
             ON n.owner_user_id=c.owner_user_id AND n.client_name=c.client_name
@@ -30,7 +30,8 @@ public class CreatorStudioLibraryService {
         """;
     private static final RowMapper<Client> CLIENT = (rs, n) -> new Client(
         rs.getLong("order_id"), rs.getString("client_name"), rs.getLong("total_orders"),
-        rs.getLong("open_orders"), rs.getDate("last_requested_on").toLocalDate(), rs.getString("notes"));
+        rs.getLong("open_orders"), rs.getDate("first_requested_on").toLocalDate(),
+        rs.getDate("last_requested_on").toLocalDate(), rs.getString("notes"));
 
     private static final String REFERENCES = """
           FROM creator_studio_reference_links r
@@ -53,7 +54,7 @@ public class CreatorStudioLibraryService {
     }
 
     @Transactional(readOnly = true)
-    public ClientPage clients(Authentication auth, String query, int page, int pageSize) {
+    public ClientPage clients(Authentication auth, String query, ClientSort sort, int page, int pageSize) {
         int owner = access.requirePro(auth);
         int offset = offset(page, pageSize);
         String like = like(query);
@@ -61,7 +62,7 @@ public class CreatorStudioLibraryService {
             SELECT COUNT(DISTINCT client_name) FROM creator_studio_commissions
              WHERE owner_user_id=? AND client_name LIKE ? ESCAPE '!'
             """, Long.class, owner, like);
-        return new ClientPage(clientsLike(owner, like, pageSize, offset), page, pageSize, total == null ? 0 : total);
+        return new ClientPage(clientsLike(owner, query, sort, pageSize, offset), page, pageSize, total == null ? 0 : total);
     }
 
     @Transactional(readOnly = true)
@@ -118,7 +119,7 @@ public class CreatorStudioLibraryService {
              WHERE owner_user_id=? AND (title LIKE ? ESCAPE '!' OR client_name LIKE ? ESCAPE '!')
              ORDER BY CASE WHEN status='COMPLETED' THEN 1 ELSE 0 END,requested_on DESC,id DESC LIMIT 12
             """, CreatorStudioCommissionService.COMMISSION_MAPPER, owner, like, like);
-        return new SearchResult(orders, clientsLike(owner, like, 5, 0));
+        return new SearchResult(orders, clientsLike(owner, query, ClientSort.RECENT, 5, 0));
     }
 
     private ClientOrders client(int owner, long orderId) {
@@ -135,12 +136,15 @@ public class CreatorStudioLibraryService {
         return new ClientOrders(found.get(0), orders);
     }
 
-    private List<Client> clientsLike(int owner, String like, int limit, int offset) {
+    /** Someone with exactly the typed name always comes first. */
+    private List<Client> clientsLike(int owner, String query, ClientSort sort, int limit, int offset) {
+        String frequent = sort == ClientSort.FREQUENT ? "total_orders DESC," : "";
         return jdbc.query(CLIENTS + """
                AND c.client_name LIKE ? ESCAPE '!'
              GROUP BY c.client_name
-             ORDER BY last_requested_on DESC,order_id DESC LIMIT ? OFFSET ?
-            """, CLIENT, owner, like, limit, offset);
+             ORDER BY CASE WHEN c.client_name=? THEN 0 ELSE 1 END,
+            """ + frequent + "last_requested_on DESC,order_id DESC LIMIT ? OFFSET ?",
+            CLIENT, owner, like(query), query == null ? "" : query.trim(), limit, offset);
     }
 
     /** What the artist typed is always text, never a pattern. */
