@@ -489,7 +489,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: BraFurries/BraFurries-Database
-          ref: 1fb8419db06c58a2fabeb3f7fe665abab74774f6 # Database client notes migration SHA
+          ref: e80a90b6369ae7b387d2dd23eb28715115097870 # Database client notes migration SHA
           path: .ci/creator-studio-db
           persist-credentials: false
 
@@ -504,7 +504,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C .ci/creator-studio-db rev-parse HEAD)" = "1fb8419db06c58a2fabeb3f7fe665abab74774f6"
+          test "$(git -C .ci/creator-studio-db rev-parse HEAD)" = "e80a90b6369ae7b387d2dd23eb28715115097870"
           db=".ci/creator-studio-db/flyway/sql"
           base="$db/baseline/B20261020_001__adopt_production_schema.sql"
           test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
