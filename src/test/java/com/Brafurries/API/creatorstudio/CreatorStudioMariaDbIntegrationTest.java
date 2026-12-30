@@ -65,6 +65,7 @@ class CreatorStudioMariaDbIntegrationTest {
         jdbc.update("DELETE FROM creator_studio_activity");
         jdbc.update("DELETE FROM creator_studio_reference_links");
         jdbc.update("DELETE FROM creator_studio_commission_steps");
+        jdbc.update("DELETE FROM creator_studio_client_notes");
         jdbc.update("DELETE FROM creator_studio_commissions");
         jdbc.update("DELETE FROM users WHERE id IN (992001,992002,992003)");
         jdbc.update("""
@@ -192,6 +193,11 @@ class CreatorStudioMariaDbIntegrationTest {
         notice(ARTIST_B, eligible, "D30", "SENT", true, "synthetic-b-30");
         notice(ARTIST_B, eligible, "D7", "SENT", true, "synthetic-b-7");
 
+        for (int owner : new int[] {ARTIST_A, ARTIST_B}) jdbc.update("""
+            INSERT INTO creator_studio_client_notes(owner_user_id,client_name,notes)
+            VALUES (?,'Synthetic client','Private note')
+            """, owner);
+
         CreatorStudioRetentionPurgeWorker worker = new CreatorStudioRetentionPurgeWorker(jdbc);
         assertFalse(Boolean.TRUE.equals(
             transactions.execute(t -> worker.purgeEligibleCommission(unsafe))));
@@ -203,6 +209,8 @@ class CreatorStudioMariaDbIntegrationTest {
         assertEquals(0, jdbc.queryForObject(
             "SELECT COUNT(*) FROM creator_studio_commissions WHERE id=? AND owner_user_id=?",
             Integer.class, eligible, ARTIST_B));
+        assertEquals(List.of(ARTIST_A), jdbc.queryForList(
+            "SELECT owner_user_id FROM creator_studio_client_notes", Integer.class));
         assertEquals(2, jdbc.queryForObject(
             "SELECT COUNT(*) FROM creator_studio_retention_notices WHERE owner_user_id=?",
             Integer.class, ARTIST_A));
@@ -270,6 +278,116 @@ class CreatorStudioMariaDbIntegrationTest {
             transactions.execute(t ->
                 webhook.event(signature(tampered), (tampered + " ").getBytes(StandardCharsets.UTF_8))));
         assertEquals(HttpStatus.FORBIDDEN, bad.getStatusCode());
+    }
+
+    @Test
+    void clientsReferencesAndSearchStayInsideTheArtistAndNotesFollowTheOrders() {
+        CreatorStudioAccessService access = mock(CreatorStudioAccessService.class);
+        Authentication artist = mock(Authentication.class);
+        Authentication outsider = mock(Authentication.class);
+        when(access.requirePro(artist)).thenReturn(ARTIST_A);
+        when(access.requirePro(outsider)).thenReturn(ARTIST_B);
+        var commissions = new CreatorStudioCommissionService(access, jdbc);
+        var library = new CreatorStudioLibraryService(access, jdbc);
+        var references = new CreatorStudioReferenceService(access, jdbc);
+        var today = java.time.LocalDate.of(2026, 12, 30);
+
+        transactions.executeWithoutResult(tx -> {
+            long first = commissions.create(artist, new CreatorStudioCommissionDtos.SaveCommission(
+                "Ref sheet 100%", "Duda", null, null, today.minusDays(9), null, null)).id();
+            long second = commissions.create(artist, new CreatorStudioCommissionDtos.SaveCommission(
+                "Badge", "duda ", null, null, today, null, null)).id();
+            long other = commissions.create(artist, new CreatorStudioCommissionDtos.SaveCommission(
+                "Icone", "Teo", null, null, today.minusDays(20), null, null)).id();
+            long foreign = commissions.create(outsider, new CreatorStudioCommissionDtos.SaveCommission(
+                "Badge", "Duda", null, null, today, null, null)).id();
+            commissions.changeStatus(artist, first, new CreatorStudioCommissionDtos.ChangeStatus(
+                CreatorStudioCommissionDtos.Status.COMPLETED));
+
+            // Same client whatever the letter case; another artist's Duda is someone else.
+            var clients = library.clients(artist, "", 1, 24);
+            assertEquals(2, clients.total());
+            assertEquals(2, clients.items().size());
+            assertEquals(second, clients.items().get(0).orderId());
+            assertEquals(2, clients.items().get(0).totalOrders());
+            assertEquals(1, clients.items().get(0).openOrders());
+            assertEquals(List.of(second, first), library.client(artist, first).orders().stream()
+                .map(CreatorStudioCommissionDtos.Commission::id).toList());
+            assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
+                () -> library.client(artist, foreign)).getStatusCode());
+
+            var notes = new CreatorStudioLibraryDtos.SaveClientNotes(" Prefere tons frios ");
+            assertEquals("Prefere tons frios", library.saveNotes(artist, first, notes).client().notes());
+            assertEquals("Prefere tons frios", library.client(artist, second).client().notes());
+            assertNull(library.client(outsider, foreign).client().notes());
+            assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
+                () -> library.saveNotes(outsider, first, notes)).getStatusCode());
+
+            // Wildcards are plain text.
+            assertEquals(List.of(first), library.search(artist, "100%").orders().stream()
+                .map(CreatorStudioCommissionDtos.Commission::id).toList());
+            assertTrue(library.search(artist, "_").orders().isEmpty());
+            assertEquals(2, library.search(artist, "DUDA").orders().size());
+            assertEquals(1, library.search(artist, "DUDA").clients().size());
+
+            references.create(artist, first,
+                new CreatorStudioDetailsDtos.ReferenceDraft("Pose", "https://example.invalid/pose"));
+            references.create(outsider, foreign,
+                new CreatorStudioDetailsDtos.ReferenceDraft("Pose", "https://example.invalid/pose"));
+            var links = library.references(artist, "duda", 1, 24);
+            assertEquals(1, links.total());
+            assertEquals("Ref sheet 100%", links.items().get(0).commissionTitle());
+            assertEquals(0, library.references(artist, "nada", 1, 24).total());
+
+            // One renamed order leaves the note; the last one takes it along.
+            commissions.update(artist, first, new CreatorStudioCommissionDtos.SaveCommission(
+                "Ref sheet", "Teo", null, null, today, null, null));
+            assertNull(library.client(artist, first).client().notes());
+            library.saveNotes(artist, other, new CreatorStudioLibraryDtos.SaveClientNotes("Paga adiantado"));
+            commissions.update(artist, second, new CreatorStudioCommissionDtos.SaveCommission(
+                "Badge", "Teo", null, null, today, null, null));
+            assertEquals("Paga adiantado\nPrefere tons frios", library.client(artist, second).client().notes());
+            assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM creator_studio_client_notes WHERE owner_user_id=?", Integer.class, ARTIST_A));
+            assertNull(library.saveNotes(artist, second,
+                new CreatorStudioLibraryDtos.SaveClientNotes("  ")).client().notes());
+        });
+    }
+
+    @Test
+    void startIsRecordedOnceAndNeverGuessedForOlderOrders() {
+        CreatorStudioAccessService access = mock(CreatorStudioAccessService.class);
+        Authentication artist = mock(Authentication.class);
+        when(access.requirePro(artist)).thenReturn(ARTIST_A);
+        var commissions = new CreatorStudioCommissionService(access, jdbc);
+        java.util.function.BiFunction<Long, CreatorStudioCommissionDtos.Status, java.time.LocalDateTime> change =
+            (id, status) -> commissions.changeStatus(artist, id,
+                new CreatorStudioCommissionDtos.ChangeStatus(status)).startedAtUtc();
+
+        transactions.executeWithoutResult(tx -> {
+            long id = commissions.create(artist, new CreatorStudioCommissionDtos.SaveCommission(
+                "Sketch", "Teo", null, null, java.time.LocalDate.now(), null, null)).id();
+            assertNull(commissions.find(artist, id).startedAtUtc());
+            var started = change.apply(id, CreatorStudioCommissionDtos.Status.IN_PROGRESS);
+            assertNotNull(started);
+            assertEquals(started, change.apply(id, CreatorStudioCommissionDtos.Status.PAUSED));
+            assertEquals(started, change.apply(id, CreatorStudioCommissionDtos.Status.IN_PROGRESS));
+            assertEquals(started, change.apply(id, CreatorStudioCommissionDtos.Status.COMPLETED));
+            assertNull(change.apply(id, CreatorStudioCommissionDtos.Status.QUEUED));
+
+            // Already under way before starts were recorded.
+            jdbc.update("""
+                UPDATE creator_studio_commissions
+                   SET status='PAUSED',created_at='2026-12-01 00:00:00' WHERE id=?
+                """, id);
+            assertNull(change.apply(id, CreatorStudioCommissionDtos.Status.IN_PROGRESS));
+            // Waiting for the client before any work, on a newer order.
+            jdbc.update("""
+                UPDATE creator_studio_commissions
+                   SET status='WAITING',created_at='2027-02-01 00:00:00' WHERE id=?
+                """, id);
+            assertNotNull(change.apply(id, CreatorStudioCommissionDtos.Status.IN_PROGRESS));
+        });
     }
 
     @Test

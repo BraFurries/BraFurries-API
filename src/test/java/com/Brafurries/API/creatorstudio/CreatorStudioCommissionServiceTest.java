@@ -97,7 +97,7 @@ class CreatorStudioCommissionServiceTest {
     void statusUpdatesAlwaysRequireOwnershipAndPreserveSeparateStages() {
         when(access.requirePro(authentication)).thenReturn(55);
         when(jdbc.update(contains("UPDATE creator_studio_commissions"),
-            eq("PAUSED"), eq("PAUSED"), eq(800L), eq(55))).thenReturn(0);
+            eq("PAUSED"), eq("PAUSED"), anyString(), eq("PAUSED"), eq("PAUSED"), eq(800L), eq(55))).thenReturn(0);
         assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
             () -> commissions.changeStatus(authentication, 800,
                 new ChangeStatus(Status.PAUSED))).getStatusCode());
@@ -105,7 +105,7 @@ class CreatorStudioCommissionServiceTest {
             sql.contains("WHERE id=? AND owner_user_id=?")
             && sql.contains("completed_at=CASE")
             && !sql.contains("creator_studio_commission_steps")),
-            eq("PAUSED"), eq("PAUSED"), eq(800L), eq(55));
+            eq("PAUSED"), eq("PAUSED"), anyString(), eq("PAUSED"), eq("PAUSED"), eq(800L), eq(55));
     }
 
     @Test

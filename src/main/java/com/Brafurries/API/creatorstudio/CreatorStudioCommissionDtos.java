@@ -55,7 +55,9 @@ public final class CreatorStudioCommissionDtos {
         Long sourceWorkflowId,
         Integer currentStagePosition,
         Integer totalSteps,
-        Integer completedSteps
+        Integer completedSteps,
+        // Null for orders not started, or started before this was recorded.
+        LocalDateTime startedAtUtc
     ) {
         // Keep the existing constructor for legacy tests and integrations.
         public Commission(long id, String title, String clientName, String description,
@@ -65,7 +67,7 @@ public final class CreatorStudioCommissionDtos {
                           String currentStageName, Long currentStageDefinitionId) {
             this(id, title, clientName, description, privateNotes, requestedOn, dueOn,
                  artTypeId, status, createdAtUtc, updatedAtUtc, completedAtUtc,
-                 currentStageName, currentStageDefinitionId, null, null, null, null);
+                 currentStageName, currentStageDefinitionId, null, null, null, null, null);
         }
     }
 

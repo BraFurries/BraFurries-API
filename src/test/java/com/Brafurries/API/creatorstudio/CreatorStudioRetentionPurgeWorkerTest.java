@@ -92,6 +92,7 @@ class CreatorStudioRetentionPurgeWorkerTest {
             && sql.contains("owner_user_id=? AND id=?")
             && sql.contains("status='COMPLETED'")
             && sql.contains("INTERVAL 1 YEAR")),eq(31),eq(101L));
+        ordered.verify(jdbc).update(contains("DELETE n FROM creator_studio_client_notes"),eq(31));
     }
 
     @Test void rollbackIsSignaledWhenLockedParentFailsFinalEligibilityRecheck() {

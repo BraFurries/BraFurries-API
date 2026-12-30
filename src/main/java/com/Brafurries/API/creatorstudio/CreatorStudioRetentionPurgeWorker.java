@@ -111,6 +111,7 @@ public class CreatorStudioRetentionPurgeWorker {
         if (parent != 1) {
             throw new IllegalStateException("Commission changed during locked retention purge");
         }
+        CreatorStudioClientNotes.dropOrphans(jdbc, ownerId);
         return true;
     }
 }
