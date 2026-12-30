@@ -29,10 +29,13 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Service
 public class CreatorStudioCommissionService {
-    private static final String FIELDS = """
+    /** Orders registered since then always have their start recorded; see changeStatus. */
+    private static final String START_TRACKED_SINCE = "2027-01-01";
+
+    static final String FIELDS = """
         SELECT id,title,client_name,description,private_notes,
                requested_on,due_on,art_type_id,source_workflow_id,status,
-               created_at,updated_at,completed_at,
+               created_at,updated_at,completed_at,started_at,
                (SELECT s.name FROM creator_studio_commission_steps s
                  WHERE s.owner_user_id=creator_studio_commissions.owner_user_id
                    AND s.commission_id=creator_studio_commissions.id
@@ -64,7 +67,7 @@ public class CreatorStudioCommissionService {
           FROM creator_studio_commissions
         """;
 
-    private static final RowMapper<Commission> COMMISSION_MAPPER =
+    static final RowMapper<Commission> COMMISSION_MAPPER =
         (rs, row) -> new Commission(
             rs.getLong("id"),
             rs.getString("title"),
@@ -83,7 +86,8 @@ public class CreatorStudioCommissionService {
             nullableLong(rs, "source_workflow_id"),
             nullableInteger(rs, "current_stage_position"),
             nullableInteger(rs, "total_steps"),
-            nullableInteger(rs, "completed_steps")
+            nullableInteger(rs, "completed_steps"),
+            timestamp(rs, "started_at")
         );
 
     private final CreatorStudioAccessService access;
@@ -326,6 +330,10 @@ public class CreatorStudioCommissionService {
         int ownerId = access.requirePro(auth);
         validate(input);
         validateType(ownerId, input.artTypeId());
+        List<String> before = jdbc.query("""
+            SELECT client_name FROM creator_studio_commissions
+             WHERE owner_user_id=? AND id=? FOR UPDATE
+            """, (rs, n) -> rs.getString("client_name"), ownerId, id);
         int updated = jdbc.update("""
             UPDATE creator_studio_commissions
                SET title=?,client_name=?,description=?,private_notes=?,
@@ -335,7 +343,10 @@ public class CreatorStudioCommissionService {
             input.title().trim(), input.clientName().trim(),
             input.description(), input.privateNotes(), input.requestedOn(),
             input.dueOn(), input.artTypeId(), id, ownerId);
-        if (updated != 1) throw notFound();
+        if (updated != 1 || before.isEmpty()) throw notFound();
+        String client = input.clientName().trim();
+        if (!client.equalsIgnoreCase(before.get(0)))
+            CreatorStudioClientNotes.follow(jdbc, ownerId, before.get(0), client);
         return byOwner(ownerId, id);
     }
 
@@ -345,16 +356,25 @@ public class CreatorStudioCommissionService {
         if (input == null || input.status() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Status inválido");
         }
+        // started_at comes first: MariaDB assigns left to right, so "status" here
+        // is still the previous one. An order that had already left the queue
+        // before starts were recorded keeps an unknown start, never a guess.
         int updated = jdbc.update("""
             UPDATE creator_studio_commissions
-               SET status=?,
+               SET started_at=CASE
+                      WHEN ?='QUEUED' THEN NULL
+                      WHEN ?='IN_PROGRESS' AND (status='QUEUED' OR created_at>=?)
+                      THEN COALESCE(started_at,UTC_TIMESTAMP(6))
+                      ELSE started_at END,
+                   status=?,
                    completed_at=CASE
                       WHEN ?='COMPLETED'
                       THEN COALESCE(completed_at,UTC_TIMESTAMP(6))
                       ELSE NULL END,
                    updated_at=UTC_TIMESTAMP(6)
              WHERE id=? AND owner_user_id=?
-            """, input.status().name(), input.status().name(), id, ownerId);
+            """, input.status().name(), input.status().name(), START_TRACKED_SINCE,
+            input.status().name(), input.status().name(), id, ownerId);
         if (updated != 1) throw notFound();
         return byOwner(ownerId, id);
     }

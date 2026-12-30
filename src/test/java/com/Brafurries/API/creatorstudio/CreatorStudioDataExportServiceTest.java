@@ -48,6 +48,7 @@ class CreatorStudioDataExportServiceTest {
         assertTrue(root.get("commissions").get(0).get("references").isArray());
         assertTrue(root.get("commissions").get(0).get("activity").isArray());
         assertTrue(root.get("catalog").get("workflows").isArray());
+        assertTrue(root.get("clientNotes").isArray());
         verify(access).actorId(auth);
         verify(access,never()).requirePro(any());
         verify(jdbc).queryForList(contains("FROM creator_studio_commissions"),

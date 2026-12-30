@@ -67,6 +67,10 @@ public class CreatorStudioDataExportService {
                      ORDER BY workflow_id,position,id
                     """, userId);
                 json.writeEndObject();
+                writeDataset(json, "clientNotes", """
+                    SELECT client_name,notes,created_at,updated_at FROM creator_studio_client_notes
+                     WHERE owner_user_id=? ORDER BY client_name
+                    """, userId);
 
                 json.writeArrayFieldStart("commissions");
                 long lastId = 0;
@@ -74,7 +78,7 @@ public class CreatorStudioDataExportService {
                     List<Map<String, Object>> rows = jdbc.queryForList("""
                         SELECT id,art_type_id,title,client_name,description,
                                private_notes,requested_on,due_on,planned_on,status,
-                               created_at,updated_at,completed_at
+                               created_at,updated_at,started_at,completed_at
                           FROM creator_studio_commissions
                          WHERE owner_user_id=? AND id>?
                          ORDER BY id LIMIT 100
