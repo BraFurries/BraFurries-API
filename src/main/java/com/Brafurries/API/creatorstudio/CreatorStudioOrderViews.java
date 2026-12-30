@@ -37,7 +37,8 @@ final class CreatorStudioOrderViews {
                CASE WHEN c.status='QUEUED' AND COALESCE(s.show_queue,d.show_queue,0)=1 THEN
                    (SELECT COUNT(*)+1 FROM creator_studio_commissions q
                      WHERE q.owner_user_id=c.owner_user_id AND q.status='QUEUED' AND q.queue_id<=>c.queue_id
-                       AND (q.requested_on<c.requested_on OR (q.requested_on=c.requested_on AND q.id<c.id)))
+                       AND (q.queue_order IS NULL,COALESCE(q.queue_order,0),q.requested_on,q.id)
+                          <(c.queue_order IS NULL,COALESCE(c.queue_order,0),c.requested_on,c.id))
                END AS queue_position
         """;
     private static final String FROM = """

@@ -241,6 +241,11 @@ public class CreatorStudioCommissionService {
         return matches.get(0);
     }
 
+    /** The place in the queue means nothing once delivered. */
+    private static String order(Status status) {
+        return status == Status.COMPLETED ? " ORDER BY requested_on ASC,id ASC " : CreatorStudioQueueService.QUEUE_ORDER;
+    }
+
     /**
      * Defaults to the active queue, oldest requested date first.
      * Explicit status filter is opt-in (including COMPLETED history).
@@ -263,10 +268,10 @@ public class CreatorStudioCommissionService {
             : jdbc.queryForObject(countSql, Long.class, ownerId, status.name());
         List<Commission> items = activeOnly
             ? jdbc.query(FIELDS + " WHERE owner_user_id=?" + condition
-                + " ORDER BY requested_on ASC,id ASC LIMIT ? OFFSET ?",
+                + CreatorStudioQueueService.QUEUE_ORDER + "LIMIT ? OFFSET ?",
                 COMMISSION_MAPPER, ownerId, pageSize, offset)
             : jdbc.query(FIELDS + " WHERE owner_user_id=?" + condition
-                + " ORDER BY requested_on ASC,id ASC LIMIT ? OFFSET ?",
+                + order(status) + "LIMIT ? OFFSET ?",
                 COMMISSION_MAPPER, ownerId, status.name(), pageSize, offset);
         return new CommissionPage(items, page, pageSize, count == null ? 0 : count);
     }
@@ -337,7 +342,7 @@ public class CreatorStudioCommissionService {
         pageArgs.add(pageSize);
         pageArgs.add((page - 1) * pageSize);
         List<Commission> rows = jdbc.query(FIELDS + where
-            + " ORDER BY requested_on ASC,id ASC LIMIT ? OFFSET ?",
+            + order(status) + "LIMIT ? OFFSET ?",
             COMMISSION_MAPPER, pageArgs.toArray());
         return new CommissionPage(rows, page, pageSize, count == null ? 0 : count);
     }

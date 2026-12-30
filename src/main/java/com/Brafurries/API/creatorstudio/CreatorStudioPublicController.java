@@ -22,10 +22,13 @@ public class CreatorStudioPublicController {
     private static final String STUDIO = "/user/me/creator-studio";
     private final CreatorStudioQueueService queues;
     private final CreatorStudioNoticeService notices;
+    private final CreatorStudioImportService imports;
 
-    public CreatorStudioPublicController(CreatorStudioQueueService queues, CreatorStudioNoticeService notices) {
+    public CreatorStudioPublicController(CreatorStudioQueueService queues, CreatorStudioNoticeService notices,
+                                         CreatorStudioImportService imports) {
         this.queues = queues;
         this.notices = notices;
+        this.imports = imports;
     }
 
     /** Short cache: a link posted in a busy server is opened by many people at once. */
@@ -69,6 +72,12 @@ public class CreatorStudioPublicController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void publicMode(Authentication auth, @PathVariable long id, @RequestBody SavePublicMode input) {
         queues.setPublicMode(auth, id, input);
+    }
+
+    @PostMapping(STUDIO + "/imports")
+    public ResponseEntity<CreatorStudioImportDtos.ImportResult> bring(Authentication auth,
+                                                                      @RequestBody CreatorStudioImportDtos.ImportRequest input) {
+        return answer(imports.run(auth, input));
     }
 
     @GetMapping(STUDIO + "/public-queue")

@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Base64;
 import java.util.List;
 import javax.crypto.Mac;
@@ -1068,5 +1069,70 @@ class CreatorStudioMariaDbIntegrationTest {
         notices.disconnect(artist);
         verify(webhooks).delete(artist, "500", "801");
         assertNull(notices.state(artist).settings());
+    }
+
+    @Test
+    void importedBoardKeepsItsOwnOrderAndIsNeverDuplicated() {
+        var artist = mock(Authentication.class);
+        var other = mock(Authentication.class);
+        var access = mock(CreatorStudioAccessService.class);
+        when(access.requirePro(artist)).thenReturn(ARTIST_A);
+        when(access.requirePro(other)).thenReturn(ARTIST_B);
+        openStudio(ARTIST_A);
+        var orders = new CreatorStudioCommissionService(access, jdbc);
+        var queues = new CreatorStudioQueueService(access, jdbc);
+        var imports = new CreatorStudioImportService(access, orders, queues, jdbc);
+        order(ARTIST_A, "Já existia", "Ana", "2027-01-05", "QUEUED");
+        long foreign = order(ARTIST_B, "De outro artista", "Ana", "2020-01-01", "QUEUED");
+
+        java.util.function.BiFunction<String, String, CreatorStudioImportDtos.ImportOrder> card = (title, date) ->
+            new CreatorStudioImportDtos.ImportOrder(title, "Bia", " ", LocalDate.parse(date), null, List.of());
+        var working = new CreatorStudioImportDtos.ImportOrder("Com etapas", "Bia", "Notas", LocalDate.parse("2026-05-01"), null,
+            List.of(new CreatorStudioImportDtos.ImportStep("Sketch", true), new CreatorStudioImportDtos.ImportStep("Lineart", false)));
+        var board = new CreatorStudioImportDtos.ImportRequest(List.of(
+            new CreatorStudioImportDtos.ImportGroup(null, CreatorStudioCommissionDtos.Status.IN_PROGRESS, List.of(working)),
+            // Arranged by hand: not in date order.
+            new CreatorStudioImportDtos.ImportGroup(null, CreatorStudioCommissionDtos.Status.QUEUED,
+                List.of(card.apply("Primeiro", "2026-09-01"), card.apply("Segundo", "2026-03-01"))),
+            new CreatorStudioImportDtos.ImportGroup("Patreon", CreatorStudioCommissionDtos.Status.QUEUED,
+                List.of(card.apply("Patrono", "2026-08-01")))));
+        assertEquals(new CreatorStudioImportDtos.ImportResult(4, 0), transactions.execute(t -> imports.run(artist, board)));
+        assertEquals(new CreatorStudioImportDtos.ImportResult(0, 4), transactions.execute(t -> imports.run(artist, board)));
+        assertEquals(1, queues.queues(artist).size());
+
+        var main = orders.filteredList(artist, CreatorStudioCommissionDtos.Status.QUEUED, 1, 25, null, null, false, 0L).items();
+        assertEquals(List.of("Já existia", "Primeiro", "Segundo"), main.stream().map(CreatorStudioCommissionDtos.Commission::title).toList());
+        assertEquals(LocalDate.parse("2026-03-01"), main.get(2).requestedOn());
+        var active = orders.list(artist, CreatorStudioCommissionDtos.Status.IN_PROGRESS, 1, 25).items().get(0);
+        assertEquals("Lineart", active.currentStageName());
+        assertEquals(Integer.valueOf(1), active.completedSteps());
+        assertNull(active.startedAtUtc());
+        assertNull(jdbc.queryForObject("SELECT queue_order FROM creator_studio_commissions WHERE id=?", Integer.class, foreign));
+
+        // A new order goes to the end, and the client and the public page count the same places.
+        long late = transactions.execute(t -> orders.create(artist, new CreatorStudioCommissionDtos.SaveCommission(
+            "Novo", "Caio", null, null, LocalDate.parse("2026-01-01"), null, null))).id();
+        var sharing = new CreatorStudioSharingService(access, jdbc);
+        transactions.execute(t -> sharing.saveDefaults(artist, new CreatorStudioTrackingDtos.Visibility(true, false, true)));
+        assertEquals(Integer.valueOf(4), sharing.sharing(artist, late).preview().queuePosition());
+        assertEquals(Integer.valueOf(2), sharing.sharing(artist, main.get(1).id()).preview().queuePosition());
+        transactions.execute(t -> queues.saveSettings(artist, new CreatorStudioPublicDtos.SavePublicQueue(true, "zyria", null)));
+        assertEquals(List.of("Já existia", "Primeiro", "Segundo", "Novo"), queues.publicQueue("zyria").waiting().get(0).orders()
+            .stream().map(CreatorStudioPublicDtos.PublicOrder::title).toList());
+
+        // In another queue its old place means nothing.
+        long patrons = queues.queues(artist).get(0).id();
+        transactions.executeWithoutResult(t -> queues.moveOrder(artist, main.get(1).id(), new CreatorStudioPublicDtos.SetQueue(patrons)));
+        assertEquals(List.of("Patrono", "Primeiro"), orders.filteredList(artist, null, 1, 25, null, null, false, patrons).items()
+            .stream().map(CreatorStudioCommissionDtos.Commission::title).toList());
+
+        // All or nothing.
+        var broken = new CreatorStudioImportDtos.ImportRequest(List.of(new CreatorStudioImportDtos.ImportGroup("Nova",
+            CreatorStudioCommissionDtos.Status.QUEUED, List.of(card.apply("Bom", "2026-08-02"), card.apply("x".repeat(161), "2026-08-02")))));
+        assertEquals(HttpStatus.BAD_REQUEST, refusal(() -> transactions.execute(t -> imports.run(artist, broken))));
+        assertEquals(1, queues.queues(artist).size());
+        var delivered = new CreatorStudioImportDtos.ImportRequest(List.of(new CreatorStudioImportDtos.ImportGroup(null,
+            CreatorStudioCommissionDtos.Status.COMPLETED, List.of(card.apply("Entregue", "2026-08-02")))));
+        assertEquals(HttpStatus.BAD_REQUEST, refusal(() -> transactions.execute(t -> imports.run(artist, delivered))));
     }
 }
