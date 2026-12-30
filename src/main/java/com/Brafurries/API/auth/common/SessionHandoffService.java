@@ -26,7 +26,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Hands an existing BraFurries session to another first-party origin (the Coddy
- * site) without a new login. The signed-in origin asks for a one-time code bound
+ * and Creators sites) without a new login. The signed-in origin asks for a one-time code bound
  * to the target origin and to a PKCE S256 challenge created by the target; the
  * target exchanges code + verifier for an independent session of its own.
  *

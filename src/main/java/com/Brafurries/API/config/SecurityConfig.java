@@ -204,17 +204,14 @@ public class SecurityConfig {
     }
 
     private List<String> parseAllowedOrigins() {
-        return Stream.concat(
+        return Stream.of(
                 Arrays.stream(allowedOrigins.split(","))
                     .map(String::trim)
                     .filter(origin -> !origin.isEmpty()),
-                Stream.of(
-                    SocialFrontendOriginPolicy.FIREBASE_PREVIEW_ORIGIN_PATTERN,
-                    SocialFrontendOriginPolicy.CODDY_ORIGIN,
-                    SocialFrontendOriginPolicy.CODDY_PREVIEW_ORIGIN_PATTERN,
-                    SocialFrontendOriginPolicy.CODDY_LOCAL_ORIGIN
-                )
+                Stream.of(SocialFrontendOriginPolicy.FIREBASE_PREVIEW_ORIGIN_PATTERN),
+                SocialFrontendOriginPolicy.TOOL_SITE_ORIGIN_PATTERNS.stream()
             )
+            .flatMap(origins -> origins)
             .distinct()
             .toList();
     }
