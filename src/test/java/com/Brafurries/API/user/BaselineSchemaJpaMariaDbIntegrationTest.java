@@ -11,6 +11,10 @@ import com.Brafurries.API.admin.AdminCoddyPresenceService;
 import com.Brafurries.API.repository.community.CommunityDiscordRepository;
 import com.Brafurries.API.entity.community.CommunityStore;
 import com.Brafurries.API.auth.social.SparseAccountConsolidationExecutor;
+import com.Brafurries.API.entity.event.Event;
+import com.Brafurries.API.event.EventLogoStorageService;
+import com.Brafurries.API.event.EventManagementService;
+import com.Brafurries.API.event.EventPartnerManagementService;
 import com.Brafurries.API.auth.social.SparseAccountOwnershipGuard;
 import com.Brafurries.API.auth.social.UserAccountReconciliationPreflightService;
 import com.Brafurries.API.auth.social.UserAccountConsolidationPlanner;
@@ -26,6 +30,7 @@ import com.Brafurries.API.repository.user.UserDiscordRepository;
 import com.Brafurries.API.repository.user.UserSocialIdentityRepository;
 import com.Brafurries.API.repository.user.UserAccountConsolidationRepository;
 import com.Brafurries.API.repository.user.UserCommunityStatusRepository;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.time.LocalDateTime;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -47,6 +52,7 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.containers.MariaDBContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -65,7 +71,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
     "spring.jpa.open-in-view=false"
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({ThemeControlPlaneStore.class, BackupControlPlaneStore.class,
+@Import({EventManagementService.class, ThemeControlPlaneStore.class, BackupControlPlaneStore.class,
     SparseAccountConsolidationExecutor.class, SparseAccountOwnershipGuard.class,
     AdminCoddyPresenceService.class, AdminCoddyReachService.class,
     UserAccountReconciliationPreflightService.class, UserAccountConsolidationPlanner.class})
@@ -101,6 +107,9 @@ class BaselineSchemaJpaMariaDbIntegrationTest {
     @Autowired private UserAccountReconciliationPreflightService preflight;
     @Autowired private UserAccountConsolidationPlanner planner;
     @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private EventManagementService eventManagement;
+    @MockitoBean private EventPartnerManagementService eventPartners;
+    @MockitoBean private EventLogoStorageService eventLogos;
 
     @Test
     void validatesEntityMappingsAgainstDatabaseOwnedSchema() {
@@ -120,6 +129,36 @@ class BaselineSchemaJpaMariaDbIntegrationTest {
         community = communities.saveAndFlush(community);
         assertNotNull(community.getId());
         assertEquals("Synthetic tenant", communities.findById(community.getId()).orElseThrow().getName());
+    }
+
+    /** The controller maps the edited event after the service transaction has ended. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void eventEditedWithTypeAndDatesKeepsItsHostReadableAfterTheTransaction() {
+        jdbc.update("INSERT INTO users (id, username, display_name) VALUES (990801, 'synthetic_host', 'Synthetic Host')");
+        jdbc.update("INSERT INTO locale (id, locale_abbrev, locale_name) VALUES (990801, 'ZZ', 'Synthetic State')");
+        jdbc.update("INSERT INTO events (id, host_user_id, locale_id, event_name, city, address, price, approved) "
+            + "VALUES (990801, 990801, 990801, 'Synthetic Event', 'City', 'Street', 0, 1)");
+        jdbc.update("INSERT INTO event_scheduling "
+            + "(event_id, starting_datetime, ending_datetime, gcalendar_id, gcal_event_id) "
+            + "VALUES (990801, '2099-01-10 10:00:00', '2099-01-10 18:00:00', 'synthetic', 'synthetic-990801')");
+        try {
+            Event edited = eventManagement.editEvent(990801, JsonNodeFactory.instance.objectNode()
+                .put("description", "Edited")
+                .put("isEvent", false)
+                .put("startingDatetime", "2099-02-10T10:00")
+                .put("endingDatetime", "2099-02-10T18:00"));
+
+            assertEquals("Synthetic Host", edited.getHostUser().getDisplayName());
+            assertEquals("ZZ", edited.getLocale().getLocaleAbbrev());
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM event_scheduling "
+                + "WHERE event_id=990801 AND starting_datetime='2099-02-10 10:00:00'", Integer.class));
+        } finally {
+            jdbc.update("DELETE FROM event_scheduling WHERE event_id=990801");
+            jdbc.update("DELETE FROM events WHERE id=990801");
+            jdbc.update("DELETE FROM locale WHERE id=990801");
+            jdbc.update("DELETE FROM users WHERE id=990801");
+        }
     }
 
     @Test
