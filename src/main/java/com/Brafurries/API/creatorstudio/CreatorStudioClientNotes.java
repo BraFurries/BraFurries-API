@@ -3,9 +3,10 @@ package com.Brafurries.API.creatorstudio;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * Keeps each client note tied to the orders it is about. A client is only the
- * name the artist typed, compared with the column's collation. Callers run
- * these inside the transaction that changed the orders.
+ * Keeps each client note tied to the orders it is about, and drops what would
+ * outlive them, linked accounts included. A client is only the name the artist
+ * typed, compared with the column's collation. Callers run these inside the
+ * transaction that changed the orders.
  */
 final class CreatorStudioClientNotes {
     static final int MAX_LENGTH = 2000;
@@ -26,16 +27,30 @@ final class CreatorStudioClientNotes {
                 notes=LEFT(CONCAT(creator_studio_client_notes.notes,'\n',VALUES(notes)),2000),
                 updated_at=UTC_TIMESTAMP(6)
             """, after, ownerId, before);
+        // Someone who asked through the renamed order was not asking about the old name.
+        jdbc.update("""
+            DELETE FROM creator_studio_client_accounts
+             WHERE owner_user_id=? AND client_name=? AND client_name<>? AND status='PENDING'
+            """, ownerId, before, after);
         dropOrphans(jdbc, ownerId);
     }
 
-    /** A note never outlives the last order of its client. */
+    /**
+     * Nothing outlives the last order of its client. A linked account does not
+     * follow a rename like the note does: the new name may be someone else.
+     */
     static void dropOrphans(JdbcTemplate jdbc, int ownerId) {
         jdbc.update("""
             DELETE n FROM creator_studio_client_notes n
              WHERE n.owner_user_id=?
                AND NOT EXISTS (SELECT 1 FROM creator_studio_commissions c
                     WHERE c.owner_user_id=n.owner_user_id AND c.client_name=n.client_name)
+            """, ownerId);
+        jdbc.update("""
+            DELETE a FROM creator_studio_client_accounts a
+             WHERE a.owner_user_id=?
+               AND NOT EXISTS (SELECT 1 FROM creator_studio_commissions c
+                    WHERE c.owner_user_id=a.owner_user_id AND c.client_name=a.client_name)
             """, ownerId);
     }
 }

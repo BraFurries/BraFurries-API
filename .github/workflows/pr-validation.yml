@@ -489,7 +489,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: BraFurries/BraFurries-Database
-          ref: 8064e415a0f20aa3913ac0079b420271413e06ce # Database client notes migration SHA
+          ref: a28135bba5a3bb3db617444195a90e2af7bb0df9 # Database client tracking migration SHA
           path: .ci/creator-studio-db
           persist-credentials: false
 
@@ -504,7 +504,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C .ci/creator-studio-db rev-parse HEAD)" = "8064e415a0f20aa3913ac0079b420271413e06ce"
+          test "$(git -C .ci/creator-studio-db rev-parse HEAD)" = "a28135bba5a3bb3db617444195a90e2af7bb0df9"
           db=".ci/creator-studio-db/flyway/sql"
           base="$db/baseline/B20261020_001__adopt_production_schema.sql"
           test "$(grep -c '^CREATE TABLE ' "$base")" -eq 107
@@ -523,6 +523,7 @@ jobs:
             V20261118_003__creator_studio_commission_source_workflow.sql
             V20261119_001__creator_studio_production_planning.sql
             V20261230_001__creator_studio_clients_and_start.sql
+            V20261230_002__creator_studio_client_tracking.sql
           )
           test -s "$base"
           for filename in "${files[@]}"; do

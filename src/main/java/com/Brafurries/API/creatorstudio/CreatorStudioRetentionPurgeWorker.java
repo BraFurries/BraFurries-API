@@ -85,6 +85,10 @@ public class CreatorStudioRetentionPurgeWorker {
             DELETE FROM creator_studio_commission_steps
              WHERE owner_user_id=? AND commission_id=?
             """, ownerId, id);
+        jdbc.update("""
+            DELETE FROM creator_studio_order_sharing
+             WHERE owner_user_id=? AND commission_id=?
+            """, ownerId, id);
         // Historical notice rows (including old completion epochs) and
         // released holds must be removed before the parent due to RESTRICT FKs.
         jdbc.update("""
