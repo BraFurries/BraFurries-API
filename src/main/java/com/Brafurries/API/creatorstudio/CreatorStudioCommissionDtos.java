@@ -53,7 +53,9 @@ public final class CreatorStudioCommissionDtos {
         String currentStageName,
         Long currentStageDefinitionId,
         Long sourceWorkflowId,
-        Integer currentStagePosition
+        Integer currentStagePosition,
+        Integer totalSteps,
+        Integer completedSteps
     ) {
         // Keep the existing constructor for legacy tests and integrations.
         public Commission(long id, String title, String clientName, String description,
@@ -63,7 +65,7 @@ public final class CreatorStudioCommissionDtos {
                           String currentStageName, Long currentStageDefinitionId) {
             this(id, title, clientName, description, privateNotes, requestedOn, dueOn,
                  artTypeId, status, createdAtUtc, updatedAtUtc, completedAtUtc,
-                 currentStageName, currentStageDefinitionId, null, null);
+                 currentStageName, currentStageDefinitionId, null, null, null, null);
         }
     }
 
