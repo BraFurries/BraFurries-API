@@ -121,16 +121,22 @@ public class CreatorStudioSharingService {
             """, (rs, n) -> new ClientAccount(rs.getLong("id"), rs.getString("account_name"), rs.getString("username")),
             owner, orderId).stream().findFirst().orElse(null);
         String code = CreatorStudioClientCodes.find(jdbc, owner, orderId);
+        boolean shown = !jdbc.query("""
+            SELECT 1 FROM creator_studio_public_queues WHERE owner_user_id=? AND enabled=1
+            UNION ALL SELECT 1 FROM creator_studio_discord_notices WHERE owner_user_id=? AND enabled=1
+            """, (rs, n) -> 1, owner, owner).isEmpty();
         Visibility defaults = defaultsOf(owner);
         return jdbc.query("""
-            SELECT link_token,hidden_from_account,show_steps,show_due,show_queue
+            SELECT link_token,hidden_from_account,public_mode,show_steps,show_due,show_queue
               FROM creator_studio_order_sharing WHERE owner_user_id=? AND commission_id=?
             """, (rs, n) -> new Sharing(rs.getString("link_token"), code,
                 new Visibility(flag(rs.getObject("show_steps"), defaults.showSteps()),
                     flag(rs.getObject("show_due"), defaults.showDue()),
                     flag(rs.getObject("show_queue"), defaults.showQueue())),
-                rs.getInt("hidden_from_account") == 1, account, rows.get(0).view()), owner, orderId)
-            .stream().findFirst().orElse(new Sharing(null, code, defaults, false, account, rows.get(0).view()));
+                rs.getInt("hidden_from_account") == 1, account, rows.get(0).view(),
+                CreatorStudioPublicDtos.PublicMode.valueOf(rs.getString("public_mode")), shown), owner, orderId)
+            .stream().findFirst().orElse(new Sharing(null, code, defaults, false, account, rows.get(0).view(),
+                CreatorStudioPublicDtos.PublicMode.NAME, shown));
     }
 
     private Visibility defaultsOf(int owner) {

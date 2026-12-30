@@ -30,17 +30,18 @@ public class CreatorStudioCommissionController {
         @RequestParam(defaultValue = "25") int pageSize,
         @RequestParam(required = false) Long workflowId,
         @RequestParam(required = false) Long stageDefinitionId,
-        @RequestParam(defaultValue = "false") boolean unlinked
+        @RequestParam(defaultValue = "false") boolean unlinked,
+        @RequestParam(required = false) Long queueId
     ) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
             .body(commissions.filteredList(auth, status, page, pageSize,
-                workflowId, stageDefinitionId, unlinked));
+                workflowId, stageDefinitionId, unlinked, queueId));
     }
 
     // Keep direct Java callers/tests of the original contract compatible.
     public ResponseEntity<CommissionPage> list(Authentication auth, Status status, int page,
                                                 int pageSize) {
-        return list(auth, status, page, pageSize, null, null, false);
+        return list(auth, status, page, pageSize, null, null, false, null);
     }
 
     @PostMapping

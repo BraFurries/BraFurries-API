@@ -35,7 +35,7 @@ public class CreatorStudioCommissionService {
     static final String FIELDS = """
         SELECT id,title,client_name,description,private_notes,
                requested_on,due_on,art_type_id,source_workflow_id,status,
-               created_at,updated_at,completed_at,started_at,
+               created_at,updated_at,completed_at,started_at,queue_id,
                (SELECT s.name FROM creator_studio_commission_steps s
                  WHERE s.owner_user_id=creator_studio_commissions.owner_user_id
                    AND s.commission_id=creator_studio_commissions.id
@@ -87,7 +87,8 @@ public class CreatorStudioCommissionService {
             nullableInteger(rs, "current_stage_position"),
             nullableInteger(rs, "total_steps"),
             nullableInteger(rs, "completed_steps"),
-            timestamp(rs, "started_at")
+            timestamp(rs, "started_at"),
+            nullableLong(rs, "queue_id")
         );
 
     private final CreatorStudioAccessService access;
@@ -127,7 +128,8 @@ public class CreatorStudioCommissionService {
             || (input.description() != null && input.description().length() > 8000)
             || (input.privateNotes() != null && input.privateNotes().length() > 8000)
             || (input.artTypeId() != null && input.artTypeId() <= 0)
-            || (input.workflowId() != null && input.workflowId() <= 0)) {
+            || (input.workflowId() != null && input.workflowId() <= 0)
+            || (input.queueId() != null && input.queueId() <= 0)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "Dados da commission inválidos");
         }
@@ -180,12 +182,13 @@ public class CreatorStudioCommissionService {
         validate(input);
         validateType(ownerId, input.artTypeId());
         Long workflowId = workflowToCopy(ownerId, input.artTypeId(), input.workflowId());
+        if (input.queueId() != null) CreatorStudioQueueService.requireQueue(jdbc, ownerId, input.queueId());
 
         String sql = """
             INSERT INTO creator_studio_commissions
                 (owner_user_id,art_type_id,source_workflow_id,title,client_name,
-                 description,private_notes,requested_on,due_on,status,created_at,updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,'QUEUED',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
+                 description,private_notes,requested_on,due_on,queue_id,status,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,'QUEUED',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
             """;
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(connection -> {
@@ -200,6 +203,7 @@ public class CreatorStudioCommissionService {
             ps.setDate(8, Date.valueOf(input.requestedOn()));
             if (input.dueOn() == null) ps.setNull(9, Types.DATE);
             else ps.setDate(9, Date.valueOf(input.dueOn()));
+            setType(ps, 10, input.queueId());
             return ps;
         }, keys);
         Number id = keys.getKey();
@@ -274,11 +278,19 @@ public class CreatorStudioCommissionService {
     @Transactional(readOnly = true)
     public CommissionPage filteredList(Authentication auth, Status status, int page, int pageSize,
                                        Long workflowId, Long stageDefinitionId, boolean unlinked) {
-        if (workflowId == null && stageDefinitionId == null && !unlinked)
+        return filteredList(auth, status, page, pageSize, workflowId, stageDefinitionId, unlinked, null);
+    }
+
+    /** queueId 0 stands for the main queue; null does not filter. */
+    @Transactional(readOnly = true)
+    public CommissionPage filteredList(Authentication auth, Status status, int page, int pageSize, Long workflowId,
+                                       Long stageDefinitionId, boolean unlinked, Long queueId) {
+        if (workflowId == null && stageDefinitionId == null && !unlinked && queueId == null)
             return list(auth, status, page, pageSize);
         int ownerId = access.requirePro(auth);
         if (page < 1 || page > 100_000 || pageSize < 1 || pageSize > 100
                 || (workflowId != null && workflowId <= 0)
+                || (queueId != null && queueId < 0)
                 || (stageDefinitionId != null && stageDefinitionId <= 0)
                 || (unlinked && stageDefinitionId != null)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Filtro inválido");
@@ -294,6 +306,11 @@ public class CreatorStudioCommissionService {
         if (workflowId != null) {
             where.append(" AND source_workflow_id=?");
             params.add(workflowId);
+        }
+        if (queueId != null && queueId == 0) where.append(" AND queue_id IS NULL");
+        else if (queueId != null) {
+            where.append(" AND queue_id=?");
+            params.add(queueId);
         }
         // Match the exact current-stage selection in FIELDS; checking all
         // non-DONE steps would incorrectly include future pending stages.
@@ -356,6 +373,7 @@ public class CreatorStudioCommissionService {
         if (input == null || input.status() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Status inválido");
         }
+        CreatorStudioNoticeLedger.beforeChange(jdbc, ownerId, id);
         // started_at comes first: MariaDB assigns left to right, so "status" here
         // is still the previous one. An order that had already left the queue
         // before starts were recorded keeps an unknown start, never a guess.

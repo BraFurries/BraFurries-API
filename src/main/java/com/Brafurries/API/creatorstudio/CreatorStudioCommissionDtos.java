@@ -24,14 +24,23 @@ public final class CreatorStudioCommissionDtos {
         @NotNull LocalDate requestedOn,
         LocalDate dueOn,
         @Min(1) Long artTypeId,
-        @Min(1) Long workflowId
+        @Min(1) Long workflowId,
+        // Creation only; an existing order changes queue on its own route.
+        @Min(1) Long queueId
     ) {
         // Keep the existing 7-argument constructor for tests/callers.
         public SaveCommission(String title, String clientName, String description,
                               String privateNotes, LocalDate requestedOn,
                               LocalDate dueOn, Long artTypeId) {
             this(title, clientName, description, privateNotes, requestedOn,
-                 dueOn, artTypeId, null);
+                 dueOn, artTypeId, null, null);
+        }
+
+        public SaveCommission(String title, String clientName, String description,
+                              String privateNotes, LocalDate requestedOn,
+                              LocalDate dueOn, Long artTypeId, Long workflowId) {
+            this(title, clientName, description, privateNotes, requestedOn,
+                 dueOn, artTypeId, workflowId, null);
         }
     }
 
@@ -57,7 +66,9 @@ public final class CreatorStudioCommissionDtos {
         Integer totalSteps,
         Integer completedSteps,
         // Null for orders not started, or started before this was recorded.
-        LocalDateTime startedAtUtc
+        LocalDateTime startedAtUtc,
+        // Null is the main queue.
+        Long queueId
     ) {
         // Keep the existing constructor for legacy tests and integrations.
         public Commission(long id, String title, String clientName, String description,
@@ -67,7 +78,7 @@ public final class CreatorStudioCommissionDtos {
                           String currentStageName, Long currentStageDefinitionId) {
             this(id, title, clientName, description, privateNotes, requestedOn, dueOn,
                  artTypeId, status, createdAtUtc, updatedAtUtc, completedAtUtc,
-                 currentStageName, currentStageDefinitionId, null, null, null, null, null);
+                 currentStageName, currentStageDefinitionId, null, null, null, null, null, null);
         }
     }
 

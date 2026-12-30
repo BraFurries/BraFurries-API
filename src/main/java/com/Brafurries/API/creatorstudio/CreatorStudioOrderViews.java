@@ -36,7 +36,7 @@ final class CreatorStudioOrderViews {
                COALESCE(s.show_queue,d.show_queue,0) AS show_queue,
                CASE WHEN c.status='QUEUED' AND COALESCE(s.show_queue,d.show_queue,0)=1 THEN
                    (SELECT COUNT(*)+1 FROM creator_studio_commissions q
-                     WHERE q.owner_user_id=c.owner_user_id AND q.status='QUEUED'
+                     WHERE q.owner_user_id=c.owner_user_id AND q.status='QUEUED' AND q.queue_id<=>c.queue_id
                        AND (q.requested_on<c.requested_on OR (q.requested_on=c.requested_on AND q.id<c.id)))
                END AS queue_position
         """;

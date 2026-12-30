@@ -197,6 +197,7 @@ public class CreatorStudioStepService {
         lockCommission(owner, commissionId);
         findOwned(owner, commissionId, stepId);
 
+        CreatorStudioNoticeLedger.beforeChange(jdbc, owner, commissionId);
         // Only one production step can be active. Pausing the commission does
         // not touch this stage or move progress into an unrelated "Paused" step.
         if (input.status() == StepStatus.IN_PROGRESS ||
@@ -242,6 +243,7 @@ public class CreatorStudioStepService {
                 "Reabra o pedido antes de mudar a etapa de produção");
         }
         CommissionStep target = findOwned(owner, commissionId, stepId);
+        CreatorStudioNoticeLedger.beforeChange(jdbc, owner, commissionId);
         // Every stage changes in one statement under a parent-row lock, so no
         // concurrent request can leave two active production stages.
         jdbc.update("""
