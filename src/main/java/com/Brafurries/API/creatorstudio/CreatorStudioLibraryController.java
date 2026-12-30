@@ -33,9 +33,10 @@ public class CreatorStudioLibraryController {
     @GetMapping("/clients")
     public ResponseEntity<ClientPage> clients(Authentication auth,
             @RequestParam(defaultValue = "") String q,
+            @RequestParam(defaultValue = "RECENT") ClientSort sort,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "24") int pageSize) {
-        return answer(library.clients(auth, q, page, pageSize));
+        return answer(library.clients(auth, q, sort, page, pageSize));
     }
 
     @GetMapping("/clients/{orderId}")

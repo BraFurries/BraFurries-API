@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 class CreatorStudioPaceServiceTest {
     private static final YearMonth JANUARY = YearMonth.of(2027, 1);
     private static final LocalDate DONE = LocalDate.of(2027, 1, 20);
-    private static final Clients NOBODY = new Clients(0, 0);
+    private static final Clients NOBODY = new Clients(0, 0, List.of());
 
     private static Order delivered(Long type, int requestedAgo, Integer startedAgo) {
         return new Order(type, type == null ? null : "Tipo " + type, DONE.minusDays(requestedAgo), null,
