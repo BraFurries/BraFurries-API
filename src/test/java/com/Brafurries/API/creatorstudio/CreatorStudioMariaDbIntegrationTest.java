@@ -66,6 +66,10 @@ class CreatorStudioMariaDbIntegrationTest {
         jdbc.update("DELETE FROM creator_studio_reference_links");
         jdbc.update("DELETE FROM creator_studio_commission_steps");
         jdbc.update("DELETE FROM creator_studio_client_notes");
+        jdbc.update("DELETE FROM creator_studio_order_sharing");
+        jdbc.update("DELETE FROM creator_studio_client_accounts");
+        jdbc.update("DELETE FROM creator_studio_sharing_defaults");
+        jdbc.update("DELETE FROM creator_studio_subscriptions");
         jdbc.update("DELETE FROM creator_studio_commissions");
         jdbc.update("DELETE FROM users WHERE id IN (992001,992002,992003)");
         jdbc.update("""
@@ -198,6 +202,10 @@ class CreatorStudioMariaDbIntegrationTest {
             VALUES (?,'Synthetic client','Private note')
             """, owner);
 
+        jdbc.update("""
+            INSERT INTO creator_studio_order_sharing(commission_id,owner_user_id,link_token,link_created_at)
+            SELECT id,owner_user_id,REPEAT('a',64),UTC_TIMESTAMP(6) FROM creator_studio_commissions WHERE id=?
+            """, eligible);
         CreatorStudioRetentionPurgeWorker worker = new CreatorStudioRetentionPurgeWorker(jdbc);
         assertFalse(Boolean.TRUE.equals(
             transactions.execute(t -> worker.purgeEligibleCommission(unsafe))));
@@ -700,5 +708,154 @@ class CreatorStudioMariaDbIntegrationTest {
         assertThrows(com.fasterxml.jackson.databind.JsonMappingException.class,()->
             new ObjectMapper().readValue("{}",CreatorStudioCalendarDtos.Plan.class));
         assertNull(new ObjectMapper().readValue("{\"plannedOn\":null}",CreatorStudioCalendarDtos.Plan.class).plannedOn());
+    }
+
+    private static HttpStatus refusal(org.junit.jupiter.api.function.Executable action) {
+        return (HttpStatus) assertThrows(ResponseStatusException.class, action).getStatusCode();
+    }
+
+    private long order(int owner, String title, String client, String requestedOn, String status) {
+        jdbc.update("""
+            INSERT INTO creator_studio_commissions
+                (owner_user_id,title,client_name,description,private_notes,requested_on,due_on,status)
+            VALUES (?,?,?,'SEGREDO descrição','SEGREDO anotação',?,'2027-02-10',?)
+            """, owner, title, client, requestedOn, status);
+        return jdbc.queryForObject("SELECT id FROM creator_studio_commissions WHERE owner_user_id=? AND title=?",
+            Long.class, owner, title);
+    }
+
+    @Test
+    void clientSeesOnlyWhatTheArtistSharesByLinkAndByConfirmedAccount() throws Exception {
+        var artist = mock(Authentication.class);
+        var otherArtist = mock(Authentication.class);
+        var client = mock(Authentication.class);
+        var access = mock(CreatorStudioAccessService.class);
+        when(access.requirePro(artist)).thenReturn(ARTIST_A);
+        when(access.requirePro(otherArtist)).thenReturn(ARTIST_B);
+        when(access.actorId(artist)).thenReturn(ARTIST_A);
+        when(access.actorId(client)).thenReturn(PLATFORM_OWNER);
+        jdbc.update("""
+            INSERT INTO creator_studio_subscriptions(user_id,tier,source_kind,status,starts_at,issued_by_user_id)
+            VALUES (?,'PRO','PILOT','ACTIVE','2026-01-01',?)
+            """, ARTIST_A, PLATFORM_OWNER);
+        var sharing = new CreatorStudioSharingService(access, jdbc);
+        var tracking = new CreatorOrderTrackingService(access, jdbc);
+        var orders = new CreatorStudioCommissionService(access, jdbc);
+        var json = new ObjectMapper().findAndRegisterModules();
+
+        long first = order(ARTIST_A, "Ref sheet", "Duda", "2026-12-01", "IN_PROGRESS");
+        long queued = order(ARTIST_A, "Ícone", "duda", "2026-12-05", "QUEUED");
+        order(ARTIST_A, "Pedido alheio", "Outra cliente", "2026-12-02", "QUEUED");
+        jdbc.update("""
+            INSERT INTO creator_studio_commission_steps(owner_user_id,commission_id,name,position,status,notes)
+            VALUES (?,?,'Rascunho',0,'DONE','SEGREDO etapa'),(?,?,'Cores',1,'IN_PROGRESS',NULL)
+            """, ARTIST_A, first, ARTIST_A, first);
+
+        // The link: one address, only the shared fields, and only for its owner to manage.
+        assertNull(sharing.sharing(artist, first).linkToken());
+        String token = transactions.execute(t -> sharing.createLink(artist, first)).linkToken();
+        assertTrue(token.matches("[0-9a-f]{64}"));
+        assertEquals(token, transactions.execute(t -> sharing.createLink(artist, first)).linkToken());
+        var view = tracking.byLink(token);
+        assertEquals("Ref sheet", view.title());
+        assertEquals("Cores", view.currentStep());
+        assertEquals(List.of(CreatorStudioTrackingDtos.StepState.DONE, CreatorStudioTrackingDtos.StepState.CURRENT),
+            view.steps().stream().map(CreatorStudioTrackingDtos.TrackedStep::state).toList());
+        assertNull(view.dueOn());
+        assertNull(view.queuePosition());
+        String answer = json.writeValueAsString(view);
+        assertFalse(answer.contains("SEGREDO") || answer.contains("Duda") || answer.contains("artist-a@"), answer);
+        assertEquals(HttpStatus.NOT_FOUND, refusal(() -> sharing.sharing(otherArtist, first)));
+        assertEquals(HttpStatus.NOT_FOUND, refusal(() ->
+            transactions.execute(t -> sharing.cancelLink(otherArtist, first))));
+        for (String wrong : new String[] {null, "", "0".repeat(64), token.toUpperCase(java.util.Locale.ROOT) + "x"})
+            assertEquals(HttpStatus.NOT_FOUND, refusal(() -> tracking.byLink(wrong)));
+
+        // Asking shows nothing until the artist confirms, and then only that client's orders.
+        assertEquals(CreatorStudioTrackingDtos.FollowState.OWN_ORDER, tracking.follow(artist, token).state());
+        assertEquals(CreatorStudioTrackingDtos.FollowState.NONE, tracking.follow(client, token).state());
+        for (int i = 0; i < 2; i++) assertEquals(CreatorStudioTrackingDtos.FollowState.PENDING,
+            transactions.execute(t -> tracking.request(client, token)).state());
+        assertTrue(tracking.mine(client).orders().isEmpty());
+        assertTrue(sharing.requests(otherArtist).isEmpty());
+        assertEquals(1, sharing.requests(artist).size());
+        long account = sharing.requests(artist).get(0).id();
+        assertEquals(HttpStatus.NOT_FOUND, refusal(() ->
+            transactions.executeWithoutResult(t -> sharing.accept(otherArtist, account))));
+        transactions.executeWithoutResult(t -> sharing.accept(artist, account));
+        assertTrue(sharing.requests(artist).isEmpty());
+        var mine = tracking.mine(client);
+        assertEquals(java.util.Set.of(first, queued), mine.orders().stream()
+            .map(CreatorStudioTrackingDtos.FollowedOrder::id).collect(java.util.stream.Collectors.toSet()));
+        assertFalse(json.writeValueAsString(mine).contains("Duda"));
+        assertEquals("ci-creator-owner", new CreatorStudioLibraryService(access, jdbc)
+            .client(artist, first).client().accountName());
+
+        // Defaults reach orders without a choice of their own; an order's choice wins over them.
+        transactions.execute(t -> sharing.saveDefaults(artist, new CreatorStudioTrackingDtos.Visibility(false, true, true)));
+        assertNull(tracking.byLink(token).steps());
+        assertEquals("Cores", tracking.byLink(token).currentStep());
+        assertEquals(java.time.LocalDate.of(2027, 2, 10), tracking.byLink(token).dueOn());
+        assertEquals(Integer.valueOf(2), sharing.sharing(artist, queued).preview().queuePosition());
+        transactions.execute(t -> sharing.save(artist, first,
+            new CreatorStudioTrackingDtos.SaveSharing(true, false, false, false)));
+        assertNull(tracking.byLink(token).dueOn());
+        assertEquals(token, sharing.sharing(artist, first).linkToken());
+        transactions.execute(t -> sharing.save(artist, queued,
+            new CreatorStudioTrackingDtos.SaveSharing(true, false, false, true)));
+        assertEquals(List.of(first), tracking.mine(client).orders().stream()
+            .map(CreatorStudioTrackingDtos.FollowedOrder::id).toList());
+
+        // Losing the studio closes both doors; getting it back opens them again.
+        jdbc.update("UPDATE creator_studio_subscriptions SET status='REVOKED' WHERE user_id=?", ARTIST_A);
+        assertEquals(HttpStatus.NOT_FOUND, refusal(() -> tracking.byLink(token)));
+        assertTrue(tracking.mine(client).orders().isEmpty());
+        jdbc.update("UPDATE creator_studio_subscriptions SET status='ACTIVE' WHERE user_id=?", ARTIST_A);
+
+        transactions.execute(t -> sharing.cancelLink(artist, first));
+        assertEquals(HttpStatus.NOT_FOUND, refusal(() -> tracking.byLink(token)));
+        assertNotEquals(token, transactions.execute(t -> sharing.createLink(artist, first)).linkToken());
+
+        // An account never follows a client to another name.
+        for (long id : new long[] {first, queued}) transactions.execute(t -> orders.update(artist, id,
+            new CreatorStudioCommissionDtos.SaveCommission("Pedido " + id, "Bia", null, null,
+                java.time.LocalDate.of(2026, 12, 1), null, null)));
+        assertTrue(tracking.mine(client).artists().isEmpty());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM creator_studio_client_accounts", Integer.class));
+    }
+
+    @Test
+    void oneAccountPerClientAndEitherSideCanEndIt() {
+        var artist = mock(Authentication.class);
+        var one = mock(Authentication.class);
+        var two = mock(Authentication.class);
+        var access = mock(CreatorStudioAccessService.class);
+        when(access.requirePro(artist)).thenReturn(ARTIST_A);
+        when(access.actorId(one)).thenReturn(ARTIST_B);
+        when(access.actorId(two)).thenReturn(PLATFORM_OWNER);
+        jdbc.update("""
+            INSERT INTO creator_studio_subscriptions(user_id,tier,source_kind,status,starts_at,issued_by_user_id)
+            VALUES (?,'PRO','PILOT','ACTIVE','2026-01-01',?)
+            """, ARTIST_A, PLATFORM_OWNER);
+        var sharing = new CreatorStudioSharingService(access, jdbc);
+        var tracking = new CreatorOrderTrackingService(access, jdbc);
+        long id = order(ARTIST_A, "Sticker", "Teo", "2026-12-01", "QUEUED");
+        String token = transactions.execute(t -> sharing.createLink(artist, id)).linkToken();
+        transactions.execute(t -> tracking.request(one, token));
+        transactions.execute(t -> tracking.request(two, token));
+        var asked = sharing.sharing(artist, id).accounts();
+        assertEquals(2, asked.size());
+        transactions.executeWithoutResult(t -> sharing.accept(artist, asked.get(0).id()));
+        assertEquals(HttpStatus.CONFLICT, refusal(() ->
+            transactions.executeWithoutResult(t -> sharing.accept(artist, asked.get(1).id()))));
+        // One client cannot end another's link; each side can end its own.
+        assertEquals(HttpStatus.NOT_FOUND, refusal(() ->
+            transactions.executeWithoutResult(t -> tracking.leave(two, asked.get(0).id()))));
+        transactions.executeWithoutResult(t -> tracking.leave(one, asked.get(0).id()));
+        transactions.executeWithoutResult(t -> sharing.accept(artist, asked.get(1).id()));
+        assertEquals(1, tracking.mine(two).orders().size());
+        transactions.executeWithoutResult(t -> sharing.remove(artist, asked.get(1).id()));
+        assertTrue(tracking.mine(two).orders().isEmpty());
+        assertEquals("Sticker", tracking.byLink(token).title());
     }
 }

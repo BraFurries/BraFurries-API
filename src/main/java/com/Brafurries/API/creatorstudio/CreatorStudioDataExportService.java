@@ -71,6 +71,15 @@ public class CreatorStudioDataExportService {
                     SELECT client_name,notes,created_at,updated_at FROM creator_studio_client_notes
                      WHERE owner_user_id=? ORDER BY client_name
                     """, userId);
+                writeDataset(json, "sharingDefaults", """
+                    SELECT show_steps,show_due,show_queue FROM creator_studio_sharing_defaults
+                     WHERE owner_user_id=?
+                    """, userId);
+                writeDataset(json, "clientAccounts", """
+                    SELECT a.client_name,u.username,a.status,a.requested_at,a.linked_at
+                      FROM creator_studio_client_accounts a JOIN users u ON u.id=a.user_id
+                     WHERE a.owner_user_id=? ORDER BY a.client_name,a.id
+                    """, userId);
 
                 json.writeArrayFieldStart("commissions");
                 long lastId = 0;
@@ -107,6 +116,12 @@ public class CreatorStudioDataExportService {
                               FROM creator_studio_activity
                              WHERE owner_user_id=? AND commission_id=?
                              ORDER BY occurred_on,id
+                            """, userId, commissionId);
+                        // The link itself stays out: whoever reads the file could open it.
+                        writeDataset(json, "sharing", """
+                            SELECT link_created_at,hidden_from_account,show_steps,show_due,show_queue
+                              FROM creator_studio_order_sharing
+                             WHERE owner_user_id=? AND commission_id=?
                             """, userId, commissionId);
                         json.writeEndObject();
                         lastId = commissionId;

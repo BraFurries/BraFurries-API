@@ -22,16 +22,21 @@ public class CreatorStudioLibraryService {
     private static final String CLIENTS = """
         SELECT MAX(c.id) AS order_id,c.client_name,COUNT(*) AS total_orders,
                SUM(CASE WHEN c.status<>'COMPLETED' THEN 1 ELSE 0 END) AS open_orders,
-               MIN(c.requested_on) AS first_requested_on,MAX(c.requested_on) AS last_requested_on,MAX(n.notes) AS notes
+               MIN(c.requested_on) AS first_requested_on,MAX(c.requested_on) AS last_requested_on,MAX(n.notes) AS notes,
+               MAX(COALESCE(NULLIF(TRIM(u.display_name),''),u.username)) AS account_name
           FROM creator_studio_commissions c
           LEFT JOIN creator_studio_client_notes n
             ON n.owner_user_id=c.owner_user_id AND n.client_name=c.client_name
+          LEFT JOIN creator_studio_client_accounts a
+            ON a.owner_user_id=c.owner_user_id AND a.linked_client_name=c.client_name
+          LEFT JOIN users u ON u.id=a.user_id
          WHERE c.owner_user_id=?
         """;
     private static final RowMapper<Client> CLIENT = (rs, n) -> new Client(
         rs.getLong("order_id"), rs.getString("client_name"), rs.getLong("total_orders"),
         rs.getLong("open_orders"), rs.getDate("first_requested_on").toLocalDate(),
-        rs.getDate("last_requested_on").toLocalDate(), rs.getString("notes"));
+        rs.getDate("last_requested_on").toLocalDate(), rs.getString("notes"),
+        rs.getString("account_name"));
 
     private static final String REFERENCES = """
           FROM creator_studio_reference_links r
