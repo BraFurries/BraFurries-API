@@ -33,9 +33,9 @@ public class CreatorOrderTrackingController {
         return answer(tracking.follow(auth, input.token()));
     }
 
-    @PostMapping("/user/me/creator-orders/follow")
-    public ResponseEntity<Follow> follow(Authentication auth, @RequestBody LinkRequest input) {
-        return answer(tracking.request(auth, input.token()));
+    @PostMapping("/user/me/creator-orders/redeem")
+    public ResponseEntity<Redeemed> redeem(Authentication auth, @RequestBody RedeemCode input) {
+        return answer(tracking.redeem(auth, input.code()));
     }
 
     @GetMapping("/user/me/creator-orders")

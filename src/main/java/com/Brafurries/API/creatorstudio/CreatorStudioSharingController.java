@@ -2,7 +2,6 @@ package com.Brafurries.API.creatorstudio;
 
 import static com.Brafurries.API.creatorstudio.CreatorStudioTrackingDtos.*;
 
-import java.util.List;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -56,15 +55,9 @@ public class CreatorStudioSharingController {
         return answer(sharing.cancelLink(auth, id));
     }
 
-    @GetMapping("/client-accounts/requests")
-    public ResponseEntity<List<AccountRequest>> requests(Authentication auth) {
-        return answer(sharing.requests(auth));
-    }
-
-    @PostMapping("/client-accounts/{id}/accept")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void accept(Authentication auth, @PathVariable long id) {
-        sharing.accept(auth, id);
+    @PostMapping("/commissions/{id}/sharing/code")
+    public ResponseEntity<Sharing> newCode(Authentication auth, @PathVariable long id) {
+        return answer(sharing.newCode(auth, id));
     }
 
     @DeleteMapping("/client-accounts/{id}")
