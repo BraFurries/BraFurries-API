@@ -36,6 +36,7 @@ import java.security.KeyFactory;
 import java.security.PrivateKey;
 import java.security.Signature;
 import java.security.spec.PKCS8EncodedKeySpec;
+import org.hibernate.Hibernate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Caching;
@@ -181,6 +182,9 @@ public class EventManagementService {
             ? eventRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Evento não encontrado"))
             : findEvent(id);
+        // The locking query leaves the host lazy so it does not lock the user row,
+        // but the controller reads the host after this transaction ends.
+        Hibernate.initialize(event.getHostUser());
         Boolean previousApproved = event.getApproved();
         Boolean previousIsEvent = event.getIsEvent();
 
