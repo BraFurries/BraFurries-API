@@ -75,6 +75,17 @@ public class CreatorStudioDataExportService {
                     SELECT show_steps,show_due,show_queue FROM creator_studio_sharing_defaults
                      WHERE owner_user_id=?
                     """, userId);
+                writeDataset(json, "queues", """
+                    SELECT id,name,position,created_at FROM creator_studio_queues
+                     WHERE owner_user_id=? ORDER BY position,id
+                    """, userId);
+                writeDataset(json, "publicQueue", """
+                    SELECT enabled,handle,message FROM creator_studio_public_queues WHERE owner_user_id=?
+                    """, userId);
+                writeDataset(json, "discordNotices", """
+                    SELECT enabled,guild_name,channel_name,display_name,language,notify_started,notify_step,notify_finished
+                      FROM creator_studio_discord_notices WHERE owner_user_id=?
+                    """, userId);
                 writeDataset(json, "clientAccounts", """
                     SELECT a.client_name,u.username,a.linked_at
                       FROM creator_studio_client_accounts a JOIN users u ON u.id=a.user_id
@@ -85,7 +96,7 @@ public class CreatorStudioDataExportService {
                 long lastId = 0;
                 while (true) {
                     List<Map<String, Object>> rows = jdbc.queryForList("""
-                        SELECT id,art_type_id,title,client_name,description,
+                        SELECT id,art_type_id,queue_id,title,client_name,description,
                                private_notes,requested_on,due_on,planned_on,status,
                                created_at,updated_at,started_at,completed_at
                           FROM creator_studio_commissions
@@ -119,7 +130,7 @@ public class CreatorStudioDataExportService {
                             """, userId, commissionId);
                         // The link itself stays out: whoever reads the file could open it.
                         writeDataset(json, "sharing", """
-                            SELECT link_created_at,hidden_from_account,show_steps,show_due,show_queue
+                            SELECT link_created_at,hidden_from_account,public_mode,show_steps,show_due,show_queue
                               FROM creator_studio_order_sharing
                              WHERE owner_user_id=? AND commission_id=?
                             """, userId, commissionId);

@@ -71,7 +71,11 @@ class CreatorStudioMariaDbIntegrationTest {
         jdbc.update("DELETE FROM creator_studio_client_codes");
         jdbc.update("DELETE FROM creator_studio_sharing_defaults");
         jdbc.update("DELETE FROM creator_studio_subscriptions");
+        jdbc.update("DELETE FROM creator_studio_pending_notices");
+        jdbc.update("DELETE FROM creator_studio_discord_notices");
+        jdbc.update("DELETE FROM creator_studio_public_queues");
         jdbc.update("DELETE FROM creator_studio_commissions");
+        jdbc.update("DELETE FROM creator_studio_queues");
         jdbc.update("DELETE FROM users WHERE id IN (992001,992002,992003)");
         jdbc.update("""
             INSERT INTO users(id,username,email,email_verified_at)
@@ -206,6 +210,10 @@ class CreatorStudioMariaDbIntegrationTest {
         jdbc.update("""
             INSERT INTO creator_studio_order_sharing(commission_id,owner_user_id,link_token,link_created_at)
             SELECT id,owner_user_id,REPEAT('a',64),UTC_TIMESTAMP(6) FROM creator_studio_commissions WHERE id=?
+            """, eligible);
+        jdbc.update("""
+            INSERT INTO creator_studio_pending_notices(commission_id,owner_user_id,before_status,due_at)
+            SELECT id,owner_user_id,'IN_PROGRESS',UTC_TIMESTAMP(6) FROM creator_studio_commissions WHERE id=?
             """, eligible);
         CreatorStudioRetentionPurgeWorker worker = new CreatorStudioRetentionPurgeWorker(jdbc);
         assertFalse(Boolean.TRUE.equals(
@@ -890,5 +898,175 @@ class CreatorStudioMariaDbIntegrationTest {
             "Sticker", "Bia", null, null, java.time.LocalDate.of(2026, 12, 1), null, null)));
         assertEquals(HttpStatus.NOT_FOUND, refusal(() -> transactions.execute(t -> tracking.redeem(two, beforeRename))));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM creator_studio_client_codes", Integer.class));
+    }
+
+    private void openStudio(int artist) {
+        jdbc.update("""
+            INSERT INTO creator_studio_subscriptions(user_id,tier,source_kind,status,starts_at,issued_by_user_id)
+            VALUES (?,'PRO','PILOT','ACTIVE','2026-01-01',?)
+            """, artist, PLATFORM_OWNER);
+    }
+
+    @Test
+    void publicQueueShowsOnlyWhatTheArtistChose() throws Exception {
+        var artist = mock(Authentication.class);
+        var other = mock(Authentication.class);
+        var access = mock(CreatorStudioAccessService.class);
+        when(access.requirePro(artist)).thenReturn(ARTIST_A);
+        when(access.requirePro(other)).thenReturn(ARTIST_B);
+        openStudio(ARTIST_A);
+        var queues = new CreatorStudioQueueService(access, jdbc);
+        var orders = new CreatorStudioCommissionService(access, jdbc);
+
+        long working = order(ARTIST_A, "Dragão", "SEGREDO cliente", "2026-12-01", "IN_PROGRESS");
+        long secret = order(ARTIST_A, "SEGREDO título", "SEGREDO cliente", "2026-12-02", "QUEUED");
+        long hidden = order(ARTIST_A, "SEGREDO surpresa", "SEGREDO cliente", "2026-12-03", "QUEUED");
+        long patron = order(ARTIST_A, "Do Patreon", "SEGREDO cliente", "2026-12-04", "QUEUED");
+        order(ARTIST_B, "SEGREDO de outro artista", "SEGREDO cliente", "2026-12-04", "QUEUED");
+        jdbc.update("INSERT INTO creator_studio_art_types(owner_user_id,name) VALUES (?,'Fullbody')", ARTIST_A);
+        jdbc.update("UPDATE creator_studio_commissions SET art_type_id=(SELECT MAX(id) FROM creator_studio_art_types WHERE owner_user_id=?) WHERE id=?",
+            ARTIST_A, secret);
+
+        long patrons = transactions.execute(t -> queues.addQueue(artist, new CreatorStudioPublicDtos.SaveQueue(" Patreon "))).get(0).id();
+        assertEquals(HttpStatus.CONFLICT, refusal(() ->
+            transactions.execute(t -> queues.addQueue(artist, new CreatorStudioPublicDtos.SaveQueue("patreon")))));
+        assertEquals(HttpStatus.NOT_FOUND, refusal(() -> transactions.executeWithoutResult(t ->
+            queues.moveOrder(other, patron, new CreatorStudioPublicDtos.SetQueue(null)))));
+        assertEquals(HttpStatus.NOT_FOUND, refusal(() -> transactions.execute(t -> queues.removeQueue(other, patrons))));
+        transactions.executeWithoutResult(t -> queues.moveOrder(artist, patron, new CreatorStudioPublicDtos.SetQueue(patrons)));
+        assertEquals(patrons, orders.find(artist, patron).queueId());
+        assertEquals(1, orders.filteredList(artist, null, 1, 12, null, null, false, patrons).total());
+        assertEquals(3, orders.filteredList(artist, null, 1, 12, null, null, false, 0L).total());
+        transactions.executeWithoutResult(t -> queues.setPublicMode(artist, secret,
+            new CreatorStudioPublicDtos.SavePublicMode(CreatorStudioPublicDtos.PublicMode.ANONYMOUS)));
+        transactions.executeWithoutResult(t -> queues.setPublicMode(artist, hidden,
+            new CreatorStudioPublicDtos.SavePublicMode(CreatorStudioPublicDtos.PublicMode.HIDDEN)));
+
+        // Closed until the artist opens it, and the address is theirs alone.
+        assertEquals("ci-creator-a", queues.settings(artist).handle());
+        assertFalse(queues.settings(artist).enabled());
+        assertEquals(3, queues.settings(artist).openOrders());
+        transactions.execute(t -> queues.saveSettings(artist, new CreatorStudioPublicDtos.SavePublicQueue(false, "zyria", " ")));
+        assertEquals(HttpStatus.NOT_FOUND, refusal(() -> queues.publicQueue("zyria")));
+        transactions.execute(t -> queues.saveSettings(artist, new CreatorStudioPublicDtos.SavePublicQueue(true, "Zyria", "Fechada!")));
+        assertEquals(HttpStatus.CONFLICT, refusal(() -> transactions.execute(t ->
+            queues.saveSettings(other, new CreatorStudioPublicDtos.SavePublicQueue(true, "zyria", null)))));
+        for (String wrong : new String[] {null, "", "zy", "../zyria", "outra"})
+            assertEquals(HttpStatus.NOT_FOUND, refusal(() -> queues.publicQueue(wrong)));
+
+        var page = queues.publicQueue("zyria");
+        assertEquals("Fechada!", page.message());
+        assertEquals(List.of("Dragão"), page.working().stream().map(CreatorStudioPublicDtos.PublicOrder::title).toList());
+        assertEquals(java.util.Arrays.asList(null, "Patreon"),
+            page.waiting().stream().map(CreatorStudioPublicDtos.WaitingQueue::name).toList());
+        assertNull(page.waiting().get(0).orders().get(0).title());
+        assertEquals("Fullbody", page.waiting().get(0).orders().get(0).kind());
+        String json = new ObjectMapper().findAndRegisterModules().writeValueAsString(page);
+        assertFalse(json.contains("SEGREDO") || json.contains("2027-02-10"), json);
+
+        // Each queue counts its own places, also for the client.
+        var sharing = new CreatorStudioSharingService(access, jdbc);
+        transactions.execute(t -> sharing.saveDefaults(artist, new CreatorStudioTrackingDtos.Visibility(true, false, true)));
+        assertEquals(Integer.valueOf(1), sharing.sharing(artist, patron).preview().queuePosition());
+        assertEquals(Integer.valueOf(2), sharing.sharing(artist, hidden).preview().queuePosition());
+        assertEquals(CreatorStudioPublicDtos.PublicMode.HIDDEN, sharing.sharing(artist, hidden).publicMode());
+        assertTrue(sharing.sharing(artist, working).shownPublicly());
+
+        transactions.execute(t -> queues.removeQueue(artist, patrons));
+        assertNull(orders.find(artist, patron).queueId());
+        jdbc.update("UPDATE creator_studio_subscriptions SET status='REVOKED' WHERE user_id=?", ARTIST_A);
+        assertEquals(HttpStatus.NOT_FOUND, refusal(() -> queues.publicQueue("zyria")));
+        jdbc.update("UPDATE creator_studio_commissions SET art_type_id=NULL WHERE owner_user_id=?", ARTIST_A);
+        jdbc.update("DELETE FROM creator_studio_art_types WHERE owner_user_id=?", ARTIST_A);
+    }
+
+    @Test
+    void noticesWaitCompareAndAreSentAtMostOnce() {
+        var artist = mock(Authentication.class);
+        var access = mock(CreatorStudioAccessService.class);
+        when(access.requirePro(artist)).thenReturn(ARTIST_A);
+        openStudio(ARTIST_A);
+        var webhooks = mock(com.Brafurries.API.user.GuildWebhookService.class);
+        var sender = mock(com.Brafurries.API.user.GuildNoticeSender.class);
+        when(webhooks.create(any(), any(), any())).thenReturn(
+            new com.Brafurries.API.user.dto.GuildWebhookDtos.Webhook("800", "Zyria", "600", "fila", null),
+            new com.Brafurries.API.user.dto.GuildWebhookDtos.Webhook("801", "Zyria", "601", "outro", null));
+        var actor = new com.Brafurries.API.user.GuildActorService.GuildActor("500", 1L, null, null);
+        when(sender.ready(ARTIST_A, 500L)).thenReturn(actor);
+        var notices = new CreatorStudioNoticeService(access, jdbc, webhooks, sender, "https://site/");
+        var orders = new CreatorStudioCommissionService(access, jdbc);
+        var steps = new CreatorStudioStepService(access, jdbc);
+        var queues = new CreatorStudioQueueService(access, jdbc);
+        long id = order(ARTIST_A, "Dragão", "SEGREDO", "2026-12-01", "IN_PROGRESS");
+        jdbc.update("""
+            INSERT INTO creator_studio_commission_steps(owner_user_id,commission_id,name,position,status)
+            VALUES (?,?,'Sketch',0,'IN_PROGRESS'),(?,?,'Lineart',1,'PENDING'),(?,?,'Cor',2,'PENDING')
+            """, ARTIST_A, id, ARTIST_A, id, ARTIST_A, id);
+        List<Long> ids = jdbc.queryForList("SELECT id FROM creator_studio_commission_steps WHERE commission_id=? ORDER BY position", Long.class, id);
+        Runnable later = () -> jdbc.update("UPDATE creator_studio_pending_notices SET due_at=due_at-INTERVAL 6 MINUTE");
+        java.util.function.IntSupplier pending = () -> jdbc.queryForObject("SELECT COUNT(*) FROM creator_studio_pending_notices", Integer.class);
+
+        // Without a channel nothing is even remembered.
+        transactions.execute(t -> steps.moveToStep(artist, id, ids.get(1)));
+        assertEquals(0, pending.getAsInt());
+        var first = notices.save(artist, new CreatorStudioPublicDtos.SaveNotices(true, "500", "Servidor", "600", "Zyria", null, "pt", false, true, true));
+        assertEquals("fila", first.settings().channelName());
+
+        // Two steps in a row become one notice, and only after the wait.
+        transactions.execute(t -> steps.moveToStep(artist, id, ids.get(0)));
+        jdbc.update("DELETE FROM creator_studio_pending_notices");
+        transactions.execute(t -> steps.moveToStep(artist, id, ids.get(1)));
+        transactions.execute(t -> steps.moveToStep(artist, id, ids.get(2)));
+        notices.dispatchDue();
+        verify(sender, never()).send(any(), anyLong(), any(), any());
+        later.run();
+        notices.dispatchDue();
+        notices.dispatchDue();
+        var sent = org.mockito.ArgumentCaptor.forClass(com.Brafurries.API.user.dto.GuildWebhookDtos.WebhookMessageRequest.class);
+        verify(sender, times(1)).send(same(actor), eq(800L), any(), sent.capture());
+        assertEquals("ci-creator-a completou \"Sketch\" e \"Lineart\"", sent.getValue().embeds().get(0).title());
+        assertFalse(sent.getValue().allowMentions());
+        assertFalse(sent.getValue().toString().contains("SEGREDO"));
+
+        // Undone in time: silence.
+        transactions.execute(t -> orders.changeStatus(artist, id, new CreatorStudioCommissionDtos.ChangeStatus(CreatorStudioCommissionDtos.Status.COMPLETED)));
+        transactions.execute(t -> orders.changeStatus(artist, id, new CreatorStudioCommissionDtos.ChangeStatus(CreatorStudioCommissionDtos.Status.IN_PROGRESS)));
+        later.run();
+        notices.dispatchDue();
+        verify(sender, times(1)).send(any(), anyLong(), any(), any());
+        assertEquals(0, pending.getAsInt());
+
+        // Hiding the order forgets what was waiting, and it stays quiet.
+        transactions.execute(t -> orders.changeStatus(artist, id, new CreatorStudioCommissionDtos.ChangeStatus(CreatorStudioCommissionDtos.Status.COMPLETED)));
+        assertEquals(1, pending.getAsInt());
+        transactions.executeWithoutResult(t -> queues.setPublicMode(artist, id, new CreatorStudioPublicDtos.SavePublicMode(CreatorStudioPublicDtos.PublicMode.HIDDEN)));
+        assertEquals(0, pending.getAsInt());
+        transactions.execute(t -> orders.changeStatus(artist, id, new CreatorStudioCommissionDtos.ChangeStatus(CreatorStudioCommissionDtos.Status.IN_PROGRESS)));
+        assertEquals(0, pending.getAsInt());
+        transactions.executeWithoutResult(t -> queues.setPublicMode(artist, id, new CreatorStudioPublicDtos.SavePublicMode(CreatorStudioPublicDtos.PublicMode.NAME)));
+
+        // Coddy away: it waits. Refused by Discord: the notices stop and say why.
+        doThrow(new com.Brafurries.API.user.GuildOperationException(HttpStatus.SERVICE_UNAVAILABLE, "bot_not_ready", "x")).when(sender).ready(ARTIST_A, 500L);
+        transactions.execute(t -> orders.changeStatus(artist, id, new CreatorStudioCommissionDtos.ChangeStatus(CreatorStudioCommissionDtos.Status.COMPLETED)));
+        later.run();
+        notices.dispatchDue();
+        assertEquals(1, pending.getAsInt());
+        doThrow(new com.Brafurries.API.user.GuildOperationException(HttpStatus.FORBIDDEN, "guild_access_denied", "x")).when(sender).ready(ARTIST_A, 500L);
+        notices.dispatchDue();
+        assertEquals(0, pending.getAsInt());
+        var stopped = notices.state(artist).settings();
+        assertFalse(stopped.enabled());
+        assertEquals("Você não administra mais esse servidor", stopped.problem());
+        verify(sender, times(1)).send(any(), anyLong(), any(), any());
+
+        // Another channel: the new webhook exists before the old one is removed.
+        notices.save(artist, new CreatorStudioPublicDtos.SaveNotices(true, "500", "Servidor", "601", "Zyria", null, "en", false, true, true));
+        var order = inOrder(webhooks);
+        order.verify(webhooks, times(2)).create(any(), eq("500"), any());
+        order.verify(webhooks).delete(artist, "500", "800");
+        assertNull(notices.state(artist).settings().problem());
+        notices.disconnect(artist);
+        verify(webhooks).delete(artist, "500", "801");
+        assertNull(notices.state(artist).settings());
     }
 }

@@ -26,10 +26,12 @@ public final class CreatorStudioTrackingDtos {
     public record ClientAccount(long id, String name, String username) {}
     /**
      * linkToken and clientCode are only ever returned to the artist who owns the order.
+     * shownPublicly: the artist has a public queue or Discord notices, so publicMode has an effect.
      * clientCode is null once an account is linked, or until the artist creates one.
      */
     public record Sharing(String linkToken, String clientCode, Visibility visibility, boolean hiddenFromAccount,
-                          ClientAccount account, OrderView preview) {}
+                          ClientAccount account, OrderView preview,
+                          CreatorStudioPublicDtos.PublicMode publicMode, boolean shownPublicly) {}
 
     // The client's side.
     public record LinkRequest(String token) {}
