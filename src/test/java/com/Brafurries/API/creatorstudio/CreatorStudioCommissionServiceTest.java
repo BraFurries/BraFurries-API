@@ -109,7 +109,7 @@ class CreatorStudioCommissionServiceTest {
     }
 
     @Test
-    void defaultQueueExcludesCompletedAndOrdersByOriginalRequestDate() {
+    void defaultQueueExcludesCompletedAndOrdersByArrangementThenRequestDate() {
         when(access.requirePro(authentication)).thenReturn(55);
         when(jdbc.queryForObject(contains("COUNT(*)"), eq(Long.class),
             eq(55))).thenReturn(0L);
@@ -119,7 +119,7 @@ class CreatorStudioCommissionServiceTest {
         assertEquals(1, page.page());
         verify(jdbc).query(argThat(sql ->
             sql.contains("WHERE owner_user_id=? AND status <> 'COMPLETED'")
-            && sql.contains("ORDER BY requested_on ASC,id ASC")
+            && sql.contains("ORDER BY queue_order IS NULL,queue_order,requested_on,id")
             && sql.contains("LIMIT ? OFFSET ?")),
             any(org.springframework.jdbc.core.RowMapper.class),
             eq(55), eq(25), eq(0));
