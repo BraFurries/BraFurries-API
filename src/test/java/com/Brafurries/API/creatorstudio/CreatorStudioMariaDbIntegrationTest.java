@@ -398,21 +398,33 @@ class CreatorStudioMariaDbIntegrationTest {
         completedCommission(ARTIST_A, "Older than a year");
         long recent = completedCommission(ARTIST_A, "Recent");
         long foreign = completedCommission(ARTIST_B, "Someone else's");
-        // 01:30 UTC is still the previous evening in Brazil.
+        // 01:30 UTC is still the previous evening in Brazil: on time by one day.
         jdbc.update("""
             UPDATE creator_studio_commissions
                SET completed_at=TIMESTAMP(UTC_DATE(),'01:30:00'),
                    started_at=TIMESTAMP(DATE_SUB(UTC_DATE(),INTERVAL 3 DAY),'15:00:00'),
-                   requested_on=DATE_SUB(UTC_DATE(),INTERVAL 8 DAY)
+                   requested_on=DATE_SUB(UTC_DATE(),INTERVAL 8 DAY),
+                   due_on=DATE_SUB(UTC_DATE(),INTERVAL 1 DAY)
              WHERE id IN (?,?)
             """, recent, foreign);
-        var pace = new CreatorStudioPaceService(access, jdbc).pace(artist);
+        jdbc.update("""
+            INSERT INTO creator_studio_commissions(owner_user_id,title,client_name,requested_on)
+            VALUES (?,'Open','synthetic CLIENT',DATE_SUB(UTC_DATE(),INTERVAL 1 DAY)),
+                   (?,'Other client','Once',DATE_SUB(UTC_DATE(),INTERVAL 1 DAY))
+            """, ARTIST_A, ARTIST_A);
+        var service = new CreatorStudioPaceService(access, jdbc);
+        var pace = service.pace(artist, 3);
+        assertEquals(3, pace.orders());
+        assertEquals(1, pace.deliveries());
+        assertEquals(new CreatorStudioPaceService.OnTime(1, 1), pace.onTime());
+        // The old order counts to know that this client came back.
+        assertEquals(new CreatorStudioPaceService.Clients(2, 1), pace.clients());
         assertEquals(1, pace.types().size());
         assertNull(pace.types().get(0).artTypeId());
         assertEquals(new CreatorStudioPaceService.Duration(7, 1), pace.types().get(0).sinceRequest());
         assertEquals(new CreatorStudioPaceService.Duration(2, 1), pace.types().get(0).sinceStart());
-        assertEquals(1, pace.months().stream()
-            .mapToInt(CreatorStudioPaceService.MonthDeliveries::deliveries).sum());
+        assertEquals(3, pace.months().size());
+        assertThrows(ResponseStatusException.class, () -> service.pace(artist, 13));
     }
 
     @Test

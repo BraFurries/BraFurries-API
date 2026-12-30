@@ -25,8 +25,9 @@ public class CreatorStudioLibraryController {
     }
 
     @GetMapping("/pace")
-    public ResponseEntity<CreatorStudioPaceService.Pace> pace(Authentication auth) {
-        return answer(pace.pace(auth));
+    public ResponseEntity<CreatorStudioPaceService.Pace> pace(Authentication auth,
+            @RequestParam(defaultValue = "6") int months) {
+        return answer(pace.pace(auth, months));
     }
 
     @GetMapping("/clients")
