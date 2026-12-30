@@ -23,19 +23,21 @@ public final class CreatorStudioTrackingDtos {
     // The artist's side.
     public record Visibility(boolean showSteps, boolean showDue, boolean showQueue) {}
     public record SaveSharing(boolean showSteps, boolean showDue, boolean showQueue, boolean hiddenFromAccount) {}
-    public enum AccountStatus { PENDING, LINKED }
-    public record ClientAccount(long id, String name, String username, AccountStatus status) {}
-    /** linkToken is only ever returned to the artist who owns the order. */
-    public record Sharing(String linkToken, Visibility visibility, boolean hiddenFromAccount,
-                          List<ClientAccount> accounts, OrderView preview) {}
-    public record AccountRequest(long id, String clientName, long orderId, String name, String username,
-                                 LocalDateTime requestedAtUtc) {}
+    public record ClientAccount(long id, String name, String username) {}
+    /**
+     * linkToken and clientCode are only ever returned to the artist who owns the order.
+     * clientCode is null once an account is linked, or until the artist creates one.
+     */
+    public record Sharing(String linkToken, String clientCode, Visibility visibility, boolean hiddenFromAccount,
+                          ClientAccount account, OrderView preview) {}
 
     // The client's side.
     public record LinkRequest(String token) {}
-    public enum FollowState { OWN_ORDER, NONE, PENDING, LINKED }
+    public enum FollowState { OWN_ORDER, NONE, LINKED }
     public record Follow(FollowState state) {}
-    public record FollowedArtist(long id, String artistName, AccountStatus status) {}
+    public record RedeemCode(String code) {}
+    public record Redeemed(String artistName) {}
+    public record FollowedArtist(long id, String artistName) {}
     /** followId says which artist in the list this order belongs to. */
     public record FollowedOrder(long id, long followId, OrderView order) {}
     public record FollowedOrders(List<FollowedArtist> artists, List<FollowedOrder> orders) {}

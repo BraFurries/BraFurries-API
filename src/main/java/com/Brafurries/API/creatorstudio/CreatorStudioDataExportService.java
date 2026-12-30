@@ -76,9 +76,9 @@ public class CreatorStudioDataExportService {
                      WHERE owner_user_id=?
                     """, userId);
                 writeDataset(json, "clientAccounts", """
-                    SELECT a.client_name,u.username,a.status,a.requested_at,a.linked_at
+                    SELECT a.client_name,u.username,a.linked_at
                       FROM creator_studio_client_accounts a JOIN users u ON u.id=a.user_id
-                     WHERE a.owner_user_id=? ORDER BY a.client_name,a.id
+                     WHERE a.owner_user_id=? AND a.status='LINKED' ORDER BY a.client_name,a.id
                     """, userId);
 
                 json.writeArrayFieldStart("commissions");

@@ -68,6 +68,7 @@ class CreatorStudioMariaDbIntegrationTest {
         jdbc.update("DELETE FROM creator_studio_client_notes");
         jdbc.update("DELETE FROM creator_studio_order_sharing");
         jdbc.update("DELETE FROM creator_studio_client_accounts");
+        jdbc.update("DELETE FROM creator_studio_client_codes");
         jdbc.update("DELETE FROM creator_studio_sharing_defaults");
         jdbc.update("DELETE FROM creator_studio_subscriptions");
         jdbc.update("DELETE FROM creator_studio_commissions");
@@ -725,7 +726,7 @@ class CreatorStudioMariaDbIntegrationTest {
     }
 
     @Test
-    void clientSeesOnlyWhatTheArtistSharesByLinkAndByConfirmedAccount() throws Exception {
+    void clientSeesOnlyWhatTheArtistSharesByLinkAndByLinkedAccount() throws Exception {
         var artist = mock(Authentication.class);
         var otherArtist = mock(Authentication.class);
         var client = mock(Authentication.class);
@@ -771,19 +772,20 @@ class CreatorStudioMariaDbIntegrationTest {
         for (String wrong : new String[] {null, "", "0".repeat(64), token.toUpperCase(java.util.Locale.ROOT) + "x"})
             assertEquals(HttpStatus.NOT_FOUND, refusal(() -> tracking.byLink(wrong)));
 
-        // Asking shows nothing until the artist confirms, and then only that client's orders.
+        // The code came with the link. It opens every order of that client, once.
         assertEquals(CreatorStudioTrackingDtos.FollowState.OWN_ORDER, tracking.follow(artist, token).state());
         assertEquals(CreatorStudioTrackingDtos.FollowState.NONE, tracking.follow(client, token).state());
-        for (int i = 0; i < 2; i++) assertEquals(CreatorStudioTrackingDtos.FollowState.PENDING,
-            transactions.execute(t -> tracking.request(client, token)).state());
         assertTrue(tracking.mine(client).orders().isEmpty());
-        assertTrue(sharing.requests(otherArtist).isEmpty());
-        assertEquals(1, sharing.requests(artist).size());
-        long account = sharing.requests(artist).get(0).id();
-        assertEquals(HttpStatus.NOT_FOUND, refusal(() ->
-            transactions.executeWithoutResult(t -> sharing.accept(otherArtist, account))));
-        transactions.executeWithoutResult(t -> sharing.accept(artist, account));
-        assertTrue(sharing.requests(artist).isEmpty());
+        String code = sharing.sharing(artist, queued).clientCode();
+        assertTrue(code.matches("[2-9A-HJKMNP-Z]{5}-[2-9A-HJKMNP-Z]{5}"), code);
+        assertEquals(HttpStatus.CONFLICT, refusal(() -> transactions.execute(t -> tracking.redeem(artist, code))));
+        for (String wrong : new String[] {null, "", "22222-22222", code + "2", "' OR 1=1 --"})
+            assertEquals(HttpStatus.NOT_FOUND, refusal(() -> transactions.execute(t -> tracking.redeem(client, wrong))));
+        assertEquals("ci-creator-a", transactions.execute(t ->
+            tracking.redeem(client, " " + code.toLowerCase(java.util.Locale.ROOT).replace("-", " "))).artistName());
+        assertEquals(CreatorStudioTrackingDtos.FollowState.LINKED, tracking.follow(client, token).state());
+        assertNull(sharing.sharing(artist, first).clientCode());
+        assertNull(transactions.execute(t -> sharing.createLink(artist, first)).clientCode());
         var mine = tracking.mine(client);
         assertEquals(java.util.Set.of(first, queued), mine.orders().stream()
             .map(CreatorStudioTrackingDtos.FollowedOrder::id).collect(java.util.stream.Collectors.toSet()));
@@ -825,7 +827,7 @@ class CreatorStudioMariaDbIntegrationTest {
     }
 
     @Test
-    void oneAccountPerClientAndEitherSideCanEndIt() {
+    void aCodeWorksOnceAndDiesWithWhatItWasSentFor() {
         var artist = mock(Authentication.class);
         var one = mock(Authentication.class);
         var two = mock(Authentication.class);
@@ -839,23 +841,54 @@ class CreatorStudioMariaDbIntegrationTest {
             """, ARTIST_A, PLATFORM_OWNER);
         var sharing = new CreatorStudioSharingService(access, jdbc);
         var tracking = new CreatorOrderTrackingService(access, jdbc);
+        var orders = new CreatorStudioCommissionService(access, jdbc);
         long id = order(ARTIST_A, "Sticker", "Teo", "2026-12-01", "QUEUED");
-        String token = transactions.execute(t -> sharing.createLink(artist, id)).linkToken();
-        transactions.execute(t -> tracking.request(one, token));
-        transactions.execute(t -> tracking.request(two, token));
-        var asked = sharing.sharing(artist, id).accounts();
-        assertEquals(2, asked.size());
-        transactions.executeWithoutResult(t -> sharing.accept(artist, asked.get(0).id()));
-        assertEquals(HttpStatus.CONFLICT, refusal(() ->
-            transactions.executeWithoutResult(t -> sharing.accept(artist, asked.get(1).id()))));
-        // One client cannot end another's link; each side can end its own.
+        var created = transactions.execute(t -> sharing.createLink(artist, id));
+        String token = created.linkToken();
+        assertEquals(created.clientCode(), transactions.execute(t -> sharing.createLink(artist, id)).clientCode());
+
+        // An old unanswered request grants nothing, and does not get in the way of the code.
+        jdbc.update("INSERT INTO creator_studio_client_accounts(owner_user_id,client_name,user_id) VALUES (?,'Teo',?)",
+            ARTIST_A, ARTIST_B);
+        assertTrue(tracking.mine(one).artists().isEmpty());
+        assertNull(sharing.sharing(artist, id).account());
+        transactions.execute(t -> tracking.redeem(one, created.clientCode()));
+        assertEquals(1, tracking.mine(one).orders().size());
         assertEquals(HttpStatus.NOT_FOUND, refusal(() ->
-            transactions.executeWithoutResult(t -> tracking.leave(two, asked.get(0).id()))));
-        transactions.executeWithoutResult(t -> tracking.leave(one, asked.get(0).id()));
-        transactions.executeWithoutResult(t -> sharing.accept(artist, asked.get(1).id()));
-        assertEquals(1, tracking.mine(two).orders().size());
-        transactions.executeWithoutResult(t -> sharing.remove(artist, asked.get(1).id()));
+            transactions.execute(t -> tracking.redeem(two, created.clientCode()))));
+        assertTrue(tracking.mine(two).orders().isEmpty());
+        assertNull(transactions.execute(t -> sharing.newCode(artist, id)).clientCode());
+
+        // One client cannot end another's link; each side can end its own, and coming back takes a new code.
+        long account = sharing.sharing(artist, id).account().id();
+        assertEquals(HttpStatus.NOT_FOUND, refusal(() ->
+            transactions.executeWithoutResult(t -> tracking.leave(two, account))));
+        transactions.executeWithoutResult(t -> tracking.leave(one, account));
+        assertNull(sharing.sharing(artist, id).account());
+        assertEquals(HttpStatus.NOT_FOUND, refusal(() ->
+            transactions.execute(t -> tracking.redeem(one, created.clientCode()))));
+        String second = transactions.execute(t -> sharing.newCode(artist, id)).clientCode();
+        transactions.execute(t -> tracking.redeem(two, second));
+        long again = sharing.sharing(artist, id).account().id();
+        transactions.executeWithoutResult(t -> sharing.remove(artist, again));
         assertTrue(tracking.mine(two).orders().isEmpty());
         assertEquals("Sticker", tracking.byLink(token).title());
+
+        // Replacing it, cancelling the link, losing the studio or renaming the client ends an unused code.
+        String replaced = transactions.execute(t -> sharing.newCode(artist, id)).clientCode();
+        String current = transactions.execute(t -> sharing.newCode(artist, id)).clientCode();
+        assertNotEquals(replaced, current);
+        assertEquals(HttpStatus.NOT_FOUND, refusal(() -> transactions.execute(t -> tracking.redeem(two, replaced))));
+        jdbc.update("UPDATE creator_studio_subscriptions SET status='REVOKED' WHERE user_id=?", ARTIST_A);
+        assertEquals(HttpStatus.NOT_FOUND, refusal(() -> transactions.execute(t -> tracking.redeem(two, current))));
+        jdbc.update("UPDATE creator_studio_subscriptions SET status='ACTIVE' WHERE user_id=?", ARTIST_A);
+        assertNull(transactions.execute(t -> sharing.cancelLink(artist, id)).clientCode());
+        assertEquals(HttpStatus.NOT_FOUND, refusal(() -> transactions.execute(t -> tracking.redeem(two, current))));
+        order(ARTIST_A, "Outro do Teo", "Teo", "2026-12-02", "QUEUED");
+        String beforeRename = transactions.execute(t -> sharing.createLink(artist, id)).clientCode();
+        transactions.execute(t -> orders.update(artist, id, new CreatorStudioCommissionDtos.SaveCommission(
+            "Sticker", "Bia", null, null, java.time.LocalDate.of(2026, 12, 1), null, null)));
+        assertEquals(HttpStatus.NOT_FOUND, refusal(() -> transactions.execute(t -> tracking.redeem(two, beforeRename))));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM creator_studio_client_codes", Integer.class));
     }
 }

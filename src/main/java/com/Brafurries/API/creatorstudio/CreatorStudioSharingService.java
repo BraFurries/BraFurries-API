@@ -4,11 +4,8 @@ import static com.Brafurries.API.creatorstudio.CreatorStudioTrackingDtos.*;
 
 import java.security.SecureRandom;
 import java.util.HexFormat;
-import java.util.List;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,10 +14,7 @@ import org.springframework.web.server.ResponseStatusException;
 /** The artist's control over what clients see and who they are. */
 @Service
 public class CreatorStudioSharingService {
-    private static final int MAX_REQUESTS = 50;
     private static final SecureRandom RANDOM = new SecureRandom();
-    private static final RowMapper<ClientAccount> ACCOUNT = (rs, n) -> new ClientAccount(rs.getLong("id"),
-        rs.getString("account_name"), rs.getString("username"), AccountStatus.valueOf(rs.getString("status")));
 
     private final CreatorStudioAccessService access;
     private final JdbcTemplate jdbc;
@@ -69,7 +63,7 @@ public class CreatorStudioSharingService {
         return sharing(owner, orderId);
     }
 
-    /** Keeps the link that already exists: the client may have it saved. */
+    /** The link and the client's code. Keeps what already exists: the client may have it saved. */
     @Transactional
     public Sharing createLink(Authentication auth, long orderId) {
         int owner = access.requirePro(auth);
@@ -81,10 +75,11 @@ public class CreatorStudioSharingService {
                 link_created_at=COALESCE(link_created_at,VALUES(link_created_at)),
                 link_token=COALESCE(link_token,VALUES(link_token)),updated_at=UTC_TIMESTAMP(6)
             """, orderId, owner, newToken());
+        CreatorStudioClientCodes.ensure(jdbc, owner, orderId);
         return sharing(owner, orderId);
     }
 
-    /** The old address stops working for good; a new link is a new address. */
+    /** The address stops working for good, and so does the unused code sent with it. */
     @Transactional
     public Sharing cancelLink(Authentication auth, long orderId) {
         int owner = access.requirePro(auth);
@@ -93,55 +88,21 @@ public class CreatorStudioSharingService {
             UPDATE creator_studio_order_sharing SET link_token=NULL,link_created_at=NULL,updated_at=UTC_TIMESTAMP(6)
              WHERE commission_id=? AND owner_user_id=?
             """, orderId, owner);
+        CreatorStudioClientCodes.drop(jdbc, owner, orderId);
         return sharing(owner, orderId);
     }
 
-    /** People waiting for this artist, oldest first. */
-    @Transactional(readOnly = true)
-    public List<AccountRequest> requests(Authentication auth) {
-        int owner = access.requirePro(auth);
-        return jdbc.query("""
-            SELECT a.id,a.client_name,a.requested_at,u.username,
-                   COALESCE(NULLIF(TRIM(u.display_name),''),u.username) AS account_name,
-                   (SELECT MAX(c.id) FROM creator_studio_commissions c
-                     WHERE c.owner_user_id=a.owner_user_id AND c.client_name=a.client_name) AS order_id
-              FROM creator_studio_client_accounts a JOIN users u ON u.id=a.user_id
-             WHERE a.owner_user_id=? AND a.status='PENDING'
-            HAVING order_id IS NOT NULL
-             ORDER BY a.requested_at,a.id LIMIT ?
-            """, (rs, n) -> new AccountRequest(rs.getLong("id"), rs.getString("client_name"), rs.getLong("order_id"),
-                rs.getString("account_name"), rs.getString("username"),
-                rs.getTimestamp("requested_at").toLocalDateTime()), owner, MAX_REQUESTS);
-    }
-
-    /** From here on the account sees every order of that client the artist does not hide. */
+    /** Replaces an unused code, when it went to the wrong person. */
     @Transactional
-    public void accept(Authentication auth, long accountId) {
+    public Sharing newCode(Authentication auth, long orderId) {
         int owner = access.requirePro(auth);
-        List<String> names = jdbc.query(
-            "SELECT client_name FROM creator_studio_client_accounts WHERE owner_user_id=? AND id=?",
-            (rs, n) -> rs.getString("client_name"), owner, accountId);
-        // Orders first, like a rename does: a client cannot lose their last order meanwhile.
-        if (names.isEmpty() || jdbc.query("""
-                SELECT id FROM creator_studio_commissions WHERE owner_user_id=? AND client_name=? FOR UPDATE
-                """, (rs, n) -> rs.getLong("id"), owner, names.get(0)).isEmpty()) throw accountNotFound();
-        try {
-            jdbc.update("""
-                UPDATE creator_studio_client_accounts
-                   SET linked_at=COALESCE(linked_at,UTC_TIMESTAMP(6)),status='LINKED'
-                 WHERE owner_user_id=? AND id=?
-                """, owner, accountId);
-        } catch (DuplicateKeyException e) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "Este cliente já está vinculado a outra conta. Desvincule antes de confirmar.");
-        }
-        Integer linked = jdbc.queryForObject("""
-            SELECT COUNT(*) FROM creator_studio_client_accounts WHERE owner_user_id=? AND id=? AND status='LINKED'
-            """, Integer.class, owner, accountId);
-        if (linked == null || linked != 1) throw accountNotFound();
+        lockOrder(owner, orderId);
+        CreatorStudioClientCodes.drop(jdbc, owner, orderId);
+        CreatorStudioClientCodes.ensure(jdbc, owner, orderId);
+        return sharing(owner, orderId);
     }
 
-    /** Declines a request or unlinks an account. */
+    /** Unlinks an account. Its code was used up, so it takes a new one to come back. */
     @Transactional
     public void remove(Authentication auth, long accountId) {
         int owner = access.requirePro(auth);
@@ -152,22 +113,24 @@ public class CreatorStudioSharingService {
     private Sharing sharing(int owner, long orderId) {
         var rows = CreatorStudioOrderViews.where(jdbc, "c.owner_user_id=? AND c.id=?", owner, orderId);
         if (rows.isEmpty()) throw orderNotFound();
-        List<ClientAccount> accounts = jdbc.query("""
-            SELECT a.id,a.status,u.username,COALESCE(NULLIF(TRIM(u.display_name),''),u.username) AS account_name
+        ClientAccount account = jdbc.query("""
+            SELECT a.id,u.username,COALESCE(NULLIF(TRIM(u.display_name),''),u.username) AS account_name
               FROM creator_studio_client_accounts a JOIN users u ON u.id=a.user_id
-              JOIN creator_studio_commissions c ON c.owner_user_id=a.owner_user_id AND c.client_name=a.client_name
-             WHERE c.owner_user_id=? AND c.id=? ORDER BY CASE a.status WHEN 'LINKED' THEN 0 ELSE 1 END,a.requested_at,a.id
-            """, ACCOUNT, owner, orderId);
+              JOIN creator_studio_commissions c ON c.owner_user_id=a.owner_user_id AND c.client_name=a.linked_client_name
+             WHERE c.owner_user_id=? AND c.id=?
+            """, (rs, n) -> new ClientAccount(rs.getLong("id"), rs.getString("account_name"), rs.getString("username")),
+            owner, orderId).stream().findFirst().orElse(null);
+        String code = CreatorStudioClientCodes.find(jdbc, owner, orderId);
         Visibility defaults = defaultsOf(owner);
         return jdbc.query("""
             SELECT link_token,hidden_from_account,show_steps,show_due,show_queue
               FROM creator_studio_order_sharing WHERE owner_user_id=? AND commission_id=?
-            """, (rs, n) -> new Sharing(rs.getString("link_token"),
+            """, (rs, n) -> new Sharing(rs.getString("link_token"), code,
                 new Visibility(flag(rs.getObject("show_steps"), defaults.showSteps()),
                     flag(rs.getObject("show_due"), defaults.showDue()),
                     flag(rs.getObject("show_queue"), defaults.showQueue())),
-                rs.getInt("hidden_from_account") == 1, accounts, rows.get(0).view()), owner, orderId)
-            .stream().findFirst().orElse(new Sharing(null, defaults, false, accounts, rows.get(0).view()));
+                rs.getInt("hidden_from_account") == 1, account, rows.get(0).view()), owner, orderId)
+            .stream().findFirst().orElse(new Sharing(null, code, defaults, false, account, rows.get(0).view()));
     }
 
     private Visibility defaultsOf(int owner) {
@@ -200,6 +163,6 @@ public class CreatorStudioSharingService {
     }
 
     private static ResponseStatusException accountNotFound() {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Pedido de acompanhamento não encontrado");
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Vínculo não encontrado");
     }
 }
