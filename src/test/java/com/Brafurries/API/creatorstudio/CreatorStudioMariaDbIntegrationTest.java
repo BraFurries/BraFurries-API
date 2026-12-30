@@ -391,6 +391,31 @@ class CreatorStudioMariaDbIntegrationTest {
     }
 
     @Test
+    void paceReadsOnlyTheArtistsRecentDeliveriesInBrazilianDays() {
+        CreatorStudioAccessService access = mock(CreatorStudioAccessService.class);
+        Authentication artist = mock(Authentication.class);
+        when(access.requirePro(artist)).thenReturn(ARTIST_A);
+        completedCommission(ARTIST_A, "Older than a year");
+        long recent = completedCommission(ARTIST_A, "Recent");
+        long foreign = completedCommission(ARTIST_B, "Someone else's");
+        // 01:30 UTC is still the previous evening in Brazil.
+        jdbc.update("""
+            UPDATE creator_studio_commissions
+               SET completed_at=TIMESTAMP(UTC_DATE(),'01:30:00'),
+                   started_at=TIMESTAMP(DATE_SUB(UTC_DATE(),INTERVAL 3 DAY),'15:00:00'),
+                   requested_on=DATE_SUB(UTC_DATE(),INTERVAL 8 DAY)
+             WHERE id IN (?,?)
+            """, recent, foreign);
+        var pace = new CreatorStudioPaceService(access, jdbc).pace(artist);
+        assertEquals(1, pace.types().size());
+        assertNull(pace.types().get(0).artTypeId());
+        assertEquals(new CreatorStudioPaceService.Duration(7, 1), pace.types().get(0).sinceRequest());
+        assertEquals(new CreatorStudioPaceService.Duration(2, 1), pace.types().get(0).sinceStart());
+        assertEquals(1, pace.months().stream()
+            .mapToInt(CreatorStudioPaceService.MonthDeliveries::deliveries).sum());
+    }
+
+    @Test
     void processBoardMovementAndProvenanceUseRealArtistScopedMariaDbSnapshots() {
         CreatorStudioAccessService access = mock(CreatorStudioAccessService.class);
         Authentication artist = mock(Authentication.class);
