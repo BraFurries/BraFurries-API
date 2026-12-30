@@ -53,7 +53,14 @@ public class CreatorStudioCommissionService {
                    AND s.status<>'DONE'
                  ORDER BY CASE s.status WHEN 'IN_PROGRESS' THEN 0
                    WHEN 'WAITING_APPROVAL' THEN 1 ELSE 2 END,s.position,s.id
-                 LIMIT 1) AS current_stage_position
+                 LIMIT 1) AS current_stage_position,
+               (SELECT COUNT(*) FROM creator_studio_commission_steps s
+                 WHERE s.owner_user_id=creator_studio_commissions.owner_user_id
+                   AND s.commission_id=creator_studio_commissions.id) AS total_steps,
+               (SELECT COUNT(*) FROM creator_studio_commission_steps s
+                 WHERE s.owner_user_id=creator_studio_commissions.owner_user_id
+                   AND s.commission_id=creator_studio_commissions.id
+                   AND s.status='DONE') AS completed_steps
           FROM creator_studio_commissions
         """;
 
@@ -74,7 +81,9 @@ public class CreatorStudioCommissionService {
             rs.getString("current_stage_name"),
             nullableLong(rs, "current_stage_definition_id"),
             nullableLong(rs, "source_workflow_id"),
-            nullableInteger(rs, "current_stage_position")
+            nullableInteger(rs, "current_stage_position"),
+            nullableInteger(rs, "total_steps"),
+            nullableInteger(rs, "completed_steps")
         );
 
     private final CreatorStudioAccessService access;

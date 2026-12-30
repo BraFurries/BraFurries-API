@@ -313,6 +313,8 @@ class CreatorStudioMariaDbIntegrationTest {
             assertEquals(workflowId, order.sourceWorkflowId());
             assertEquals(Integer.valueOf(0), order.currentStagePosition());
             assertEquals(stageId, order.currentStageDefinitionId());
+            assertEquals(Integer.valueOf(2), order.totalSteps());
+            assertEquals(Integer.valueOf(0), order.completedSteps());
             assertEquals(1, commissions.filteredList(
                 artist, null, 1, 12, workflowId, null, false).total());
             assertEquals(1, commissions.filteredList(
@@ -333,6 +335,8 @@ class CreatorStudioMariaDbIntegrationTest {
                 commissions.find(artist, order.id()).status());
             assertEquals(Integer.valueOf(1),
                 commissions.find(artist, order.id()).currentStagePosition());
+            assertEquals(Integer.valueOf(1),
+                commissions.find(artist, order.id()).completedSteps());
             assertEquals(0, commissions.filteredList(
                 artist, null, 1, 12, null, stageId, false).total());
             steps.moveToStep(artist, order.id(), original.get(0).id());
