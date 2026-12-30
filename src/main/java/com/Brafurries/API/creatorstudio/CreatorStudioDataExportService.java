@@ -96,7 +96,7 @@ public class CreatorStudioDataExportService {
                 long lastId = 0;
                 while (true) {
                     List<Map<String, Object>> rows = jdbc.queryForList("""
-                        SELECT id,art_type_id,queue_id,title,client_name,description,
+                        SELECT id,art_type_id,queue_id,queue_order,title,client_name,description,
                                private_notes,requested_on,due_on,planned_on,status,
                                created_at,updated_at,started_at,completed_at
                           FROM creator_studio_commissions

@@ -106,7 +106,7 @@ public class CreatorStudioQueueService {
     public List<Queue> removeQueue(Authentication auth, long id) {
         int owner = access.requirePro(auth);
         requireQueue(jdbc, owner, id);
-        jdbc.update("UPDATE creator_studio_commissions SET queue_id=NULL WHERE owner_user_id=? AND queue_id=?", owner, id);
+        jdbc.update("UPDATE creator_studio_commissions SET queue_id=NULL,queue_order=NULL WHERE owner_user_id=? AND queue_id=?", owner, id);
         jdbc.update("DELETE FROM creator_studio_queues WHERE owner_user_id=? AND id=?", owner, id);
         return queues(owner);
     }
@@ -117,8 +117,29 @@ public class CreatorStudioQueueService {
         Long queue = input == null ? null : input.queueId();
         lockOrder(owner, orderId);
         if (queue != null) requireQueue(jdbc, owner, queue);
-        jdbc.update("UPDATE creator_studio_commissions SET queue_id=?,updated_at=UTC_TIMESTAMP(6) WHERE owner_user_id=? AND id=?",
-            queue, owner, orderId);
+        jdbc.update("""
+            UPDATE creator_studio_commissions SET queue_order=IF(queue_id<=>?,queue_order,NULL),queue_id=?,updated_at=UTC_TIMESTAMP(6)
+             WHERE owner_user_id=? AND id=?
+            """, queue, queue, owner, orderId);
+    }
+
+    /** How a queue is read: first what was arranged by hand, then by request date. */
+    static final String QUEUE_ORDER = " ORDER BY queue_order IS NULL,queue_order,requested_on,id ";
+
+    /** Writes down the current places, so that what comes next goes to the end. Answers with the last one. */
+    static int arrange(JdbcTemplate jdbc, int owner, Long queue) {
+        jdbc.update("""
+            UPDATE creator_studio_commissions c JOIN (
+                SELECT id,ROW_NUMBER() OVER (ORDER BY queue_order IS NULL,queue_order,requested_on,id) AS place
+                  FROM creator_studio_commissions WHERE owner_user_id=? AND queue_id<=>? AND status<>'COMPLETED') p ON p.id=c.id
+               SET c.queue_order=p.place,c.updated_at=c.updated_at
+             WHERE c.owner_user_id=?
+            """, owner, queue, owner);
+        Integer last = jdbc.queryForObject("""
+            SELECT COALESCE(MAX(queue_order),0) FROM creator_studio_commissions
+             WHERE owner_user_id=? AND queue_id<=>? AND status<>'COMPLETED'
+            """, Integer.class, owner, queue);
+        return last == null ? 0 : last;
     }
 
     static void requireQueue(JdbcTemplate jdbc, int owner, long id) {
@@ -186,7 +207,7 @@ public class CreatorStudioQueueService {
         if (found.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Fila não disponível");
         Page page = found.get(0);
         List<Shown> open = jdbc.query(PUBLIC_ORDERS + " c.status<>'COMPLETED' AND" + VISIBLE
-            + "ORDER BY q.position IS NOT NULL,q.position,c.requested_on,c.id LIMIT " + MAX_OPEN, (rs, n) -> shown(rs), page.owner());
+            + "ORDER BY q.position IS NOT NULL,q.position,c.queue_order IS NULL,c.queue_order,c.requested_on,c.id LIMIT " + MAX_OPEN, (rs, n) -> shown(rs), page.owner());
         List<Shown> finished = jdbc.query(PUBLIC_ORDERS + " c.status='COMPLETED' AND c.completed_at>=UTC_TIMESTAMP(6)-INTERVAL 60 DAY AND"
             + VISIBLE + "ORDER BY c.completed_at DESC,c.id DESC LIMIT " + MAX_FINISHED, (rs, n) -> shown(rs), page.owner());
         List<PublicOrder> working = new ArrayList<>();
