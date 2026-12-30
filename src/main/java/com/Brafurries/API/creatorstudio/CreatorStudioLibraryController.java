@@ -17,9 +17,17 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/user/me/creator-studio")
 public class CreatorStudioLibraryController {
     private final CreatorStudioLibraryService library;
+    private final CreatorStudioPaceService pace;
 
-    public CreatorStudioLibraryController(CreatorStudioLibraryService library) {
+    public CreatorStudioLibraryController(CreatorStudioLibraryService library, CreatorStudioPaceService pace) {
         this.library = library;
+        this.pace = pace;
+    }
+
+    @GetMapping("/pace")
+    public ResponseEntity<CreatorStudioPaceService.Pace> pace(Authentication auth,
+            @RequestParam(defaultValue = "6") int months) {
+        return answer(pace.pace(auth, months));
     }
 
     @GetMapping("/clients")
